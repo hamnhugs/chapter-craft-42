@@ -1,6 +1,7 @@
+import { lazyFresh } from "@/lib/lazyFresh";
 import { paperSession } from "@/lib/paperSession";
 import VaultDropzone, { VaultDropOverlay, dragCarriesBooks } from "@/components/VaultDropzone";
-import React, { useRef, useState, useMemo, useEffect, useCallback, lazy, Suspense } from "react";
+import React, { useRef, useState, useMemo, useEffect, useCallback, Suspense } from "react";
 import { useApp, TRASH_RETENTION_DAYS } from "@/context/AppContext";
 import { BookDocument } from "@/types/library";
 import { isAssistantBook } from "@/lib/bookProvenance";
@@ -29,7 +30,7 @@ import LibraryList from "@/components/LibraryList";
 
 // YouTube import (the former Reel tab) — lazy so its chunk loads only when
 // the dialog opens.
-const VideoTranscript = lazy(() => import("@/components/VideoTranscript"));
+const VideoTranscript = lazyFresh(() => import("@/components/VideoTranscript"));
 
 // Chunk-load failures (offline mid-session, deploy in between) and WebGL
 // crashes degrade to a message instead of taking down the Library.
@@ -41,6 +42,9 @@ class LazyErrorBoundary extends React.Component<
   static getDerivedStateFromError() {
     return { failed: true };
   }
+  componentDidCatch(error: unknown) {
+    console.error("Library view failed to load:", error);
+  }
   render() {
     if (this.state.failed) {
       return (
@@ -48,6 +52,14 @@ class LazyErrorBoundary extends React.Component<
           <span className="material-symbols-outlined text-5xl mb-3 opacity-30">error</span>
           <p className="font-headline text-lg">{this.props.title || "This view couldn't load"}</p>
           <p className="text-sm mt-1">{this.props.hint || "Check your connection and try again."}</p>
+          {/* A failed load sticks until the page reloads, so offer that here. */}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 px-4 py-2 rounded-xl bg-primary-container text-on-primary-container text-sm font-bold active:scale-95 transition-transform"
+          >
+            Reload
+          </button>
         </div>
       );
     }
@@ -1492,7 +1504,7 @@ const Library: React.FC = () => {
                 Paste a YouTube URL to extract the full transcript as a readable book — it lands in your Library automatically.
               </DialogDescription>
             </DialogHeader>
-            <LazyErrorBoundary title="The YouTube importer couldn't load" hint="Check your connection, close this dialog, and try again.">
+            <LazyErrorBoundary title="The YouTube importer couldn't load" hint="Reload to get the latest version, then try again.">
               <Suspense
                 fallback={
                   <div className="flex items-center justify-center py-16 text-on-surface-variant">

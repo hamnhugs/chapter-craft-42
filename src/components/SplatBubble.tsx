@@ -1,3 +1,4 @@
+import { lazyFresh } from "@/lib/lazyFresh";
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import {
@@ -10,7 +11,7 @@ import { getPersistedFrameSize, SPLAT_FRAME_DEFAULT, SPLAT_FRAME_MIN } from "@/c
 // The 1.78 MB WebGL renderer is a separate chunk that only downloads when a
 // user actually asks for 3D. A chat session where nobody clicks "View in 3D"
 // pays nothing for it.
-const SplatViewer = React.lazy(() => import("@/components/SplatViewer"));
+const SplatViewer = lazyFresh(() => import("@/components/SplatViewer"));
 
 type Phase = "loading" | "generating" | "poster" | "live" | "failed" | "stopped";
 

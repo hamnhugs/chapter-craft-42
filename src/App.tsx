@@ -1,3 +1,4 @@
+import { lazyFresh } from "@/lib/lazyFresh";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -13,11 +14,11 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 // Non-critical routes are code-split so the initial bundle only carries Index/Auth
-const MemoryGuide = lazy(() => import("./pages/MemoryGuide"));
-const Admin = lazy(() => import("./pages/Admin"));
-const PaymentSuccess = lazy(() => import("./pages/PaymentSuccess"));
-const ModelExplorer = lazy(() => import("./pages/ModelExplorer"));
-const NotFound = lazy(() => import("./pages/NotFound"));
+const MemoryGuide = lazyFresh(() => import("./pages/MemoryGuide"));
+const Admin = lazyFresh(() => import("./pages/Admin"));
+const PaymentSuccess = lazyFresh(() => import("./pages/PaymentSuccess"));
+const ModelExplorer = lazyFresh(() => import("./pages/ModelExplorer"));
+const NotFound = lazyFresh(() => import("./pages/NotFound"));
 
 /**
  * Dev-only measuring instrument for the Workspace viewer (#/workspace-lab).
