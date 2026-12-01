@@ -1,3 +1,4 @@
+import { lazyFresh } from "@/lib/lazyFresh";
 import React, { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
 import ReadTab from "@/components/ReadTab";
@@ -26,10 +27,10 @@ import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
 
 // Admin-only surface: lazy so regular users never download it.
-const AdminPanel = React.lazy(() => import("@/components/AdminPanel"));
+const AdminPanel = lazyFresh(() => import("@/components/AdminPanel"));
 // Settings: visited rarely (a small minority of users ever change settings —
 // Nielsen's "power of defaults"), so its chunk shouldn't weigh down startup.
-const SettingsPanel = React.lazy(() => import("@/components/SettingsPanel"));
+const SettingsPanel = lazyFresh(() => import("@/components/SettingsPanel"));
 
 // Navigation — the arena shell.
 //

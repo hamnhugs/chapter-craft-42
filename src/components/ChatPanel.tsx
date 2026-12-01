@@ -1,3 +1,4 @@
+import { lazyFresh } from "@/lib/lazyFresh";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
@@ -30,7 +31,7 @@ import { WORKSPACE_OPEN_EVENT } from "@/lib/appNav";
 import VoiceNotesPanel, { appendVoiceNote, deleteVoiceNote } from "@/components/VoiceNotesPanel";
 import { classifyNotePress, NOTE_PRESS } from "@/lib/notePress";
 // Lazy: ResponseBlocks pulls recharts (~large) but only renders when a model emits chart blocks
-const ResponseBlocks = React.lazy(() => import("@/components/ResponseBlocks"));
+const ResponseBlocks = lazyFresh(() => import("@/components/ResponseBlocks"));
 import GeneratedImage from "@/components/GeneratedImage";
 import VideoBubble from "@/components/VideoBubble";
 import SplatBubble from "@/components/SplatBubble";

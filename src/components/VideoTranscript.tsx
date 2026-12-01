@@ -67,7 +67,7 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
       const token = await getToken();
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/video-to-pdf/status/${jobId}`,
-        { headers: { Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY } }
+        { headers: { Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY } }
       );
       if (!res.ok) return;
       const data = await res.json();
@@ -110,7 +110,7 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
           method: "POST",
           headers: {
             Authorization: `Bearer ${token}`,
-            apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ videoUrl: url.trim(), formatForChapterize }),
@@ -297,7 +297,7 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
                     const token = await getToken();
                     const res = await fetch(
                       `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/video-to-pdf/download/${job.id}`,
-                      { headers: { Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY } }
+                      { headers: { Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY } }
                     );
                     if (!res.ok) throw new Error(`Download failed (${res.status})`);
                     const blob = await res.blob();
