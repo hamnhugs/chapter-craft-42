@@ -49,6 +49,9 @@ import {
 import { runToolSandboxed } from "@/lib/toolSandbox";
 import { FOUNDRY_TOOL_DEFINITIONS, FOUNDRY_TOOL_NAMES, executeFoundryTool } from "@/lib/foundryTools";
 import { CALENDAR_TOOL, CALENDAR_TOOL_DEFINITIONS, executeCalendarTool } from "@/lib/calendarTool";
+import type { WidgetCardRecord } from "@/plugins/types";
+import { WIDGET_PLUGIN_IDS, getWidgetPlugin } from "@/plugins/registry";
+import { widgetSurface } from "@/lib/widgetSurface";
 import { manifestFor, descriptionMatchesManifest, runConformance, type ConformanceReport } from "@/lib/toolConformance";
 import { TOOLSHED_WIKI_NAME, buildToolCard, withToolshed } from "@/lib/toolshed";
 import {
@@ -1135,11 +1138,13 @@ export const CHAT_TOOL_DEFINITIONS = [
     function: {
       name: "open_view",
       description:
-        "Show something on the user's screen — the app goes there, exactly as if they had tapped it. view: 'counsel' (this chat), 'library' (the book shelves), 'reader' (the Read tab, on whatever book is open), 'notebooks' (the list of all notebooks), 'notebook' (one notebook — needs notebook_id; tab 'files' shows its files instead of its notes), 'note' (one note opened in full — needs entry_id), 'file' (one Workspace file opened beside the chat — needs item_id), 'settings' (optionally a section). Opening is only LOOKING: it never changes which notebooks are loaded into the chat, and it changes no data. Use when the user says 'open', 'show me', 'take me to' or 'go to'.",
+        "Show something on the user's screen — the app goes there, exactly as if they had tapped it. view: 'counsel' (this chat), 'library' (the book shelves), 'reader' (the Read tab, on whatever book is open), 'notebooks' (the list of all notebooks), 'notebook' (one notebook — needs notebook_id; tab 'files' shows its files instead of its notes), 'note' (one note opened in full — needs entry_id), 'file' (one Workspace file opened beside the chat — needs item_id), 'settings' (optionally a section), 'widget' (a live program shown inside the chat, such as the calendar — give widget, and optionally size; widget 'none' puts it away). Opening is only LOOKING: it never changes which notebooks are loaded into the chat, and it changes no data. Use when the user says 'open', 'show me', 'take me to' or 'go to'.",
       parameters: {
         type: "object",
         properties: {
-          view: { type: "string", enum: ["counsel", "library", "reader", "notebooks", "notebook", "note", "file", "settings"] },
+          view: { type: "string", enum: ["counsel", "library", "reader", "notebooks", "notebook", "note", "file", "settings", "widget"] },
+          widget: { type: "string", enum: [...WIDGET_PLUGIN_IDS, "none"], description: "view 'widget': which one to show in the chat. 'none' closes whatever is showing." },
+          size: { type: "string", enum: ["peek", "half", "full"], description: "view 'widget': how much room it takes — 'peek' is one line above the message box, 'half' (the default), 'full' fills the chat." },
           notebook_id: { type: "string", description: "view 'notebook': the notebook to open (id from list_wikis)." },
           tab: { type: "string", enum: ["notes", "files"], description: "view 'notebook': which list to show. Default notes." },
           entry_id: { type: "string", description: "view 'note': the note to open (full id or [ref])." },
@@ -2261,6 +2266,9 @@ export interface ToolEvent {
   name: string;
   summary: string;
   ok: boolean;
+  /** A plugin card to draw under this reply (src/plugins). Saved with the
+   *  message, so the card is still there after a reload. */
+  widget?: WidgetCardRecord;
 }
 
 // ── Tool Foundry helpers ─────────────────────────────────────────────────────
@@ -2626,7 +2634,14 @@ export async function executeChatTool(
 
   // The calendar lives in another app; its executor owns the "is one linked"
   // answer and its own branch permission (change_calendar).
-  if (name === CALENDAR_TOOL) return executeCalendarTool(args, await readToolPermissions(deps));
+  if (name === CALENDAR_TOOL) {
+    return executeCalendarTool(args, await readToolPermissions(deps), {
+      resolveBook: (ref) => {
+        const found = resolveBookRef(deps, ref);
+        return "error" in found ? { error: found.error } : { id: found.book.id, title: found.book.title };
+      },
+    });
+  }
 
   // Tool Foundry inspection verbs. Gated inline rather than through
   // TOOL_PERMISSION, for the same reason forge_tool and run_tool are: the
@@ -5059,13 +5074,28 @@ export async function executeChatTool(
             if (!item) return { result: { error: "Workspace file not found. Call list_workspace_items for current ids.", retriable: false }, event: { name, summary: "Workspace file not found", ok: false } };
             return went(`the file "${(item.title || "Untitled").slice(0, 60)}"`, { view, itemId: iid });
           }
+          case "widget": {
+            const which = String(args.widget || "").trim().toLowerCase();
+            if (which === "none" || which === "close") {
+              widgetSurface.close();
+              return { result: { ok: true, showing: "nothing: the widget is put away" }, event: { name, summary: "Closed the widget", ok: true } };
+            }
+            const plugin = getWidgetPlugin(which);
+            if (!plugin) return { result: { error: `widget must be one of: ${[...WIDGET_PLUGIN_IDS, "none"].join(", ")}` }, event: { name, summary: "Unknown widget", ok: false } };
+            const missing = plugin.unavailable();
+            if (missing) return { result: { error: missing, retriable: false }, event: { name, summary: `${plugin.title} is not set up`, ok: false } };
+            const size = args.size === "peek" || args.size === "full" || args.size === "half" ? args.size : undefined;
+            deps.openView!({ view: "counsel" });
+            widgetSurface.open(plugin.id, size);
+            return { result: { ok: true, showing: `the ${plugin.title.toLowerCase()}, live, inside the chat`, note: "This only changed what is on screen; nothing was edited." }, event: { name, summary: `Opened the ${plugin.title.toLowerCase()}`, ok: true } };
+          }
           case "settings": {
             const section = String(args.section || "").trim();
             return went(section ? `Settings (${section})` : "Settings", { view, ...(section ? { section } : {}) });
           }
           default:
             return {
-              result: { error: "view must be one of counsel, library, reader, notebooks, notebook, note, file, settings" },
+              result: { error: "view must be one of counsel, library, reader, notebooks, notebook, note, file, settings, widget" },
               event: { name, summary: "Unknown view", ok: false },
             };
         }

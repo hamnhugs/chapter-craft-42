@@ -162,6 +162,10 @@ export function useEquilibriumLinked(): boolean {
   return useSyncExternalStore(subscribe, linkedSnapshot, () => false);
 }
 
+/** Fired on `window` after any call that changed the calendar, so whatever is
+ *  drawing it (the live view in Chat) asks again. */
+export const EQUILIBRIUM_CHANGED_EVENT = "equilibrium-changed";
+
 export type EquilibriumAnswer =
   | { ok: true; status: number; data: unknown }
   | { ok: false; status: number; error: string };
@@ -196,6 +200,13 @@ export async function callEquilibrium(method: "GET" | "POST" | "PATCH" | "DELETE
     const said = data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : "";
     return { ok: false, status: res.status, error: said || `Equilibrium answered ${res.status}.` };
   }
-  if (method !== "GET") void refreshHealth();
+  if (method !== "GET") {
+    void refreshHealth();
+    try {
+      window.dispatchEvent(new CustomEvent(EQUILIBRIUM_CHANGED_EVENT));
+    } catch {
+      /* non-browser */
+    }
+  }
   return { ok: true, status: res.status, data };
 }

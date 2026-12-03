@@ -601,7 +601,7 @@ export async function buildChatSystemPrompt({
   // The calendar is another app (Equilibrium) reached through one verb. The
   // line exists only while that verb is offered, i.e. while a calendar is linked.
   const calendarLine = has("calendar") ? [
-    "The user's calendar is linked to this app. For anything about their day, week, schedule, tasks, to-dos, time blocks, routines or goals, call `calendar`: action 'today' first (it gives the date, the time now and the ids), then the action that does what they asked. Say times the way people do (3pm, not 15:00). A missed task is 'missed', never 'failed'. Never say the calendar was read or changed without the tool call succeeding.",
+    "The user's calendar is linked to this app. For anything about their day, week, schedule, tasks, to-dos, time blocks, routines or goals, call `calendar`: action 'today' first (it gives the date, the time now and the ids), then the action that does what they asked. Say times the way people do (3pm, not 15:00). A missed task is 'missed', never 'failed'. Never say the calendar was read or changed without the tool call succeeding. The user sees it: a day or a change appears as a card in the chat and a week opens the live calendar on screen, so answer in a sentence or two (what matters, what is next) and never recite the schedule item by item. To tie reading time to a book, pass that book's id as book_id." + (has("open_view") ? " `open_view` with view 'widget' shows, resizes or closes the live calendar when they ask." : ""),
   ] : [];
   const notebookCareLine = notebookCare ? ["Around the notebooks themselves:" + notebookCare + " Never say any of this was done without the tool call succeeding."] : [];
 

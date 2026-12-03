@@ -79,6 +79,9 @@ export interface CounselToolsSheetProps {
    *  devices never report at all. So: a visible, keyboard-reachable, persisted
    *  switch, reached the same way as everything else on this bar. */
   wormEnabled: boolean;
+  /** Lively moves; Calm holds still poses and fades; Hidden is gone. One tap
+   *  steps to the next. Absent means the old on/off. */
+  wormLevel?: "lively" | "calm" | "hidden";
   onToggleWorm: () => void;
 }
 
@@ -248,8 +251,8 @@ const CounselToolsSheet: React.FC<CounselToolsSheetProps> = (p) => {
           <Row
             icon={sym(p.wormEnabled ? "pets" : "visibility_off", p.wormEnabled)}
             label="Companion"
-            detail="The bookworm that reacts to the conversation"
-            state={p.wormEnabled ? "ON" : "OFF"}
+            detail={p.wormLevel === "calm" ? "The bookworm, holding still: it changes pose without moving" : "The bookworm that reacts to the conversation"}
+            state={p.wormLevel ? p.wormLevel.toUpperCase() : p.wormEnabled ? "ON" : "OFF"}
             active={p.wormEnabled}
             onClick={p.onToggleWorm}
           />

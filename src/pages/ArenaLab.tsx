@@ -227,6 +227,90 @@ const ChatLab: React.FC = () => {
   return <Index />;
 };
 
+/** A made-up week around the real today, in Equilibrium's own wording, so the
+ *  lab draws exactly what the app would for a linked calendar. */
+function labWeek() {
+  const now = new Date();
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const mon = new Date(now);
+  mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const todayIdx = (now.getDay() + 6) % 7;
+  const done = new Set<string>();
+  const dune = { app: "bookworm", kind: "book", id: "lab-dune", label: "Dune" };
+  const meditations = { app: "bookworm", kind: "book", id: "lab-med", label: "Meditations" };
+  const build = () =>
+    names.map((weekday, i) => {
+      const d = new Date(mon);
+      d.setDate(mon.getDate() + i);
+      const date = ymd(d);
+      const t = (id: string, title: string, min: number, block: string, link?: unknown) => ({
+        id: `${id}:${date}`, title, estimated_minutes: min, block_id: block, date, priority: "medium", running: false,
+        status: done.has(`${id}:${date}`) || i < todayIdx ? "done" : "pending", ...(link ? { link } : {}),
+      });
+      const b = (id: string, title: string, start: number, end: number, kind: string, tasks: unknown[]) => ({
+        id, title, kind, category: 4, start, end, start_time: hm(start), end_time: hm(end), skipped: false, moved: false, tasks,
+      });
+      const blocks = [
+        b("wake", "Morning pages", 7 * 60, 7 * 60 + 30, "ritual", [t("med", "Read Meditations", 30, "wake", meditations)]),
+        ...(i < 5 ? [b("work", "Work at Grifols", 9 * 60, 17 * 60, "fixed", [])] : [b("write", "Writing block", 10 * 60, 12 * 60, "work", [t("draft", "Draft chapter four", 60, "write"), t("edit", "Tidy the outline", 30, "write")])]),
+        ...(i % 2 === 0 ? [b("gym", "Gym", 18 * 60, 19 * 60, "work", [t("lift", "Lift", 45, "gym")])] : []),
+        b("bed", "Bedtime reading", 21 * 60 + 30, 22 * 60, "ritual", [t("dune", "Read Dune", 30, "bed", dune)]),
+      ];
+      return { date, weekday, blocks, loose_tasks: i === todayIdx ? [{ id: "bank", title: "Call the bank", estimated_minutes: 20, block_id: null, date, priority: "high", running: false, status: done.has("bank") ? "done" : "pending" }] : [] };
+    });
+  const today = ymd(now);
+  const timeNow = hm(now.getHours() * 60 + now.getMinutes());
+  const answer = async (method: string, path: string) => {
+    const days = build();
+    if (method === "PATCH") {
+      done.add(decodeURIComponent(path.split("/").pop() ?? ""));
+      return { ok: true as const, status: 200, data: { task: {} } };
+    }
+    if (path.startsWith("/today")) return { ok: true as const, status: 200, data: { ...days[todayIdx], today, time_now: timeNow } };
+    return { ok: true as const, status: 200, data: { week: days[0].date, days } };
+  };
+  return { answer, days: build(), today, timeNow, todayIdx };
+}
+
+/**
+ * `?widgets` — the calendar plugin in Chat over a made-up week: an older day
+ * card (folded), a receipt, and the live week card. `&peek`, `&half`, `&full`
+ * open the live view at that size; without one it is put away.
+ */
+const WidgetsLab: React.FC = () => {
+  const { injectDisplayMessage } = useChat();
+  useEffect(() => {
+    const hash = window.location.hash;
+    let alive = true;
+    void (async () => {
+      const [{ setCalendarTransport, toDay, weekCard, minutesOf }, { calendarLive }, { widgetSurface }] = await Promise.all([
+        import("@/plugins/calendar/calendarData"),
+        import("@/plugins/calendar/calendarLive"),
+        import("@/lib/widgetSurface"),
+      ]);
+      if (!alive) return;
+      const lab = labWeek();
+      setCalendarTransport(lab.answer);
+      calendarLive.reset();
+      const days = lab.days.map(toDay);
+      const now = minutesOf(lab.timeNow);
+      const card = (kind: string, data: unknown, ago = 0) => ({ name: "calendar", summary: "", ok: true, widget: { plugin: "calendar", kind, data, at: Date.now() - ago } });
+      injectDisplayMessage("Here is today. The bank call is the one with a deadline.", [card("day", { day: days[lab.todayIdx], today: lab.today, now }, 600_000)]);
+      setTimeout(() => injectDisplayMessage("Done. Half an hour of Dune before bed, every night.", [card("change", { verb: "added", what: "block", title: "Bedtime reading", when: "9:30pm–10pm", book: { id: "lab-dune", title: "Dune" }, count: 7, focusId: "bed" }, 300_000)]), 40);
+      setTimeout(() => injectDisplayMessage(hash.includes("day") ? "Today again, as it stands now." : "Your week is up. Thursday is the busy one.", [hash.includes("day") ? card("day", { day: days[lab.todayIdx], today: lab.today, now }) : card("week", weekCard(days, days[0].date, lab.today, now))]), 80);
+      if (hash.includes("peek")) widgetSurface.open("calendar", "peek");
+      else if (hash.includes("half")) widgetSurface.open("calendar", "half");
+      else if (hash.includes("full")) widgetSurface.open("calendar", "full");
+      else widgetSurface.close();
+    })();
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Index />;
+};
+
 const NB = (id: string, name: string, color: string, notes: number, parent?: string, due = 0): WikiWithStats => ({
   id, user_id: "lab", name, description: "", cover_color: color, tags: parent ? [`in:${parent}`] : [],
   is_default: false, is_meta: false, last_loaded_at: null, created_at: "", updated_at: "",
@@ -315,6 +399,7 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?library")) return <LibraryLab />;
   if (hash.includes("?reader")) return <ReaderLab html={hash.includes("html")} />;
   if (hash.includes("?chat")) return <ChatLab />;
+  if (hash.includes("?widgets")) return <WidgetsLab />;
   if (hash.includes("?notebooks")) return <NotebooksLab variant={hash.includes("empty") ? "empty" : hash.includes("flat") ? "flat" : "tree"} />;
   if (hash.includes("?onboarding")) return <OnboardingLab />;
   return hash.includes("?deck") ? <DeckLab /> : <Index />;

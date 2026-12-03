@@ -298,6 +298,9 @@ const HEAD_UNIT: Vec[] = Array.from({ length: HEAD_POINTS }, (_, i) => {
   return { x: Math.sign(c) * Math.pow(Math.abs(c), e), y: Math.sign(sn) * Math.pow(Math.abs(sn), e) };
 });
 
+/** How much of the old "gone to seed" look is drawn: none. See THE PATCH. */
+const NEGLECT = 0;
+
 export function poseWorm(p: WormParams): WormPose {
   const n = SPINE_NODES;
   const shapes: Shape[] = [];
@@ -419,7 +422,14 @@ export function poseWorm(p: WormParams): WormPose {
     const pc: Vec = { x: c0.x + ty * pr * 0.3, y: c0.y - tx * pr * 0.3 };
     const corner = (u: number, v: number): Vec => ({ x: pc.x + tx * u * h - ty * v * h, y: pc.y + ty * u * h + tx * v * h });
     const q = [corner(-1, -1), corner(1, -1.1), corner(1.1, 1), corner(-1, 1.05)];
-    const pop = smoothstep((scruff - 0.3) / 0.3);
+    // SLEEPY, NEVER SICK. A low number used to bring a sewn-on patch, stubble
+    // and a fly: a worm visibly gone to seed. Showing someone their lapse is
+    // the best-evidenced way to make them stop coming back (Silverman &
+    // Barasch 2023, in reports/Chat calendar widget design.md), so the worm
+    // now only gets drowsy: the nightcap, heavy lids, bags under the eyes and
+    // a slump stay; everything that read as neglect is drawn at zero. The
+    // shapes remain in the list because the renderer needs it fixed-length.
+    const pop = smoothstep((scruff - 0.3) / 0.3) * NEGLECT;
     shapes.push({
       k: "path",
       key: "patch",
@@ -550,7 +560,7 @@ export function poseWorm(p: WormParams): WormPose {
       key: "hatPatch",
       d: `M${f(h0.x)},${f(h0.y)}L${f(h1.x)},${f(h1.y)}L${f(h2.x)},${f(h2.y)}L${f(h3.x)},${f(h3.y)}Z`,
       fill: "patch",
-      op: f(hatOn),
+      op: f(hatOn * NEGLECT),
     });
   }
 
@@ -780,14 +790,14 @@ export function poseWorm(p: WormParams): WormPose {
       const q = at(fw, lt);
       d += `M${f(q.x)},${f(q.y)}l0.01,0`;
     }
-    shapes.push({ k: "path", key: "stubble", d, stroke: "pupil", sw: 1.5, cap: true, op: f(smoothstep((scruff - 0.18) / 0.3) * 0.7) });
+    shapes.push({ k: "path", key: "stubble", d, stroke: "pupil", sw: 1.5, cap: true, op: f(smoothstep((scruff - 0.18) / 0.3) * 0.7 * NEGLECT) });
   }
 
   // --- THE FLY -----------------------------------------------------------
   // A figure-of-eight over the hat. In SCREEN space, not head space: a fly does
   // not tilt when the thing it is bothering does.
   {
-    const fo = smoothstep((scruff - 0.72) / 0.2);
+    const fo = smoothstep((scruff - 0.72) / 0.2) * NEGLECT;
     const fx = hp.x + Math.cos(p.flyPhase) * headRx * 1.25;
     const fy = hp.y - headRy * 1.55 + Math.sin(p.flyPhase * 2) * headRy * 0.3;
     shapes.push({ k: "circle", key: "fly", cx: f(fx), cy: f(fy), r: 1.6, fill: "pupil", op: f(fo) });
