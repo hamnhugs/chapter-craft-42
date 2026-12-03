@@ -690,7 +690,7 @@ describe("the component is a decoration and behaves like one", () => {
     // The media query only affects CSS by itself; anything driven from JS has
     // to stop what is already in flight.
     expect(COMPONENT).toContain('mq.addEventListener?.("change"');
-    expect(COMPONENT).toContain("setReduced(mq.matches)");
+    expect(COMPONENT).toContain("setReduced(mq.matches || calmRef.current)");
   });
 
   it("paints by writing attributes, never by re-rendering", () => {
@@ -706,7 +706,8 @@ describe("the component is a decoration and behaves like one", () => {
   it("ships a real control, because reduced-motion alone does not satisfy 2.2.2", () => {
     expect(SHEET).toContain('label="Companion"');
     expect(SHEET).toContain("wormEnabled");
-    expect(PANEL).toContain("worm.setEnabled(!worm.enabled)");
+    // One tap steps Lively → Calm → Hidden: Hidden is the "hide" 2.2.2 asks for.
+    expect(PANEL).toContain("onToggleWorm={worm.cycleLevel}");
   });
 });
 
@@ -778,7 +779,7 @@ describe("it does not poll", () => {
   it("remembers the user's choice, and survives storage being unavailable", () => {
     const HOOK = stripComments(read("src/hooks/useBookWorm.ts"));
     expect(HOOK).toContain('const STORAGE_KEY = "counsel_bookworm"');
-    expect(HOOK).toMatch(/localStorage\.getItem\(STORAGE_KEY\)[\s\S]{0,80}catch/);
+    expect(HOOK).toMatch(/localStorage\.getItem\(STORAGE_KEY\)[\s\S]{0,200}catch/);
     expect(HOOK).toMatch(/localStorage\.setItem\(STORAGE_KEY[\s\S]{0,120}catch/);
   });
 });
@@ -1278,9 +1279,11 @@ describe("condition: the worm shows how the schedule is going", () => {
     }
   });
 
-  it("puts the cap, stubble, patch and fly on at the bottom, and sparkles at the top", () => {
+  it("gets drowsy at the bottom (nightcap, bags under the eyes), and sparkles at the top", () => {
     const low = settle(12).p;
-    for (const k of ["hat", "hatBrim", "stubble", "patch", "fly", "bagL", "bagR"]) expect(op(low, k)).toBeGreaterThan(0.6);
+    for (const k of ["hat", "hatBrim", "bagL", "bagR"]) expect(op(low, k)).toBeGreaterThan(0.6);
+    // Sleepy, never sick: nothing that reads as neglect is drawn at any health.
+    for (const k of ["stubble", "patch", "stitch", "hatPatch", "fly", "flyWings"]) expect(op(low, k)).toBe(0);
     expect(op(low, "sparkA")).toBe(0);
     const high = settle(100).p;
     expect(op(high, "sparkA") + op(high, "sparkB")).toBeGreaterThan(0.8);

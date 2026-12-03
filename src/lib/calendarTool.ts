@@ -13,6 +13,11 @@
 
 import { callEquilibrium, getLink, type EquilibriumAnswer } from "@/lib/equilibriumLink";
 import { permissionRefusal } from "@/lib/toolPermissions";
+import { widgetSurface } from "@/lib/widgetSurface";
+import { wormGesture } from "@/lib/wormGesture";
+import { errorOf, minutesOf, sayRange, toDay, weekCard, type CalBook, type ChangeCardData, type DayCardData } from "@/plugins/calendar/calendarData";
+import { calendarLive } from "@/plugins/calendar/calendarLive";
+import type { WidgetCardRecord } from "@/plugins/types";
 
 export const CALENDAR_TOOL = "calendar";
 export const CALENDAR_CHANGE_PERMISSION = "change_calendar";
@@ -50,7 +55,9 @@ export const CALENDAR_TOOL_DEFINITIONS = [
         "Blocks repeat every week: 'add_block' (title, day, start, end; kind; category; mantra; weekly_tasks), 'update_block' (block_id plus what changes, for every week from now on), 'delete_block'. To change ONE day only, use 'change_day' (block_id, date, then start and/or end, or skipped true/false, or restore true to put the day back). " +
         "Goals: 'add_goal' (title, category; priority; kind; target_date), 'update_goal' (goal_id; title, priority, status, target_date, notes). " +
         "Times are 24-hour 'HH:MM'. Dates are 'today', 'tomorrow', a weekday name (the next such day, counting today) or YYYY-MM-DD. Categories are numbers: 1 Self, Core Values & Belief Systems; 2 Personal Tasks; 3 Physical Fitness & Mental Wellness; 4 Hobbies, Passions & Interests; 5 Family & Friend Relationships; 6 Romantic Relationships; 7 Spirituality; 8 Charitable Giving; 9 Financial Responsibilities; 10 Business & Career Objectives. " +
-        "A missed task is 'missed', never 'failed': Equilibrium rolls it into a recovery block or lets it go, and the result says which.",
+        "A missed task is 'missed', never 'failed': Equilibrium rolls it into a recovery block or lets it go, and the result says which. " +
+        "Reading time: pass book_id (a library book's id from list_books) on add_task or update_task, or inside a weekly_tasks item, and the task is tied to that book, which then opens from the calendar. For the same block on several days ('half an hour of reading before bed every night'), give add_block day 'every day', 'weekdays', 'weekends' or a list like 'monday, wednesday': one call makes them all. " +
+        "The user SEES what you read or change: 'today' and every change put a card in the chat, and 'week' opens the live calendar on screen. So never read a schedule out item by item: say the one thing that matters in a sentence and let the screen carry the rest.",
       parameters: {
         type: "object",
         properties: {
@@ -64,7 +71,8 @@ export const CALENDAR_TOOL_DEFINITIONS = [
           priority: { type: "string", enum: ["low", "medium", "high"] },
           status: { type: "string", description: "update_task: started, paused, done, missed, dropped or back. update_goal: active, done, waiting or dropped." },
           reason: { type: "string", description: "update_task with status 'missed': why, in the user's words." },
-          day: { type: "string", description: "Blocks: the day of the week it repeats on, like 'monday'." },
+          day: { type: "string", description: "Blocks: the day of the week it repeats on, like 'monday'. add_block also takes 'every day', 'weekdays', 'weekends', or several days separated by commas." },
+          book_id: { type: "string", description: "add_task, update_task: the library book this task is for (id from list_books). update_task: 'none' takes the book off." },
           start: { type: "string", description: "Blocks and change_day: start time, 24-hour 'HH:MM'." },
           end: { type: "string", description: "Blocks and change_day: end time, 24-hour 'HH:MM'." },
           kind: { type: "string", description: "add_block: 'work' (a time block, the default), 'ritual' (a daily routine) or 'recovery' (holds missed work). add_goal: 'task' (it ends) or 'habit' (it repeats)." },
@@ -75,7 +83,7 @@ export const CALENDAR_TOOL_DEFINITIONS = [
             description: "Blocks: the tasks the block makes every week. On update_block this REPLACES the whole list.",
             items: {
               type: "object",
-              properties: { title: { type: "string" }, minutes: { type: "number" }, priority: { type: "string", enum: ["low", "medium", "high"] } },
+              properties: { title: { type: "string" }, minutes: { type: "number" }, priority: { type: "string", enum: ["low", "medium", "high"] }, book_id: { type: "string", description: "A library book this task is for." } },
               required: ["title"],
             },
           },
@@ -91,11 +99,31 @@ export const CALENDAR_TOOL_DEFINITIONS = [
   },
 ] as const;
 
-type Out = { result: unknown; event: { name: string; summary: string; ok: boolean } };
+type Out = { result: unknown; event: { name: string; summary: string; ok: boolean; widget?: WidgetCardRecord } };
+
+/** What the chat lends this tool: a way to turn a book reference into a book. */
+export interface CalendarToolContext {
+  resolveBook?: (ref: unknown) => { id: string; title: string } | { error: string };
+}
+
+/** The card a calendar action leaves on its chat message. */
+const card = (kind: "day" | "week" | "change", data: unknown): WidgetCardRecord => ({ plugin: "calendar", kind, data, at: Date.now() });
+
+const DAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+/** "every day", "weekdays", "mon, wed" → the days to make a block on. One day comes back as itself. */
+export function daysOf(v: unknown): string[] {
+  const k = String(v ?? "").trim().toLowerCase();
+  if (/^(every ?day|daily|each day|all( days)?|every night|nightly)$/.test(k)) return [...DAY_NAMES];
+  if (/^week ?days$/.test(k)) return DAY_NAMES.slice(0, 5);
+  if (/^week ?ends?$/.test(k)) return DAY_NAMES.slice(5);
+  const parts = k.split(/\s*(?:,|&|\band\b)\s*/).filter(Boolean);
+  return parts.length > 1 ? parts : [k];
+}
 
 const catName = (n: unknown): string | undefined => (typeof n === "number" ? CALENDAR_CATEGORIES[n - 1] : undefined);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const has = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** Tasks and blocks come back from Equilibrium with more than a model needs;
  *  these keep the ids and what a person would say out loud. */
@@ -113,6 +141,7 @@ function task(t: any) {
     ...(t.block_id ? { block_id: t.block_id } : {}),
     ...(t.recovery && typeof t.recovery === "object" ? { rolled_to: t.recovery.date } : t.recovery === "overflow" ? { needs_a_decision: true } : {}),
     ...(t.miss_reason ? { miss_reason: t.miss_reason } : {}),
+    ...(t.link?.app === "bookworm" && t.link?.kind === "book" ? { book: { id: t.link.id, title: t.link.label } } : {}),
   };
 }
 function plannedBlock(b: any) {
@@ -144,7 +173,12 @@ function weeklyBlock(b: any) {
     kind: b.kind,
     category: catName(b.category),
     ...(b.mantra ? { mantra: b.mantra } : {}),
-    weekly_tasks: (b.weekly_tasks || []).map((t: any) => ({ title: t.title, minutes: t.estimated_minutes, priority: t.priority })),
+    weekly_tasks: (b.weekly_tasks || []).map((t: any) => ({
+      title: t.title,
+      minutes: t.estimated_minutes,
+      priority: t.priority,
+      ...(t.link?.app === "bookworm" ? { book: { id: t.link.id, title: t.link.label } } : {}),
+    })),
   };
 }
 function goal(g: any) {
@@ -172,7 +206,9 @@ function taskBody(args: any): Record<string, unknown> {
   if (has(args.priority)) b.priority = str(args.priority);
   return b;
 }
-function blockBody(args: any): Record<string, unknown> {
+const bookLink = (b: CalBook) => ({ app: "bookworm", kind: "book", id: b.id, label: b.title });
+
+function blockBody(args: any, books: Map<string, CalBook>): Record<string, unknown> {
   const b: Record<string, unknown> = {};
   if (str(args.title)) b.title = str(args.title);
   if (has(args.day)) b.day = str(args.day).toLowerCase();
@@ -182,7 +218,14 @@ function blockBody(args: any): Record<string, unknown> {
   if (typeof args.mantra === "string") b.mantra = args.mantra;
   if (Array.isArray(args.weekly_tasks)) {
     b.weekly_tasks = args.weekly_tasks.map((t: any) =>
-      typeof t === "string" ? { title: t } : { title: t?.title, ...(typeof t?.minutes === "number" ? { estimated_minutes: t.minutes } : {}), ...(t?.priority ? { priority: t.priority } : {}) },
+      typeof t === "string"
+        ? { title: t }
+        : {
+            title: t?.title,
+            ...(typeof t?.minutes === "number" ? { estimated_minutes: t.minutes } : {}),
+            ...(t?.priority ? { priority: t.priority } : {}),
+            ...(books.has(str(t?.book_id)) ? { link: bookLink(books.get(str(t?.book_id))!) } : {}),
+          },
     );
   }
   return b;
@@ -192,10 +235,17 @@ function blockBody(args: any): Record<string, unknown> {
  * Run one calendar action. `permissions` is the turn's permission snapshot;
  * only an explicit false on "change_calendar" stops a write.
  */
-export async function executeCalendarTool(args: any, permissions: Record<string, boolean>): Promise<Out> {
+export async function executeCalendarTool(args: any, permissions: Record<string, boolean>, ctx: CalendarToolContext = {}): Promise<Out> {
   const name = CALENDAR_TOOL;
   const fail = (error: string, summary: string, extra: Record<string, unknown> = {}): Out => ({ result: { error, ...extra }, event: { name, summary, ok: false } });
   const action = str(args?.action) as Action;
+  /** A change that went through: its receipt card, the live view glowing what
+   *  changed, and the worm's small reaction. */
+  const changed = (out: Out, c: ChangeCardData, gesture: "present" | "cheer" | "chew" = "chew"): Out => {
+    calendarLive.focus(c.focusId, c.date);
+    wormGesture(gesture);
+    return { ...out, event: { ...out.event, widget: card("change", c) } };
+  };
   if (!(CALENDAR_ACTIONS as readonly string[]).includes(action)) {
     return fail(`action must be one of: ${CALENDAR_ACTIONS.join(", ")}`, "Unknown calendar action");
   }
@@ -213,10 +263,22 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
    *  to fix (a wrong id, a time that does not parse); the rest is not. */
   const refused = (answer: EquilibriumAnswer): Out => {
     const a = answer as Extract<EquilibriumAnswer, { ok: false }>;
+    if (isWrite(action)) wormGesture("oops");
     return fail(a.error, a.status === 401 ? "Equilibrium did not accept the link" : a.status === 0 ? "Could not reach Equilibrium" : `Equilibrium: ${a.error.slice(0, 80)}`, {
       retriable: a.status === 400 || a.status === 404,
     });
   };
+  // Books named in this call, looked up once. A book that cannot be found stops
+  // the call: planning "read Dune" against the wrong book is worse than asking.
+  const books = new Map<string, CalBook>();
+  const refs = [args?.book_id, ...(Array.isArray(args?.weekly_tasks) ? args.weekly_tasks.map((t: any) => t?.book_id) : [])].map(str).filter((r) => r && !/^(none|null)$/i.test(r));
+  for (const ref of refs) {
+    if (books.has(ref)) continue;
+    const found = ctx.resolveBook?.(ref) ?? { error: "Books cannot be looked up from here." };
+    if ("error" in found) return fail(`${found.error} Call list_books for the library's ids.`, "Book not found");
+    books.set(ref, { id: found.id, title: found.title });
+  }
+  const book = books.get(str(args?.book_id)) ?? null;
   const need = (field: string, where: string): Out => fail(`${field} is required for ${action} (${where}).`, `Missing ${field}`);
   const dateQ = has(args.date) ? `?date=${encodeURIComponent(str(args.date).toLowerCase())}` : "";
 
@@ -226,6 +288,10 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
       if (!a.ok) return refused(a);
       const d = a.data as any;
       const n = (d.blocks || []).reduce((k: number, b: any) => k + (b.tasks?.length || 0), 0) + (d.loose_tasks?.length || 0);
+      const dayCard: DayCardData = { day: toDay(d), today: str(d.today), now: minutesOf(d.time_now) };
+      // An open live view follows to the day being talked about.
+      if (widgetSurface.get().plugin === "calendar") calendarLive.select(dayCard.day.date);
+      wormGesture("present");
       return {
         result: {
           today: d.today,
@@ -238,7 +304,7 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
           coach: (d.nudges || []).slice(0, 3),
           note: DATA_NOTE,
         },
-        event: { name, summary: `${d.weekday}: ${(d.blocks || []).length} blocks, ${n} tasks`, ok: true },
+        event: { name, summary: `${d.weekday}: ${(d.blocks || []).length} blocks, ${n} tasks`, ok: true, widget: card("day", dayCard) },
       };
     }
     case "week": {
@@ -246,7 +312,18 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
       const a = await callEquilibrium("GET", `/calendar${week}`);
       if (!a.ok) return refused(a);
       const d = a.data as any;
-      return { result: { week_of: d.week, days: (d.days || []).map(day), note: DATA_NOTE }, event: { name, summary: `Week of ${d.week}`, ok: true } };
+      const days = (d.days || []).map(toDay);
+      // A week does not fit a card, so it opens the live view; the card is its record.
+      const t = await callEquilibrium("GET", "/today");
+      const today = t.ok ? str((t.data as any).today) : "";
+      const nowMin = t.ok ? minutesOf((t.data as any).time_now) : 0;
+      if (days[0]) calendarLive.select(days.some((x: any) => x.date === today) ? today : days[0].date);
+      widgetSurface.open("calendar");
+      wormGesture("present");
+      return {
+        result: { week_of: d.week, days: (d.days || []).map(day), on_screen: "The live calendar is now open on the user's screen showing this week.", note: DATA_NOTE },
+        event: { name, summary: `Week of ${d.week}`, ok: true, widget: card("week", weekCard(days, str(d.week), today, nowMin)) },
+      };
     }
     case "blocks": {
       const a = await callEquilibrium("GET", "/blocks");
@@ -305,10 +382,15 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
       if (body.block_id === null) delete body.block_id;
       if (typeof args.category === "number") body.category = args.category;
       if (str(args.goal_id)) body.goal_id = str(args.goal_id);
+      if (book) body.link = bookLink(book);
       const a = await callEquilibrium("POST", "/tasks", body);
       if (!a.ok) return refused(a);
       const t = task(a.data);
-      return { result: { ok: true, task: t }, event: { name, summary: `Added "${String(t.title).slice(0, 60)}" on ${t.date}`, ok: true } };
+      return changed(
+        { result: { ok: true, task: t }, event: { name, summary: `Added "${String(t.title).slice(0, 60)}" on ${t.date}`, ok: true } },
+        { verb: "added", what: "task", title: String(t.title), date: t.date, book, focusId: t.id },
+        "present",
+      );
     }
     case "update_task": {
       const id = str(args.task_id);
@@ -316,13 +398,17 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
       const body = taskBody(args);
       if (has(args.status)) body.status = str(args.status).toLowerCase();
       if (str(args.reason)) body.reason = str(args.reason);
-      if (Object.keys(body).length === 0) return fail("Nothing to change: pass a status, or a title, minutes, priority, date or block_id.", "Nothing to change");
+      if (book) body.link = bookLink(book);
+      else if (/^(none|null)$/i.test(str(args.book_id))) body.link = null;
+      if (Object.keys(body).length === 0) return fail("Nothing to change: pass a status, or a title, minutes, priority, date, block_id or book_id.", "Nothing to change");
       const a = await callEquilibrium("PATCH", `/tasks/${encodeURIComponent(id)}`, body);
       if (!a.ok) return refused(a);
       const d = a.data as any;
       const t = task(d.task);
       const overload = (d.recovery?.overload || []).map(task);
-      return {
+      const status = body.status ? String(body.status) : "";
+      const verb = status === "dropped" ? "let go" : status || (body.date !== undefined || body.block_id !== undefined ? "moved" : "changed");
+      return changed({
         result: {
           ok: true,
           task: t,
@@ -332,7 +418,7 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
           ...(d.coach?.length ? { coach: d.coach } : {}),
         },
         event: { name, summary: `"${String(t.title).slice(0, 50)}": ${body.status ? String(body.status) : "updated"}`, ok: true },
-      };
+      }, { verb, what: "task", title: String(t.title), date: t.date, book: (t as any).book ?? null, focusId: t.id }, status === "done" ? "cheer" : "chew");
     }
     case "delete_task":
     case "delete_block": {
@@ -349,28 +435,54 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
       if (!a.ok) return refused(a);
       const d = a.data as any;
       const title = String((isTask ? d.task?.title : d.block?.title) || "").slice(0, 60);
-      return { result: { ok: true, deleted: isTask ? task(d.task) : weeklyBlock(d.block) }, event: { name, summary: `Deleted ${isTask ? "task" : "block"} "${title}"`, ok: true } };
+      return changed(
+        { result: { ok: true, deleted: isTask ? task(d.task) : weeklyBlock(d.block) }, event: { name, summary: `Deleted ${isTask ? "task" : "block"} "${title}"`, ok: true } },
+        { verb: "deleted", what: isTask ? "task" : "block", title, ...(isTask ? { date: d.task?.date } : { weekday: d.block?.day }) },
+      );
     }
     case "add_block": {
       if (!str(args.title)) return need("title", "the block's name");
       if (!has(args.day)) return need("day", "the day of the week it repeats on");
       if (!has(args.start) || !has(args.end)) return need("start and end", "24-hour HH:MM");
-      const body = blockBody(args);
+      const body = blockBody(args, books);
       if (has(args.kind)) body.kind = str(args.kind).toLowerCase();
-      const a = await callEquilibrium("POST", "/blocks", body);
-      if (!a.ok) return refused(a);
-      const b = weeklyBlock(a.data);
-      return { result: { ok: true, block: b, note: "It repeats every week from now on." }, event: { name, summary: `New block "${String(b.title).slice(0, 50)}" ${b.day} ${b.time}`, ok: true } };
+      // "every day" is one ask from the person, so it is one call from the model:
+      // a block is made on each day, and the first refusal stops and says how far it got.
+      const made: ReturnType<typeof weeklyBlock>[] = [];
+      let raw: any = null;
+      for (const dayName of daysOf(args.day)) {
+        const a = await callEquilibrium("POST", "/blocks", { ...body, day: dayName });
+        if (!a.ok) {
+          if (made.length === 0) return refused(a);
+          return fail(`${errorOf(a)} Made on ${made.map((m) => m.day).join(", ")} before that; ${dayName} and later were not made.`, `Stopped at ${dayName}`, { made });
+        }
+        raw = raw ?? a.data;
+        made.push(weeklyBlock(a.data));
+      }
+      const b = made[0];
+      const when = sayRange(num(raw?.start), num(raw?.end));
+      const firstBook = [...books.values()][0] ?? null;
+      return changed(
+        {
+          result: made.length === 1 ? { ok: true, block: b, note: "It repeats every week from now on." } : { ok: true, blocks: made, note: `Made on ${made.length} days. Each repeats every week from now on.` },
+          event: { name, summary: made.length === 1 ? `New block "${String(b.title).slice(0, 50)}" ${b.day} ${b.time}` : `New block "${String(b.title).slice(0, 50)}" on ${made.length} days, ${b.time}`, ok: true },
+        },
+        { verb: "added", what: "block", title: String(b.title), weekday: made.length === 1 ? String(b.day) : undefined, when, book: firstBook, focusId: b.id, count: made.length },
+        "present",
+      );
     }
     case "update_block": {
       const id = str(args.block_id);
       if (!id) return need("block_id", "from 'today', 'week' or 'blocks'");
-      const body = blockBody(args);
+      const body = blockBody(args, books);
       if (Object.keys(body).length === 0) return fail("Nothing to change: pass a title, day, start, end, category, mantra or weekly_tasks.", "Nothing to change");
       const a = await callEquilibrium("PATCH", `/blocks/${encodeURIComponent(id)}`, body);
       if (!a.ok) return refused(a);
       const b = weeklyBlock(a.data);
-      return { result: { ok: true, block: b, note: "Changed for every week from now on. A change for one day only is change_day." }, event: { name, summary: `Block "${String(b.title).slice(0, 50)}" is now ${b.day} ${b.time}`, ok: true } };
+      return changed(
+        { result: { ok: true, block: b, note: "Changed for every week from now on. A change for one day only is change_day." }, event: { name, summary: `Block "${String(b.title).slice(0, 50)}" is now ${b.day} ${b.time}`, ok: true } },
+        { verb: "changed", what: "block", title: String(b.title), weekday: String(b.day), when: sayRange(num((a.data as any).start), num((a.data as any).end)), book: [...books.values()][0] ?? null, focusId: b.id },
+      );
     }
     case "change_day": {
       const id = str(args.block_id);
@@ -388,10 +500,21 @@ export async function executeCalendarTool(args: any, permissions: Record<string,
       if (!a.ok) return refused(a);
       const d = day(a.data);
       const b = d.blocks.find((x: any) => x.id === id);
-      return {
-        result: { ok: true, ...d, note: "Only this day changed; the weekly block is as it was." },
-        event: { name, summary: b ? `${d.weekday}: "${String(b.title).slice(0, 40)}" ${b.skipped ? "skipped" : b.time}` : `${d.weekday} changed`, ok: true },
-      };
+      const rawBlock = ((a.data as any).blocks || []).find((x: any) => x.id === id);
+      return changed(
+        {
+          result: { ok: true, ...d, note: "Only this day changed; the weekly block is as it was." },
+          event: { name, summary: b ? `${d.weekday}: "${String(b.title).slice(0, 40)}" ${b.skipped ? "skipped" : b.time}` : `${d.weekday} changed`, ok: true },
+        },
+        {
+          verb: body.restore ? "restored" : b?.skipped ? "skipped" : "moved",
+          what: "day",
+          title: String(b?.title ?? "Block"),
+          date: d.date,
+          when: rawBlock && !b?.skipped ? sayRange(num(rawBlock.start), num(rawBlock.end)) : undefined,
+          focusId: id,
+        },
+      );
     }
     case "add_goal": {
       if (!str(args.title)) return need("title", "the goal");

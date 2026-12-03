@@ -216,7 +216,8 @@ interface ChatContextValue {
   voiceDeepResearch: boolean;
   setVoiceDeepResearch: (v: boolean) => void;
   sendMessage: (text: string, opts?: SendOpts) => Promise<string>;
-  injectDisplayMessage: (content: string) => void;
+  /** `toolEvents` lets a lab page show a plugin card without a model turn. */
+  injectDisplayMessage: (content: string, toolEvents?: ToolEvent[]) => void;
   clearChat: () => Promise<void>;
   abort: () => void;
   /** Keyset-page older history above the loaded window. Resolves with the
@@ -2703,10 +2704,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked]);
 
-  const injectDisplayMessage = useCallback((content: string) => {
+  const injectDisplayMessage = useCallback((content: string, toolEvents?: ToolEvent[]) => {
     setMessages((prev) => [
       ...prev,
-      { id: `inject-${Date.now()}`, role: "assistant", content, displayOnly: true },
+      { id: `inject-${Date.now()}-${prev.length}`, role: "assistant", content, displayOnly: true, ...(toolEvents?.length ? { toolEvents } : {}) },
     ]);
   }, []);
 
