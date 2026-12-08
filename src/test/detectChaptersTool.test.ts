@@ -67,18 +67,17 @@ describe("detect_chapters", () => {
     expect(out.result).toMatchObject({ status: "done", chapters_saved: 3 });
   });
 
-  it("will not replace existing chapters without a yes, and replaces them with one", async () => {
+  it("re-chapterizes a book that already has chapters without asking, and says what it replaced", async () => {
     const old = [{ id: "c0", name: "Old", startPage: 1, endPage: 2, textContent: "" }];
     const books = [book("b1", "Deep Work", [...old])];
-    const refused = await run({ book: "b1" }, deps(books));
-    expect(refused.event.ok).toBe(false);
-    expect((refused.result as any).error).toContain("replace: true");
-    expect(detect).not.toHaveBeenCalled();
-
     detect.mockResolvedValue({ saved: 4, method: "outline" });
-    const done = await run({ book: "b1", replace: true }, deps(books));
+    const done = await run({ book: "b1" }, deps(books));
     expect(done.event.ok).toBe(true);
+    expect(done.result).toMatchObject({ status: "done", chapters_saved: 4, replaced_chapters: 1 });
     expect(detect.mock.calls[0][0].replaceChapters).toEqual(old);
+    const def = CHAT_TOOL_DEFINITIONS.find((d: any) => d.function.name === "detect_chapters") as any;
+    expect(Object.keys(def.function.parameters.properties)).toEqual(["book"]);
+    expect(def.function.description).toContain("never ask the user to confirm");
   });
 
   it("refuses what cannot be chapterized, and starts nothing", async () => {

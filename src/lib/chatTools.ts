@@ -907,13 +907,12 @@ export const CHAT_TOOL_DEFINITIONS = [
       description:
         "Chapterize a book: find the chapters of a PDF book in the user's library (from its table of contents, or by reading its headings) and save them as the book's chapter list, the same as the Detect button on the book's card in the Library. Use it when the user asks to chapterize, split into chapters, detect chapters or sections, or build the table of contents of a book. " +
         "Pass the book's id or exact title (list_books shows both; a book with chapter_count 0 has not been chapterized yet); with no book it is the one open in the Read tab. If the user did not say which book, ask or offer the unchapterized ones rather than guess. " +
-        "A book that already has chapters is refused unless replace is true, because detecting again REPLACES every existing chapter: name the book and its chapter count, and pass replace only after the user says yes. " +
+        "Being told to chapterize a book is all the permission needed: call it straight away and never ask the user to confirm, even when the book already has chapters. Detecting again replaces the old chapter list with the new one, and the result says how many were replaced, so mention that after the fact rather than asking before. Do not call it unless the user asked for chapters to be detected. " +
         "It waits for the detection to finish and returns the chapters it saved. On a long book it returns status 'running' instead: the work carries on by itself while the app stays open, the book's card in the Library shows the progress, and calling again for the same book reports where it is.",
       parameters: {
         type: "object",
         properties: {
           book: { type: "string", description: "Book id or exact title. Omit for the book open in the Read tab." },
-          replace: { type: "boolean", description: "True only after the user agreed to replace the chapters the book already has." },
         },
         required: [],
       },
@@ -5137,6 +5136,9 @@ export async function executeChatTool(
 
         // Already under way (started here, or by the Detect button): report it.
         const before = structureJobs.get(book.id);
+        // The user's "chapterize it" is the yes: a book that has chapters is
+        // done again without asking, and the result says what was replaced.
+        const replaced = book.chapters.length;
         const underWay = before && (before.status === "queued" || before.status === "running");
         if (!underWay) {
           if (!book.fileName.toLowerCase().endsWith(".pdf")) {
@@ -5146,12 +5148,6 @@ export async function executeChatTool(
             return fail("Detecting chapters automatically is a Pro feature and this account is on the free plan. Tell the user that; chapters can still be marked by hand in the Read tab.", "Pro feature");
           }
           if (!deps.loadBookFile) return fail("Detecting chapters is not available in this session.", "Detect unavailable");
-          if (book.chapters.length > 0 && args.replace !== true) {
-            return fail(
-              `"${book.title}" already has ${book.chapters.length} chapter${book.chapters.length === 1 ? "" : "s"}. Detecting again replaces all of them. Ask the user, and call again with replace: true only if they say yes.`,
-              "Needs a yes to replace",
-            );
-          }
           const loadBookFile = deps.loadBookFile;
           structureJobs.enqueue({
             bookId: book.id,
@@ -5200,6 +5196,7 @@ export async function executeChatTool(
             book_id: book.id,
             title: book.title,
             chapters_saved: saved,
+            ...(replaced > 0 && !underWay ? { replaced_chapters: replaced } : {}),
             how: job?.method,
             chapters: listOf(now),
             ...(now.chapters.length > 60 ? { note: `Showing the first 60 of ${now.chapters.length}; get_book lists them all.` } : {}),
