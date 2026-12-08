@@ -389,8 +389,10 @@ where it is worked out from how much of the schedule is getting done.
   one. Everything fades or travels on the one number, so the shape list is still fixed-length.
 - `BookWorm` takes `health?: number | null`. `src/lib/equilibriumLink.ts` reads it from
   Equilibrium's `GET /api/v1/health` every five minutes, with a link code the person pastes under
-  Settings → Account → Equilibrium (or arrives with, as `#eq=<code>`). The link is kept in this
-  browser only. A number older than three days is not shown.
+  Settings → Account → Equilibrium (or arrives with, as `#eq=<code>`). The link follows the
+  account: kept in this browser and copied to the signed-in person's Supabase user metadata
+  (`equilibrium_link`, newer record wins, an unlink travels too), so linking one device links
+  them all. Signing out clears this browser's copy. A number older than three days is not shown.
 - The same link gives Chat a `calendar` tool that manages the calendar: see `docs/calendar-agent.md`.
 - Equilibrium draws its worm with these same three files (`wormGeometry.ts`, `wormAnimator.ts`,
   `BookWorm.tsx`), copied unchanged by its `scripts/sync-worm.sh`. Change the worm HERE, run

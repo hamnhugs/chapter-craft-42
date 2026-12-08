@@ -9,9 +9,13 @@ import { useSyncExternalStore } from "react";
  * number so the worm here looks exactly as it does there.
  *
  * It is one HTTP GET with a key the person pasted in. Nothing is sent to
- * Equilibrium but that key, and nothing of this app's is shared with it. The
- * link lives in this browser only (localStorage), like the other per-device
- * preferences; with no link the worm is simply its plain self.
+ * Equilibrium but that key, and nothing of this app's is shared with it.
+ *
+ * The link follows the account: it is kept in this browser (localStorage, so
+ * it works at once and signed out) and copied to the signed-in person's own
+ * account record (Supabase user metadata, `equilibrium_link`), so linking on
+ * the desktop links the phone too. Unlinking leaves a dated "off" record, so
+ * it also travels. With no link the worm is simply its plain self.
  */
 
 const LINK_KEY = "cc.equilibrium.link";
@@ -26,6 +30,8 @@ export interface EquilibriumLink {
   url: string;
   key: string;
 }
+/** What is kept, here and on the account: a link or an unlink, and when. */
+export type LinkRecord = (EquilibriumLink & { at: number }) | { off: true; at: number };
 export interface WormHealth {
   health: number;
   label: string;
@@ -51,13 +57,48 @@ export function parseLinkCode(code: string): EquilibriumLink | null {
     const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
     const raw = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4))) as { u?: unknown; k?: unknown };
     if (typeof raw.u !== "string" || typeof raw.k !== "string") return null;
-    const url = new URL(raw.u);
-    if (url.hostname !== "localhost" && !(EQUILIBRIUM_ORIGINS as readonly string[]).includes(url.origin)) return null;
-    if (!/^eq_[A-Za-z0-9_-]{8,}$/.test(raw.k)) return null;
-    return { url: url.origin, key: raw.k };
+    return checkedLink(raw.u, raw.k);
   } catch {
     return null;
   }
+}
+
+function checkedLink(u: unknown, k: unknown): EquilibriumLink | null {
+  if (typeof u !== "string" || typeof k !== "string") return null;
+  try {
+    const url = new URL(u);
+    if (url.hostname !== "localhost" && !(EQUILIBRIUM_ORIGINS as readonly string[]).includes(url.origin)) return null;
+    if (!/^eq_[A-Za-z0-9_-]{8,}$/.test(k)) return null;
+    return { url: url.origin, key: k };
+  } catch {
+    return null;
+  }
+}
+
+/** Read a stored record (this browser's or the account's), trusting nothing. */
+export function parseRecord(raw: unknown): LinkRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { url?: unknown; key?: unknown; off?: unknown; at?: unknown };
+  const at = typeof r.at === "number" && Number.isFinite(r.at) ? r.at : 0;
+  if (r.off === true) return { off: true, at };
+  const link = checkedLink(r.url, r.key);
+  return link ? { ...link, at } : null;
+}
+
+const same = (a: LinkRecord, b: LinkRecord) =>
+  "off" in a || "off" in b ? "off" in a && "off" in b : a.url === b.url && a.key === b.key;
+
+/**
+ * This browser's record against the account's: which one is kept. The newer
+ * one wins; a browser linked before links followed the account (no date) is
+ * copied up when the account has nothing, and gives way when it has something.
+ */
+export function reconcile(local: LinkRecord | null, account: LinkRecord | null): { adopt?: LinkRecord; push?: LinkRecord } {
+  if (!local && !account) return {};
+  if (!account) return local && !("off" in local) ? { push: local } : {};
+  if (!local) return "off" in account ? {} : { adopt: account };
+  if (same(local, account)) return {};
+  return local.at > account.at ? { push: local } : { adopt: account };
 }
 
 function read<T>(k: string): T | null {
@@ -75,23 +116,95 @@ let inFlight = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export function getLink(): EquilibriumLink | null {
-  return read<EquilibriumLink>(LINK_KEY);
+function localRecord(): LinkRecord | null {
+  return parseRecord(read<unknown>(LINK_KEY));
 }
 
-export function setLink(link: EquilibriumLink | null): void {
+function writeLocal(rec: LinkRecord | null): void {
+  const hadLink = !!getLink();
   try {
-    if (link) localStorage.setItem(LINK_KEY, JSON.stringify(link));
-    else {
-      localStorage.removeItem(LINK_KEY);
-      localStorage.removeItem(HEALTH_KEY);
-    }
+    if (rec) localStorage.setItem(LINK_KEY, JSON.stringify(rec));
+    else localStorage.removeItem(LINK_KEY);
+    if (!rec || "off" in rec) localStorage.removeItem(HEALTH_KEY);
   } catch {
     /* private window */
   }
+  const link = getLink();
   if (!link) cached = null;
   emit();
-  if (link) void refreshHealth();
+  if (link && (!hadLink || !cached)) void refreshHealth();
+}
+
+export function getLink(): EquilibriumLink | null {
+  const rec = localRecord();
+  return rec && !("off" in rec) ? { url: rec.url, key: rec.key } : null;
+}
+
+/** Link (or, with null, unlink) on this device and on the account. */
+export function setLink(link: EquilibriumLink | null): void {
+  const rec: LinkRecord = link ? { ...link, at: Date.now() } : { off: true, at: Date.now() };
+  if (link) cached = null;
+  writeLocal(rec);
+  void pushToAccount(rec);
+}
+
+// ── The account's copy ───────────────────────────────────────────────────
+
+const META_KEY = "equilibrium_link";
+let syncStarted = false;
+let lastPull = 0;
+
+async function auth() {
+  return (await import("@/integrations/supabase/client")).supabase.auth;
+}
+
+async function pushToAccount(rec: LinkRecord): Promise<void> {
+  try {
+    const a = await auth();
+    if (!(await a.getSession()).data.session) return;
+    await a.updateUser({ data: { [META_KEY]: rec } });
+  } catch {
+    /* offline or signed out: the next pull settles it */
+  }
+}
+
+/** Compare with the account and settle. Asks the server, since the user kept
+ *  in this browser's session can be days old. */
+async function pullFromAccount(): Promise<void> {
+  if (Date.now() - lastPull < 30_000) return;
+  lastPull = Date.now();
+  try {
+    const a = await auth();
+    if (!(await a.getSession()).data.session) return;
+    const { data, error } = await a.getUser();
+    if (error || !data.user) return;
+    const { adopt, push } = reconcile(localRecord(), parseRecord(data.user.user_metadata?.[META_KEY]));
+    if (adopt) writeLocal(adopt);
+    if (push) await pushToAccount(push);
+  } catch {
+    /* offline: this device keeps what it has */
+  }
+}
+
+function startAccountSync(): void {
+  if (syncStarted) return;
+  syncStarted = true;
+  void auth()
+    .then((a) => {
+      a.onAuthStateChange((event) => {
+        // Never call Supabase from inside its own callback: it deadlocks.
+        if (event === "SIGNED_OUT") {
+          // The link belongs to the account, not to whoever uses this browser next.
+          lastPull = 0;
+          setTimeout(() => writeLocal(null), 0);
+        } else if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+          setTimeout(() => void pullFromAccount(), 0);
+        }
+      });
+    })
+    .catch(() => {
+      /* no account here (tests, a lab page): the link stays per device */
+    });
 }
 
 /** Ask Equilibrium now. Resolves to an error sentence, or null when it worked. */
@@ -125,9 +238,13 @@ function subscribe(l: () => void): () => void {
   listeners.add(l);
   if (!timer && typeof window !== "undefined") {
     void refreshHealth();
+    startAccountSync();
     timer = setInterval(() => void refreshHealth(), REFRESH_MS);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && (!cached || Date.now() - cached.at > 60_000)) void refreshHealth();
+      if (document.hidden) return;
+      // Coming back to the app: a link made on another device since arrives now.
+      void pullFromAccount();
+      if (!cached || Date.now() - cached.at > 60_000) void refreshHealth();
     });
   }
   return () => listeners.delete(l);
