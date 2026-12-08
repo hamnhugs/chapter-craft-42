@@ -42,6 +42,7 @@ export const TOOL_PERMISSION: Record<string, string> = {
   manage_chain: "manage_chains",
   // Library
   set_active_book: "set_active_book",
+  detect_chapters: "detect_chapters",
   isolate_chapter: "isolate_chapter",
   rename_chapter: "rename_chapter",
   delete_chapter: "delete_chapter",
@@ -131,6 +132,7 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     items: [
       { id: "set_active_book", label: "Open books in the reader", description: "Allow the AI to open a book in the Read tab. It never changes which shelf or books are loaded in the chat." },
       { id: "set_loaded_books", label: "Load shelves and books into the chat", description: "Allow the AI to load a shelf or a set of books into the conversation, replacing what was loaded — the same as the Vault's “Chat with this shelf”. You can undo from the message that follows." },
+      { id: "detect_chapters", label: "Chapterize books", description: "Allow the AI to detect the chapters of a book in your library, like the Detect button on its card. Replacing chapters a book already has asks you first." },
       { id: "isolate_chapter", label: "Isolate chapter context", description: "Allow narrowing focus to one chapter." },
       { id: "rename_chapter", label: "Rename chapters", description: "Allow the AI to rename chapters." },
       { id: "delete_chapter", label: "Delete chapters", description: "Allow the AI to remove chapters from a book after you confirm.", danger: true },

@@ -93,7 +93,14 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // sibling-expansion cost measured above. And it is on the roster only while a
 // calendar is linked on the device (off_calendar_unlinked in
 // toolAvailability.ts), so for everyone else the roster is the size it was.
-const ROSTER_BUDGET = 87;
+//
+// +1 (chapterizing by voice): detect_chapters. The user asked that Chat be
+// able to pick a book from the library and chapterize it. Chapter detection
+// existed only as a button on the book's card. It folds into no existing
+// verb: isolate_chapter makes ONE chapter from a page range the caller
+// already knows, and this reads the whole PDF to find them all (and replaces
+// what was there). One object (a book's chapter list), one intent.
+const ROSTER_BUDGET = 88;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

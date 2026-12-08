@@ -36,6 +36,7 @@ import { focusBookId, type LoadAction, type NeuronChoice } from "@/lib/counselFo
 import type { AddBookOptions, RemoveBookResult, LoadReport, TrashedBook } from "@/context/AppContext";
 import type { BookFolder } from "@/lib/bookFolders";
 import { bookSource } from "@/lib/bookProvenance";
+import { structureJobs, type StructureJob } from "@/lib/structureJobs";
 import { renderMarkdownBook, MAX_CONTENT_CHARS } from "@/lib/markdownPdf";
 import {
   isFoundryTool, FORGE_TOOL, RUN_TOOL, FOUNDRY_SURVEY_TOOL,
@@ -197,6 +198,9 @@ function figureCandidateFields(
   };
 }
 
+/** How long detect_chapters waits before answering "still running". */
+export const DETECT_CHAPTERS_WAIT_MS = 90_000;
+
 export interface ToolDeps {
   books: BookDocument[];
   activeBookId: string | null;
@@ -308,6 +312,9 @@ export interface ToolDeps {
   /** End the hands-free session after this reply (end_hands_free). Present
    *  only on a hands-free turn — absent means there is no session to end. */
   endHandsFree?: () => void;
+  /** A book's PDF as a URL (storage, or the copy already in memory); "" when
+   *  it cannot be had. detect_chapters reads the book through this. */
+  loadBookFile?: (bookId: string) => Promise<string>;
   /** Catalog generation for a finished book, under the user's opt-in only. */
   enqueueCatalog?: (bookId: string, known?: BookDocument) => { queued: boolean; reason?: string };
   /** The document to save, read from the TRANSCRIPT rather than re-emitted
@@ -890,6 +897,25 @@ export const CHAT_TOOL_DEFINITIONS = [
           status: { type: "string", enum: ["open", "acknowledged", "resolved", "dismissed"] },
         },
         required: ["conflict_id", "status"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "detect_chapters",
+      description:
+        "Chapterize a book: find the chapters of a PDF book in the user's library (from its table of contents, or by reading its headings) and save them as the book's chapter list, the same as the Detect button on the book's card in the Library. Use it when the user asks to chapterize, split into chapters, detect chapters or sections, or build the table of contents of a book. " +
+        "Pass the book's id or exact title (list_books shows both; a book with chapter_count 0 has not been chapterized yet); with no book it is the one open in the Read tab. If the user did not say which book, ask or offer the unchapterized ones rather than guess. " +
+        "A book that already has chapters is refused unless replace is true, because detecting again REPLACES every existing chapter: name the book and its chapter count, and pass replace only after the user says yes. " +
+        "It waits for the detection to finish and returns the chapters it saved. On a long book it returns status 'running' instead: the work carries on by itself while the app stays open, the book's card in the Library shows the progress, and calling again for the same book reports where it is.",
+      parameters: {
+        type: "object",
+        properties: {
+          book: { type: "string", description: "Book id or exact title. Omit for the book open in the Read tab." },
+          replace: { type: "boolean", description: "True only after the user agreed to replace the chapters the book already has." },
+        },
+        required: [],
       },
     },
   },
@@ -5099,6 +5125,87 @@ export async function executeChatTool(
               event: { name, summary: "Unknown view", ok: false },
             };
         }
+      }
+      case "detect_chapters": {
+        const fail = (error: string, summary: string) => ({ result: { error }, event: { name, summary, ok: false } });
+        const ref = args.book ?? args.book_id ?? (deps.getActiveBookId ? deps.getActiveBookId() : deps.activeBookId);
+        if (!ref) return fail("No book is open in the Read tab, so say which book: pass its id or exact title (list_books shows them).", "No book named");
+        const found = resolveBookRef(deps, ref);
+        if ("error" in found) return fail(found.error, "Book not found");
+        const book = found.book;
+        const listOf = (b: BookDocument) => b.chapters.slice(0, 60).map((c) => ({ id: c.id, name: c.name, start_page: c.startPage, end_page: c.endPage }));
+
+        // Already under way (started here, or by the Detect button): report it.
+        const before = structureJobs.get(book.id);
+        const underWay = before && (before.status === "queued" || before.status === "running");
+        if (!underWay) {
+          if (!book.fileName.toLowerCase().endsWith(".pdf")) {
+            return fail(`"${book.title}" has no PDF behind it, and chapters are detected from the PDF. Only PDF books (and EPUBs, which are converted on upload) can be chapterized.`, "Not a PDF book");
+          }
+          if (deps.isPaid === false) {
+            return fail("Detecting chapters automatically is a Pro feature and this account is on the free plan. Tell the user that; chapters can still be marked by hand in the Read tab.", "Pro feature");
+          }
+          if (!deps.loadBookFile) return fail("Detecting chapters is not available in this session.", "Detect unavailable");
+          if (book.chapters.length > 0 && args.replace !== true) {
+            return fail(
+              `"${book.title}" already has ${book.chapters.length} chapter${book.chapters.length === 1 ? "" : "s"}. Detecting again replaces all of them. Ask the user, and call again with replace: true only if they say yes.`,
+              "Needs a yes to replace",
+            );
+          }
+          const loadBookFile = deps.loadBookFile;
+          structureJobs.enqueue({
+            bookId: book.id,
+            load: async () => {
+              const url = await loadBookFile(book.id);
+              if (!url) throw new Error("Could not load this book's file from storage.");
+              return { fileUrl: url };
+            },
+            apiKey: deps.openRouterApiKey || undefined,
+            replaceChapters: book.chapters.length > 0 ? book.chapters : undefined,
+            deps: { addChapter: deps.addChapter, removeChapter: deps.removeChapter },
+            // New chapters have new ids, so the old gists point at nothing.
+            onComplete: () => { deps.enqueueCatalog?.(book.id); },
+          });
+        }
+
+        // Wait for it, but not for ever: a long scanned book can take minutes,
+        // and the turn should not hang on it.
+        const job = await new Promise<StructureJob | undefined>((resolve) => {
+          const settled = () => {
+            const j = structureJobs.get(book.id);
+            return !j || j.status === "done" || j.status === "error" ? { j } : null;
+          };
+          const first = settled();
+          if (first) return resolve(first.j);
+          const finish = (j: StructureJob | undefined) => { clearTimeout(timer); unsubscribe(); resolve(j); };
+          const unsubscribe = structureJobs.subscribe(() => { const s = settled(); if (s) finish(s.j); });
+          const timer = setTimeout(() => finish(structureJobs.get(book.id)), DETECT_CHAPTERS_WAIT_MS);
+        });
+
+        if (job?.status === "error") return fail(`Could not detect chapters in "${book.title}": ${job.error || "detection failed"}. Nothing was changed if it failed before saving; get_book shows the chapters the book has now.`, "Detection failed");
+        if (job && job.status !== "done") {
+          return {
+            result: { status: "running", book_id: book.id, title: book.title, progress: job.progress || "Working", note: "Still detecting. It carries on by itself while the app stays open, and the book's card in the Library shows progress. Make this same call again to see where it is; that reports progress and never starts it twice." },
+            event: { name, summary: `Detecting chapters in "${book.title}"`, ok: true },
+          };
+        }
+        const now = (deps.getBooks?.() ?? deps.books).find((b) => b.id === book.id) ?? book;
+        const saved = job?.savedCount ?? now.chapters.length;
+        if (saved === 0) {
+          return fail(`No chapters could be found in "${book.title}": it has no table of contents and no headings that could be read. Chapters can still be marked by hand from page ranges.`, "No chapters found");
+        }
+        return {
+          result: {
+            status: "done",
+            book_id: book.id,
+            title: book.title,
+            chapters_saved: saved,
+            how: job?.method,
+            chapters: listOf(now),
+            ...(now.chapters.length > 60 ? { note: `Showing the first 60 of ${now.chapters.length}; get_book lists them all.` } : {}),
+          },
+          event: { name, summary: `Found ${saved} chapter${saved === 1 ? "" : "s"} in "${book.title}"`, ok: true },
+        };
       }
       case "isolate_chapter": {
         const book = deps.books.find((b) => b.id === args.book_id);
