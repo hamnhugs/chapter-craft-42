@@ -1,0 +1,130 @@
+/* DesolateLab room — see docs/theme-rooms.md. Every selector here is scoped to [data-theme="desolate-lab"] or a class this room owns. */
+
+/* ─────────────────────────────────────────────────────────────────────
+   DUST (DesolateLabRoom.tsx draws it; desolateLabRoom.ts budgets it)
+   ───────────────────────────────────────────────────────────────────── */
+.dl-room-dust,
+.dl-room-air {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A book is not the room's to dust. */
+:root:has([data-reader-bar]) .dl-room-dust,
+:root:has([data-reader-bar]) .dl-room-air { display: none; }
+
+/* Steel, re-issued. The skin's secondary ink (#8e9192) measures 4.52:1 on a
+   raised plate with nothing over it — no room for a fingerprint, let alone
+   four years of dust. The room lifts it one step, which pays for the film
+   everywhere steel is used (STEEL_UNDER_DUST; the test reads this block).
+   !important because ThemeContext writes the tokens inline on <html>. */
+:root[data-theme="desolate-lab"] {
+  --dlab-steel: #a0a3a4;
+  --muted-foreground: 195 2% 64% !important;
+  --outline: 195 2% 64% !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   EMERGENCY POWER — the tubes strike when the room is entered: two uneven
+   dips and then steady (STRIKE in desolateLabRoom.ts). A dip, not a strobe.
+   ───────────────────────────────────────────────────────────────────── */
+.dl-room-strike {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  animation: dl-room-strike 620ms steps(1, end) both;
+}
+@keyframes dl-room-strike {
+  0%   { opacity: 0.42; }
+  16%  { opacity: 0.42; }
+  20%  { opacity: 0.06; }
+  36%  { opacity: 0.06; }
+  40%  { opacity: 0.26; }
+  52%  { opacity: 0.26; }
+  58%  { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+/* Anything the annex puts on a screen arrives the way a tube does: one
+   bright line that opens. `scale` rather than `transform`, so whatever is
+   positioning the panel (Radix's popper, a centred dialog) is left alone. */
+[data-theme="desolate-lab"] [role="dialog"][data-state="open"],
+[data-theme="desolate-lab"] [role="alertdialog"][data-state="open"],
+[data-theme="desolate-lab"] [role="menu"][data-state="open"],
+[data-theme="desolate-lab"] [role="listbox"][data-state="open"],
+[data-theme="desolate-lab"] [role="tooltip"],
+[data-theme="desolate-lab"] [data-radix-popper-content-wrapper] > [data-state="open"],
+[data-theme="desolate-lab"] [data-radix-popper-content-wrapper] > [data-state="delayed-open"],
+[data-theme="desolate-lab"] [data-radix-popper-content-wrapper] > [data-state="instant-open"] {
+  animation: dl-room-crt 210ms cubic-bezier(0.2, 0.9, 0.3, 1) both !important;
+}
+@keyframes dl-room-crt {
+  0%   { scale: 1 0.02; filter: brightness(3.2); opacity: 0.9; }
+  35%  { scale: 1 0.02; filter: brightness(3.2); opacity: 1; }
+  100% { scale: 1 1;    filter: brightness(1);   opacity: 1; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   TELETYPE — headings are printed, not shown. The line is uncovered a
+   character-width at a time behind a block cursor; nothing touches the
+   text itself. Once, on mount. --dl-type is registered so it can be
+   animated, and does not inherit, so a heading's children are not restyled.
+   ───────────────────────────────────────────────────────────────────── */
+@property --dl-type {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="desolate-lab"] :is(main, [role="dialog"]) :is(h1, h2) {
+    animation: dl-room-type 420ms steps(16, end) both;
+    background-image: linear-gradient(var(--dlab-phosphor), var(--dlab-phosphor));
+    background-repeat: no-repeat;
+    background-size: 0.55em 1.05em;
+    background-position: calc(var(--dl-type) - 0.55em) 50%;
+    clip-path: inset(-0.2em calc(100% - var(--dl-type)) -0.2em 0);
+  }
+  @keyframes dl-room-type {
+    from { --dl-type: 0%; }
+    99%  { background-size: 0.55em 1.05em; }
+    to   { --dl-type: 100%; background-size: 0 0; clip-path: none; }
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   STAMPED STEEL — the lab's corners are square because they are cut. Where
+   the browser can cut them (corner-shape), plates lose two opposite corners
+   the way a stamped part does. The skin zeroes every radius with
+   !important; these outrank it and need the same.
+   ───────────────────────────────────────────────────────────────────── */
+@supports (corner-shape: bevel) {
+  [data-theme="desolate-lab"] button:not([role="tab"]):not([role="menuitem"]):not([role="switch"]):not([role="radio"]):not([role="checkbox"]),
+  [data-theme="desolate-lab"] [data-book-card],
+  [data-theme="desolate-lab"] [role="dialog"],
+  [data-theme="desolate-lab"] [role="menu"],
+  [data-theme="desolate-lab"] .message-bubble-ai,
+  [data-theme="desolate-lab"] .message-bubble-user {
+    corner-shape: bevel;
+    border-radius: 7px 0 7px 0 !important;
+  }
+  [data-theme="desolate-lab"] [data-book-card],
+  [data-theme="desolate-lab"] [role="dialog"] {
+    border-radius: 11px 0 11px 0 !important;
+  }
+}
+
+/* The manual is typeset. */
+[data-theme="desolate-lab"] :is(h1, h2, h3) { text-wrap: balance; }
+[data-theme="desolate-lab"] :is(.prose, .reader-prose) :is(p, li) { text-wrap: pretty; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-room-strike { animation: none; }
+  [data-theme="desolate-lab"] [role="dialog"][data-state="open"],
+  [data-theme="desolate-lab"] [role="alertdialog"][data-state="open"],
+  [data-theme="desolate-lab"] [role="menu"][data-state="open"],
+  [data-theme="desolate-lab"] [role="listbox"][data-state="open"],
+  [data-theme="desolate-lab"] [role="tooltip"],
+  [data-theme="desolate-lab"] [data-radix-popper-content-wrapper] > [data-state] { animation: none !important; }
+}

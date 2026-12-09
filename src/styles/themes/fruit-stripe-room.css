@@ -1,0 +1,309 @@
+/* Fruit Stripe room — see docs/theme-rooms.md. Every selector here is scoped
+   to [data-theme="fruit-stripe"] or a class this room owns (.fsr*).
+
+   The law is FLAVOR: it is all wrapper and sticker, and the flavour is
+   strongest when fresh. FruitStripeRoom.tsx does the little that needs
+   script (where the pointer is over the foil, when the reader last did
+   something, the juice); everything else is here.
+
+   The numbers that touch legibility — the foil's alphas and the deeper
+   cherry under it, the fade's floor and timings — live in
+   src/components/themes/fruitStripeRoomFlavor.ts and are checked against
+   this file by src/test/fruitStripeRoom.test.ts. */
+
+/* How far the sticker corner has peeled. Registered so it can spring. */
+@property --fs-peel {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: -28px;
+}
+
+:root[data-theme="fruit-stripe"] {
+  /* The emboss: the fine ruled grating that makes foil foil. Ink on the
+     dark stickers (it can only help white type), white on the pale ones. */
+  --fsr-grate-dark: repeating-linear-gradient(25deg, rgb(17 17 17 / 0.07) 0 1px, transparent 1px 3px);
+  --fsr-grate-light: repeating-linear-gradient(25deg, rgb(255 255 255 / 0.32) 0 1px, transparent 1px 3px);
+  /* The cherry the foil is laid on: a shade deeper than cherry ink, which
+     buys the foil its alpha (white on it 7.6:1 before the foil). */
+  --fsr-cherry-foiled: #A81826;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Foil
+   --fx / --fy are the pointer in the sticker's own box, written by the
+   room to the stickers within reach. The bands slide with it (--fs-shift)
+   and a small glint sits where it is.
+   ───────────────────────────────────────────────────────────────────── */
+:root[data-theme="fruit-stripe"] :is(
+  button.bg-primary, button.bg-primary-container, button[data-sticker-btn],
+  .cc-card-cost, [data-wordmark], [data-mobile-nav] button[aria-current="page"] .bg-accent\/15) {
+  --fs-shift: calc(var(--fx, 34px) * 0.55 + var(--fy, 12px) * 0.35);
+  /* The bands are declared here, beside --fs-shift, because a gradient that
+     uses a variable is resolved where it is declared. */
+  /* FOIL.dark — for white type on cherry. Mid-light bands at 0.32, and only
+     the warm side of the wheel (violet → gold and back): green and blue
+     over red are mud, not foil. */
+  --fsr-foil-dark: repeating-linear-gradient(115deg,
+    oklch(0.72 0.14 295 / 0.32) calc(var(--fs-shift) + 0px),
+    oklch(0.72 0.14 325 / 0.32) calc(var(--fs-shift) + 18px),
+    oklch(0.72 0.14 355 / 0.32) calc(var(--fs-shift) + 36px),
+    oklch(0.72 0.14 25 / 0.32)  calc(var(--fs-shift) + 54px),
+    oklch(0.72 0.14 55 / 0.32)  calc(var(--fs-shift) + 72px),
+    oklch(0.72 0.14 85 / 0.32)  calc(var(--fs-shift) + 90px),
+    oklch(0.72 0.14 55 / 0.32)  calc(var(--fs-shift) + 108px),
+    oklch(0.72 0.14 25 / 0.32)  calc(var(--fs-shift) + 126px),
+    oklch(0.72 0.14 355 / 0.32) calc(var(--fs-shift) + 144px),
+    oklch(0.72 0.14 325 / 0.32) calc(var(--fs-shift) + 162px),
+    oklch(0.72 0.14 295 / 0.32) calc(var(--fs-shift) + 180px));
+  /* FOIL.light — for ink type on the pale stickers. The vivid one, at 0.6. */
+  --fsr-foil-light: repeating-linear-gradient(115deg,
+    oklch(0.82 0.085 15 / 0.6)  calc(var(--fs-shift) + 0px),
+    oklch(0.82 0.085 75 / 0.6)  calc(var(--fs-shift) + 14px),
+    oklch(0.82 0.085 135 / 0.6) calc(var(--fs-shift) + 28px),
+    oklch(0.82 0.085 195 / 0.6) calc(var(--fs-shift) + 42px),
+    oklch(0.82 0.085 255 / 0.6) calc(var(--fs-shift) + 56px),
+    oklch(0.82 0.085 315 / 0.6) calc(var(--fs-shift) + 70px),
+    oklch(0.82 0.085 15 / 0.6)  calc(var(--fs-shift) + 84px));
+}
+
+:root[data-theme="fruit-stripe"] button.bg-primary:not(:disabled),
+:root[data-theme="fruit-stripe"] button[data-sticker-btn]:not(:disabled) {
+  background:
+    radial-gradient(circle 56px at var(--fx, 30%) var(--fy, 0%), rgb(255 255 255 / 0.08), transparent),
+    var(--fsr-grate-dark),
+    var(--fsr-foil-dark),
+    var(--fs-rainbow) bottom / 100% 3px no-repeat,
+    var(--fsr-cherry-foiled) !important;
+}
+:root[data-theme="fruit-stripe"] button.bg-primary:not(:disabled):hover,
+:root[data-theme="fruit-stripe"] button[data-sticker-btn]:not(:disabled):hover {
+  /* the skin thickens the stripe on hover by size; keep that on ITS layer */
+  background-size: auto, auto, auto, 100% 6px, auto;
+}
+:root[data-theme="fruit-stripe"] button.bg-primary-container:not(:disabled),
+:root[data-theme="fruit-stripe"] .cc-card-cost {
+  background:
+    radial-gradient(circle 56px at var(--fx, 30%) var(--fy, 0%), rgb(255 255 255 / 0.08), transparent),
+    var(--fsr-grate-dark),
+    var(--fsr-foil-dark),
+    var(--fsr-cherry-foiled) !important;
+}
+:root[data-theme="fruit-stripe"] .cc-card-cost {
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+}
+
+/* The pale stickers: the "5 FLAVORS" tag and the active tab's pill. The tag
+   is a pseudo-element some way along its wordmark, so the pointer is
+   shifted into its box by roughly that distance. */
+:root[data-theme="fruit-stripe"] [data-wordmark]::after {
+  background:
+    radial-gradient(circle 34px at calc(var(--fx, 150px) - 118px) var(--fy, 0px), rgb(255 255 255 / 0.35), transparent),
+    var(--fsr-grate-light),
+    var(--fsr-foil-light),
+    var(--fs-lemon);
+}
+:root[data-theme="fruit-stripe"] [data-mobile-nav] button[aria-current="page"] .bg-accent\/15 {
+  background:
+    radial-gradient(circle 34px at var(--fx, 30%) var(--fy, 0%), rgb(255 255 255 / 0.35), transparent),
+    var(--fsr-grate-light),
+    var(--fsr-foil-light),
+    var(--fs-tab-tint, var(--fs-lemon-tint));
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Stickers
+   A book card is a die-cut sticker. Reach for it and it lifts, and its
+   bottom-right corner peels back: the card is cut along the fold (the
+   clip reaches well past the box everywhere else, so the badge and the
+   shadow are untouched) and ::before is the flap — the white backing,
+   folded over onto the card, with its shadow under it.
+   At rest --fs-peel is negative: the cut is out past the corner.
+   ───────────────────────────────────────────────────────────────────── */
+:root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"]) {
+  --fs-peel: -28px;
+  clip-path: polygon(
+    -24px -24px,
+    calc(100% + 24px) -24px,
+    calc(100% + 24px) calc(100% - var(--fs-peel) - 24px),
+    calc(100% - var(--fs-peel) - 24px) calc(100% + 24px),
+    -24px calc(100% + 24px));
+  transition:
+    transform 460ms var(--ease-spring),
+    --fs-peel 520ms var(--ease-spring),
+    box-shadow 140ms !important;
+}
+:root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"])::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: max(0px, var(--fs-peel));
+  height: max(0px, var(--fs-peel));
+  /* the flap's tip is the card's own rounded corner, turned over */
+  border-top-left-radius: 0.6rem;
+  border-top: min(1px, max(0px, var(--fs-peel))) solid rgb(17 17 17 / 0.5);
+  border-left: min(1px, max(0px, var(--fs-peel))) solid rgb(17 17 17 / 0.5);
+  /* backing paper: bright at the tip, rolling into shade, a highlight where
+     it turns, and the crease itself */
+  background: linear-gradient(135deg,
+    #fffefb 0%, #f1eee4 22%, #dcd8cb 36%, #fbfaf6 44%, #c9c4b6 49.5%, transparent 50%);
+  filter: drop-shadow(-2px -2px 2px rgb(17 17 17 / 0.3));
+  pointer-events: none;
+}
+@media (hover: hover) {
+  :root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"]):hover {
+    --fs-peel: 22px;
+    transform: translateY(-4px) rotate(-1deg);
+  }
+}
+/* On a touch screen there is no reaching: it peels under the thumb. */
+:root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"]):active,
+:root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"])[data-state="open"] {
+  --fs-peel: 22px;
+}
+
+/* Gum-stick buttons squash under the thumb and spring back. */
+:root[data-theme="fruit-stripe"] :is(button.bg-primary, button.bg-primary-container, button[data-sticker-btn]):not(:disabled) {
+  transition:
+    transform 480ms var(--ease-spring),
+    box-shadow 90ms ease, background-size 220ms ease, filter 140ms ease !important;
+}
+:root[data-theme="fruit-stripe"] :is(button.bg-primary, button.bg-primary-container, button[data-sticker-btn]):not(:disabled):active {
+  transform: translateY(3px) scale(1.035, 0.92) !important;
+  transition-duration: 70ms, 70ms, 220ms, 140ms !important;
+  transition-timing-function: ease-out !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Flavor
+   Only the printed stripes fade — the bar under the header, the shelf's
+   stick of gum, the wrapper in the app bar, the rail's rule. The room's
+   layer carries the phase; the stripes read it from here.
+   FLAVOR: floor 0.55, fade 90s (after an 8s hold, kept by the room).
+   ───────────────────────────────────────────────────────────────────── */
+:root[data-theme="fruit-stripe"] :is(.cc-plank, .fsa-stripes, .cc-rail-split, [data-app-header] + div[aria-hidden]) {
+  filter: saturate(1);
+  /* a fresh stick: colour snaps back, a touch past full, and settles */
+  transition: filter 700ms var(--ease-spring);
+}
+:root[data-theme="fruit-stripe"]:has(.fsr:is([data-flavor="fading"], [data-flavor="gone"]))
+  :is(.cc-plank, .fsa-stripes, .cc-rail-split, [data-app-header] + div[aria-hidden]) {
+  filter: saturate(0.55);
+  transition: filter 90s linear;
+}
+:root[data-theme="fruit-stripe"]:has(.fsr[data-pinned])
+  :is(.cc-plank, .fsa-stripes, .cc-rail-split, [data-app-header] + div[aria-hidden]) {
+  transition: none;
+}
+/* The tag is the meter. When the flavour is quite gone it says so, in
+   pencil on grey; the next fresh stick prints it back on foil with a hop. */
+:root[data-theme="fruit-stripe"]:has(.fsr[data-flavor="gone"]) [data-wordmark]::after {
+  content: "CHEW AGAIN?";
+  background: var(--fs-stripe-gray);
+  color: var(--fs-charcoal);
+}
+:root[data-theme="fruit-stripe"]:has(.fsr[data-snapped]) [data-wordmark]::after {
+  animation: fsr-hop 620ms var(--ease-spring) both;
+}
+@keyframes fsr-hop {
+  from { transform: rotate(4deg) translateY(-0.15rem) scale(0.8); }
+  to   { transform: rotate(-5deg) translateY(-0.15rem) scale(1); }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Juice — five crystals, reused, thrown by the room with the Web
+   Animations API. Invisible except mid-burst.
+   ───────────────────────────────────────────────────────────────────── */
+.fsr-crystal {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 11px;
+  height: 5px;
+  border: 1px solid #111;
+  border-radius: 1.5px;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Arrivals — menus, popovers, tooltips and dialogs are slapped on like
+   stickers. `scale` and `rotate`, not `transform`: popper and the centred
+   dialog both position with transform and must keep it.
+   ───────────────────────────────────────────────────────────────────── */
+@keyframes fsr-slap {
+  0%   { scale: 0.84; rotate: -3deg; opacity: 0; }
+  25%  { opacity: 1; }
+  100% { scale: 1; rotate: 0deg; opacity: 1; }
+}
+:root[data-theme="fruit-stripe"] [data-radix-popper-content-wrapper] > :is([data-state="open"], [data-state="delayed-open"], [data-state="instant-open"]) {
+  animation: fsr-slap 420ms var(--ease-spring) both !important;
+  transform-origin: var(--radix-popper-transform-origin, center);
+}
+:root[data-theme="fruit-stripe"] [role="dialog"][data-state="open"][class*="left-[50%]"],
+:root[data-theme="fruit-stripe"] [role="alertdialog"][data-state="open"][class*="left-[50%]"] {
+  animation: fsr-slap 460ms var(--ease-spring) both !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Scroll — a card coming up into view is stuck onto the page: it arrives
+   a little small and a little crooked and is pressed flat by the time it
+   is fully in. Runs on the scroll position, not on time.
+   ───────────────────────────────────────────────────────────────────── */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-theme="fruit-stripe"] .cc-card {
+      animation: fsr-stick-on linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+    @keyframes fsr-stick-on {
+      from { scale: 0.86; rotate: -4deg; }
+      to   { scale: 1; rotate: 0deg; }
+    }
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Garnish
+   ───────────────────────────────────────────────────────────────────── */
+:root[data-theme="fruit-stripe"] :is(h1, h2, h3) { text-wrap: balance; }
+:root[data-theme="fruit-stripe"] :is(.prose, .reader-prose) :is(p, li) { text-wrap: pretty; }
+
+/* Die-cut corners: a squircle is what a sticker die actually cuts. It reads
+   tighter than a round corner of the same radius, so the radius grows. */
+@supports (corner-shape: squircle) {
+  :root[data-theme="fruit-stripe"] .cc-deck {
+    corner-shape: squircle;
+    border-radius: 1.9rem;
+  }
+  :root[data-theme="fruit-stripe"] [role="dialog"],
+  :root[data-theme="fruit-stripe"] [role="menu"],
+  :root[data-theme="fruit-stripe"] [data-radix-popper-content-wrapper] > * {
+    corner-shape: squircle;
+    border-radius: 24px !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Standing down
+   ───────────────────────────────────────────────────────────────────── */
+/* A book is not the theme's to decorate. */
+:root:has([data-reader-bar]) .fsr { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* No peel, no squash, no slap, no hop; the lift stays, without the spring. */
+  :root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"]) { transition: none !important; }
+  :root[data-theme="fruit-stripe"] .cc-card:not([data-paper="open"]):is(:hover, :active, [data-state="open"]) { --fs-peel: -28px; }
+  :root[data-theme="fruit-stripe"] :is(button.bg-primary, button.bg-primary-container, button[data-sticker-btn]):not(:disabled) { transition: none !important; }
+  :root[data-theme="fruit-stripe"] :is(button.bg-primary, button.bg-primary-container, button[data-sticker-btn]):not(:disabled):active { transform: translateY(3px) !important; }
+  :root[data-theme="fruit-stripe"] [data-radix-popper-content-wrapper] > *,
+  :root[data-theme="fruit-stripe"] [role="dialog"],
+  :root[data-theme="fruit-stripe"] [role="alertdialog"],
+  :root[data-theme="fruit-stripe"] [data-wordmark]::after { animation: none !important; }
+  :root[data-theme="fruit-stripe"] :is(.cc-plank, .fsa-stripes, .cc-rail-split, [data-app-header] + div[aria-hidden]) { transition: none !important; }
+  .fsr-crystal { display: none; }
+}

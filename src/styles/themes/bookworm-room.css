@@ -1,0 +1,327 @@
+/* Bookworm room — see docs/theme-rooms.md. Every selector here is scoped to [data-theme="bookworm-studio"] or a class this room owns.
+
+   The law of this room is NEON: the signs light the street.
+     1. Tubes hum as you come near   (BookwormRoom.tsx writes --bw-x / --bw-y)
+     2. Bulbs chase round what is worth pressing
+     3. Things that arrive strike on like a tube
+     4. The dock is wet pavement; rain on the glass when Vegas has rain
+     5. Kliegs behind the page at night
+   Peak alphas of everything that lies over text are the --bw-a-* numbers
+   below; they mirror NEON in components/themes/bookwormRoomLight.ts and
+   src/test/bookwormRoom.test.ts holds both to WCAG AA. */
+
+/* The hand, in each lit element's OWN coordinates. Not inherited: a lit deck
+   must not hand its position down to the cards inside it. */
+@property --bw-x { syntax: "<length>"; inherits: false; initial-value: -9999px; }
+@property --bw-y { syntax: "<length>"; inherits: false; initial-value: -9999px; }
+@property --bw-chase { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+:root[data-theme="bookworm-studio"] {
+  --bw-a-pool: 0.04;
+  --bw-a-rain: 0.16;
+  --bw-a-klieg: 0.07;
+  --bw-a-wet: 0.3;
+  --bw-a-wet-rain: 0.42;
+  --bw-a-spill: 0.08;
+}
+
+/* One lit stretch of tube: magenta to the left of the hand, cyan to the
+   right, and a hot gold-white core where it is closest. Declared on the lit
+   elements themselves — on :root it would resolve --bw-x there, once. */
+[data-theme="bookworm-studio"] :is(.cc-deck, .cc-card, .message-bubble-ai, textarea, input) {
+  --bw-tube:
+    radial-gradient(64px circle at var(--bw-x) var(--bw-y), #fff6dc 0%, rgb(255 201 77 / 0.9) 38%, transparent 100%),
+    radial-gradient(170px circle at calc(var(--bw-x) - 54px) var(--bw-y), #ff3d9a 0%, rgb(255 61 154 / 0.55) 45%, transparent 100%),
+    radial-gradient(170px circle at calc(var(--bw-x) + 54px) var(--bw-y), #2ee6ff 0%, rgb(46 230 255 / 0.55) 45%, transparent 100%);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   1. Tubes hum as you come near
+   ───────────────────────────────────────────────────────────────────── */
+/* Panels, cards and the AI's bubble: a ring the width of the edge, dark until
+   the hand is near. A mask leaves only the ring, so nothing lies over text. */
+[data-theme="bookworm-studio"] .cc-deck { position: relative; }
+[data-theme="bookworm-studio"] .cc-deck::before,
+[data-theme="bookworm-studio"] .message-bubble-ai::before,
+[data-theme="bookworm-studio"] .cc-card:not([data-paper="open"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  corner-shape: inherit;
+  pointer-events: none;
+  background: var(--bw-tube);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* The bubble's ring sits on its border; a card's is its whole 3px frame. */
+[data-theme="bookworm-studio"] .message-bubble-ai::before { inset: -1px -1px -1px -2px; }
+[data-theme="bookworm-studio"] .cc-card:not([data-paper="open"])::before { padding: 3px; }
+
+/* Text fields cannot carry a pseudo-element, so their tube is their own
+   border: the glass over a hairline over the light. The glass is nearly
+   opaque — --bw-a-spill of the tube leaks through it, no more. */
+:root[data-theme="bookworm-studio"] textarea,
+:root[data-theme="bookworm-studio"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]) {
+  --bw-glass: rgb(10 9 32 / calc(1 - var(--bw-a-spill)));
+  --bw-hair: var(--bw-line);
+  border-color: transparent !important;
+  background:
+    linear-gradient(var(--bw-glass), var(--bw-glass)) padding-box,
+    var(--bw-tube) border-box,
+    linear-gradient(var(--bw-hair), var(--bw-hair)) border-box !important;
+  background-origin: border-box !important;
+}
+:root[data-theme="bookworm-studio"] textarea:focus,
+:root[data-theme="bookworm-studio"] input:focus { --bw-hair: var(--bw-cyan); }
+
+/* The pool of sign-light under the hand. Moved with a transform; plain alpha. */
+.bw-room { transition: none; }
+.bw-pool {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  will-change: transform;
+  transition: opacity 500ms ease;
+}
+.bw-pool i {
+  position: absolute;
+  left: -330px;
+  top: -280px;
+  width: 660px;
+  height: 560px;
+  background:
+    radial-gradient(260px circle at calc(50% - 70px) 50%, rgb(255 61 154 / calc(var(--bw-a-pool) * 0.5)), transparent 100%),
+    radial-gradient(260px circle at calc(50% + 70px) 50%, rgb(46 230 255 / calc(var(--bw-a-pool) * 0.5)), transparent 100%);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   2. Marquee chase — a ring of bulbs round the things worth pressing
+   ───────────────────────────────────────────────────────────────────── */
+[data-theme="bookworm-studio"] button.bg-primary:not(.absolute, .fixed, .sticky, [role="switch"], [role="checkbox"], [role="tab"]),
+[data-theme="bookworm-studio"] button[data-sticker-btn]:not(.absolute, .fixed, .sticky),
+[data-theme="bookworm-studio"] [data-tour="add-books"],
+[data-theme="bookworm-studio"] .cc-deck-open { position: relative; }
+
+[data-theme="bookworm-studio"] button.bg-primary:not([role="switch"], [role="checkbox"], [role="tab"])::after,
+[data-theme="bookworm-studio"] button[data-sticker-btn]::after,
+[data-theme="bookworm-studio"] [data-tour="add-books"]::after,
+[data-theme="bookworm-studio"] .cc-deck-open::after,
+[data-theme="bookworm-studio"] .cc-dock-tab[aria-current="page"] .cc-dock-icon::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 3px dotted var(--bw-gold);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  filter: drop-shadow(0 0 3px rgb(255 201 77 / 0.85));
+  /* Every other stretch of bulbs is lit; --bw-chase walks them round. */
+  -webkit-mask: repeating-conic-gradient(from var(--bw-chase), #000 0 20deg, rgb(0 0 0 / 0.16) 20deg 40deg);
+  mask: repeating-conic-gradient(from var(--bw-chase), #000 0 20deg, rgb(0 0 0 / 0.16) 20deg 40deg);
+  transition: opacity 180ms ease;
+}
+[data-theme="bookworm-studio"] [data-tour="add-books"]::after { border-radius: 19px; }
+[data-theme="bookworm-studio"] .cc-deck-open::after { border-radius: 20px; inset: -6px -7px -9px; }
+/* The tab you are on keeps its bulbs lit, standing still. */
+[data-theme="bookworm-studio"] .cc-dock-tab[aria-current="page"] .cc-dock-icon::after {
+  inset: 0 -4px;
+  border-width: 2px;
+  opacity: 0.8;
+}
+@media (max-height: 620px) {
+  [data-theme="bookworm-studio"] .cc-dock-tab[aria-current="page"] .cc-dock-icon::after { inset: -3px -5px; }
+}
+
+[data-theme="bookworm-studio"] button.bg-primary:is(:focus-visible, :active)::after,
+[data-theme="bookworm-studio"] button[data-sticker-btn]:is(:focus-visible, :active)::after,
+[data-theme="bookworm-studio"] [data-tour="add-books"]:is(:focus-within, :active)::after,
+[data-theme="bookworm-studio"] .cc-deck-open:is(:focus-visible, :active)::after,
+[data-theme="bookworm-studio"] .cc-dock-tab[aria-current="page"]:is(:focus-visible, :active) .cc-dock-icon::after {
+  opacity: 1;
+  animation: bw-chase 700ms linear infinite;
+}
+@media (hover: hover) {
+  [data-theme="bookworm-studio"] button.bg-primary:hover::after,
+  [data-theme="bookworm-studio"] button[data-sticker-btn]:hover::after,
+  [data-theme="bookworm-studio"] [data-tour="add-books"]:hover::after,
+  [data-theme="bookworm-studio"] .cc-deck-open:hover::after,
+  [data-theme="bookworm-studio"] .cc-dock-tab[aria-current="page"]:hover .cc-dock-icon::after {
+    opacity: 1;
+    animation: bw-chase 700ms linear infinite;
+  }
+}
+@keyframes bw-chase { to { --bw-chase: 40deg; } }
+
+/* Pressing things has a little spring in it. */
+[data-theme="bookworm-studio"] .cc-dock-icon { transition: transform 420ms var(--ease-spring); }
+
+/* ─────────────────────────────────────────────────────────────────────
+   3. Tube strike — menus and dialogs arrive the way a sign comes on:
+   two uneven stutters inside half a second, then steady. Only the tube
+   (an outline) flickers; what is written inside is readable at once.
+   ───────────────────────────────────────────────────────────────────── */
+[data-theme="bookworm-studio"] [role="menu"][data-state="open"],
+[data-theme="bookworm-studio"] [role="dialog"][data-state="open"],
+[data-theme="bookworm-studio"] [role="listbox"][data-state="open"] {
+  outline: 1.5px solid rgb(255 61 154 / 0.5);
+  outline-offset: -1px;
+  animation: bw-strike 460ms steps(1, end) both, bw-arrive 160ms ease-out both;
+}
+@keyframes bw-strike {
+  0%   { outline-color: transparent; }
+  10%  { outline-color: rgb(255 122 184 / 0.95); }
+  20%  { outline-color: rgb(255 61 154 / 0.12); }
+  34%  { outline-color: rgb(255 122 184 / 0.9); }
+  44%  { outline-color: rgb(255 61 154 / 0.3); }
+  58%  { outline-color: rgb(255 150 200 / 1); }
+  100% { outline-color: rgb(255 61 154 / 0.5); }
+}
+@keyframes bw-arrive { from { opacity: 0; } to { opacity: 1; } }
+
+/* ─────────────────────────────────────────────────────────────────────
+   4. The street — the dock is wet pavement with the Strip smeared in it.
+   Two sets of reflections cross-fade (opacity only: the compositor's job).
+   ───────────────────────────────────────────────────────────────────── */
+[data-theme="bookworm-studio"] [data-mobile-nav]::before,
+[data-theme="bookworm-studio"] [data-mobile-nav]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--bw-a-wet);
+  /* Ripples: the water breaks each reflection into bands. */
+  -webkit-mask: repeating-linear-gradient(180deg, #000 0 3px, rgb(0 0 0 / 0.5) 3px 5px, #000 5px 9px, rgb(0 0 0 / 0.35) 9px 10px);
+  mask: repeating-linear-gradient(180deg, #000 0 3px, rgb(0 0 0 / 0.5) 3px 5px, #000 5px 9px, rgb(0 0 0 / 0.35) 9px 10px);
+  animation: bw-wet 5.5s ease-in-out infinite alternate;
+}
+[data-theme="bookworm-studio"] [data-mobile-nav]::before {
+  background:
+    radial-gradient(ellipse 30px 170% at 6% -10%, rgb(255 61 154 / 0.95), transparent 72%),
+    radial-gradient(ellipse 18px 150% at 19% -10%, rgb(46 230 255 / 0.8), transparent 72%),
+    radial-gradient(ellipse 44px 190% at 34% -10%, rgb(255 201 77 / 0.8), transparent 72%),
+    radial-gradient(ellipse 22px 150% at 51% -10%, rgb(155 92 255 / 0.95), transparent 72%),
+    radial-gradient(ellipse 34px 180% at 66% -10%, rgb(255 61 154 / 0.85), transparent 72%),
+    radial-gradient(ellipse 20px 150% at 80% -10%, rgb(46 230 255 / 0.8), transparent 72%),
+    radial-gradient(ellipse 36px 170% at 94% -10%, rgb(255 107 61 / 0.85), transparent 72%);
+}
+[data-theme="bookworm-studio"] [data-mobile-nav]::after {
+  background:
+    radial-gradient(ellipse 22px 160% at 11% -10%, rgb(155 92 255 / 0.9), transparent 72%),
+    radial-gradient(ellipse 36px 180% at 26% -10%, rgb(255 107 61 / 0.8), transparent 72%),
+    radial-gradient(ellipse 18px 150% at 42% -10%, rgb(46 230 255 / 0.8), transparent 72%),
+    radial-gradient(ellipse 40px 190% at 58% -10%, rgb(255 61 154 / 0.9), transparent 72%),
+    radial-gradient(ellipse 24px 150% at 73% -10%, rgb(255 201 77 / 0.8), transparent 72%),
+    radial-gradient(ellipse 30px 170% at 88% -10%, rgb(155 92 255 / 0.9), transparent 72%);
+  animation-direction: alternate-reverse;
+  animation-duration: 7.3s;
+}
+@keyframes bw-wet {
+  from { opacity: calc(var(--bw-a-wet) * 0.3); }
+  to   { opacity: var(--bw-a-wet); }
+}
+/* The dock's tabs stand on the pavement, not in it. */
+[data-theme="bookworm-studio"] [data-mobile-nav] > * { position: relative; z-index: 1; }
+
+/* Rain: the live Vegas sky says so (.vs-sky[data-rain]) or ?room=rain. */
+:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) [data-mobile-nav] {
+  --bw-a-wet: var(--bw-a-wet-rain);
+}
+:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) [data-mobile-nav]::before,
+:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) [data-mobile-nav]::after {
+  animation-duration: 1.9s;
+}
+:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) .bw-rain {
+  display: block;
+}
+
+/* Rain on the glass: two sheets of fine streaks at different distances,
+   leaning with the wind. Each sheet is one tile taller than the window and
+   falls by exactly one tile, so the loop has no seam; transforms only. */
+.bw-rain { display: none; position: absolute; inset: 0; }
+.bw-rain i {
+  --tile: 260px;
+  position: absolute;
+  inset: calc(-1 * var(--tile) - 20vmax) -20vmax -20vmax;
+  /* stroke-opacity .55 here × the sheet's opacity = --bw-a-rain at most */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='260'%3E%3Cg stroke='%23cfe6ff' stroke-opacity='.55' stroke-linecap='round' fill='none'%3E%3Cpath stroke-width='1' d='M20 8v30M71 60v40M131 18v22M182 112v34M41 150v36M101 190v24M161 204v30M204 40v18M90 108v26M9 222v22'/%3E%3Cpath stroke-width='.6' d='M52 20v14M118 76v18M150 150v16M28 96v14M196 176v18M78 230v14'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 220px var(--tile);
+  opacity: calc(var(--bw-a-rain) / 0.55);
+  animation: bw-rain 560ms linear infinite;
+  will-change: transform;
+}
+.bw-rain i + i {
+  --tile: 390px;
+  background-size: 330px var(--tile);
+  opacity: calc(var(--bw-a-rain) / 0.55 * 0.6);
+  animation-duration: 640ms;
+}
+@keyframes bw-rain {
+  from { transform: rotate(9deg) translate3d(0, 0, 0); }
+  to   { transform: rotate(9deg) translate3d(0, var(--tile), 0); }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   5. Kliegs — two searchlights behind the page, after dark only.
+   ───────────────────────────────────────────────────────────────────── */
+.bw-back { z-index: -1; }
+.bw-klieg {
+  display: none;
+  position: absolute;
+  bottom: -6vmax;
+  left: 14%;
+  width: 18vmax;
+  height: 135vmax;
+  margin-left: -9vmax;
+  transform-origin: 50% 100%;
+  /* A cone with soft sides (conic) that thins out with distance (mask). */
+  background: conic-gradient(from -3.6deg at 50% 100%, transparent 0deg, rgb(205 214 255 / var(--bw-a-klieg)) 3.6deg, transparent 7.2deg);
+  -webkit-mask: linear-gradient(0deg, transparent 4%, #000 22%, rgb(0 0 0 / 0.5) 48%, transparent 90%);
+  mask: linear-gradient(0deg, transparent 4%, #000 22%, rgb(0 0 0 / 0.5) 48%, transparent 90%);
+  animation: bw-klieg-l 27s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.bw-klieg[data-side="right"] {
+  left: 83%;
+  background: conic-gradient(from -3.6deg at 50% 100%, transparent 0deg, rgb(255 190 225 / var(--bw-a-klieg)) 3.6deg, transparent 7.2deg);
+  animation: bw-klieg-r 35s ease-in-out infinite alternate;
+}
+:root[data-theme="bookworm-studio"]:has(.vs-sky:is([data-phase="night"], [data-phase="twilight"])) .bw-klieg { display: block; }
+@keyframes bw-klieg-l { from { transform: rotate(4deg); } to { transform: rotate(46deg); } }
+@keyframes bw-klieg-r { from { transform: rotate(-8deg); } to { transform: rotate(-52deg); } }
+
+/* ─────────────────────────────────────────────────────────────────────
+   Garnish
+   ───────────────────────────────────────────────────────────────────── */
+[data-theme="bookworm-studio"] :is(h1, h2, h3) { text-wrap: balance; }
+[data-theme="bookworm-studio"] :is(.prose, .reader-prose) :is(p, li) { text-wrap: pretty; }
+
+/* Sign-box corners: a superellipse reads as bent glass, not a rounded rect. */
+@supports (corner-shape: squircle) {
+  [data-theme="bookworm-studio"] .cc-deck { border-radius: 1.7rem; corner-shape: squircle; }
+  [data-theme="bookworm-studio"] [role="menu"],
+  [data-theme="bookworm-studio"] [role="dialog"] { corner-shape: superellipse(1.5); }
+}
+
+/* A book is not the room's to light. */
+:root:has([data-reader-bar]) .bw-room,
+:root:has([data-reader-bar]) .bw-back { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bw-rain i,
+  .bw-klieg,
+  [data-theme="bookworm-studio"] [data-mobile-nav]::before,
+  [data-theme="bookworm-studio"] [data-mobile-nav]::after,
+  [data-theme="bookworm-studio"] [role="menu"][data-state="open"],
+  [data-theme="bookworm-studio"] [role="dialog"][data-state="open"],
+  [data-theme="bookworm-studio"] [role="listbox"][data-state="open"],
+  [data-theme="bookworm-studio"] button::after,
+  [data-theme="bookworm-studio"] [data-tour="add-books"]::after,
+  [data-theme="bookworm-studio"] .cc-dock-icon::after { animation: none !important; }
+  [data-theme="bookworm-studio"] .cc-dock-icon { transition: none; }
+  .bw-pool { display: none; }
+}
