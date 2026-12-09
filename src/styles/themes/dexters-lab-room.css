@@ -22,7 +22,7 @@
 /* The header monitor reads beta when the reader is busy (DextersLabArt sets
    data-band; it flips a few times a minute at most). The instruments run hot
    with it: phosphor cyan goes to alarm pink. */
-:root:has([data-dexters-lab-art][data-band="beta"]) .dlr-room {
+:root:root[data-cc-dl-band="beta"] .dlr-room {
   --dlr-c: #ff5cad;
   --dlr-c-soft: rgba(255, 92, 173, 0.34);
 }
@@ -171,7 +171,7 @@
   .dlr-ruler-x .dlr-cursor span { display: none; }
 }
 /* Over the book the drafting table is put away. */
-:root:has([data-reader-bar]) .dlr-ruler { display: none !important; }
+:root[data-cc-reader] .dlr-ruler { display: none !important; }
 
 /* ─────────────────────────────────────────────────────────────────────
    The spark — off a primary action, at the fingertip. 190 ms, and never

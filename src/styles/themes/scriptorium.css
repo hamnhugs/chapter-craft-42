@@ -773,9 +773,9 @@
 
 /* A book is not the theme's to light. Over the reader the window, the amber
    and the candle's dark all stand down; only the candle's glow stays. */
-:root:has([data-reader-bar]) .scr-window,
-:root:has([data-reader-bar]) .scr-golden,
-:root:has([data-reader-bar]) .scr-pool-dark { display: none; }
+:root[data-cc-reader] .scr-window,
+:root[data-cc-reader] .scr-golden,
+:root[data-cc-reader] .scr-pool-dark { display: none; }
 
 /* The candle. One element moved by transform; the dark is a huge radial
    that is clear around the flame, the glow a small warm one inside it. */

@@ -97,7 +97,7 @@ describe("aurora room — the ice", () => {
   });
 
   it("stands down over the reader and holds still for reduced motion", () => {
-    expect(css).toMatch(/:root:has\(\[data-reader-bar\]\) \.au-room canvas \{ opacity: 0; \}/);
+    expect(css).toMatch(/:root\[data-cc-reader\] \.au-room canvas \{ opacity: 0; \}/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*au-condense/);
   });
 });

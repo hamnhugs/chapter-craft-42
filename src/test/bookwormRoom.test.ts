@@ -146,7 +146,7 @@ describe("the room keeps the house rules", () => {
     expect(css).toMatch(/@property --bw-x \{[^}]*inherits: false/);
   });
   it("stands down over the reader and holds still under reduced motion", () => {
-    expect(css).toContain(":root:has([data-reader-bar]) .bw-room");
+    expect(css).toContain(":root[data-cc-reader] .bw-room");
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
 });

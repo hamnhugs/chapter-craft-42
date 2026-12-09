@@ -34,7 +34,7 @@
 }
 .au-room canvas[data-live="true"] { opacity: 1; }
 /* A book is not the theme's to light. */
-:root:has([data-reader-bar]) .au-room canvas { opacity: 0; }
+:root[data-cc-reader] .au-room canvas { opacity: 0; }
 
 /* ── The ice ─────────────────────────────────────────────────────────── */
 /* The shelf pane: glass you can see the sky through, a lit upper edge, and a

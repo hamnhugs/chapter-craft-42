@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import "@/styles/themes/rooms.css";
 import "@/styles/themes/bookworm-room.css";
 import { roomOverride, roomPointer } from "./roomPointer";
+import { setRootFlag } from "@/lib/rootFlag";
 import { HUM_SELECTOR, roomState, withinHum } from "./bookwormRoomLight";
 
 /**
@@ -29,6 +30,11 @@ const TTL = 400;
 const BookwormRoom: React.FC = () => {
   const pool = useRef<HTMLDivElement>(null);
   const state = roomState(roomOverride());
+  // The pinned weather, where the stylesheet reads it (lib/rootFlag.tsx).
+  useLayoutEffect(() => {
+    setRootFlag("bw-room", state ?? null);
+    return () => setRootFlag("bw-room", null);
+  }, [state]);
 
   useEffect(() => {
     let tubes: { el: HTMLElement; box: DOMRect; lit: boolean }[] = [];

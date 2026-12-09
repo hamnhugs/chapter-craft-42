@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
+import { fontLinks } from "./scripts/fontLinks";
 
 // Production Content-Security-Policy. Every origin here is load-bearing —
 // audit before removing: Supabase project (API/storage/functions + realtime
@@ -120,6 +121,7 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    fontLinks(),
     cspPlugin(),
     mode === "development" && componentTagger(),
   ].filter(Boolean),
@@ -180,13 +182,26 @@ export default defineConfig(({ mode }) => ({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ["react", "react-dom", "react-router-dom"],
-          supabase: ["@supabase/supabase-js"],
-          pdf: ["pdfjs-dist", "react-pdf"],
+        // A function, not the `{ name: [packages] }` form. That form also
+        // moves every DEPENDENCY of the named packages into the chunk, so the
+        // pdf chunk ended up holding small helpers the whole app uses (clsx
+        // comes in through react-pdf) — which made the startup script import
+        // all 375 kB of pdf.js on every visit, reader open or not. Matching on
+        // the module's own path keeps each chunk to the package itself.
+        manualChunks(id: string) {
+          // Vite's and Rollup's own helpers, and clsx, are used everywhere.
+          // Left unassigned, Rollup files them in whichever named chunk asks
+          // first — it picked pdf — and startup is back to importing pdf.js.
+          if (id.includes("vite/preload-helper") || id.includes("commonjsHelpers")) return "vendor";
+          if (!id.includes("node_modules")) return;
+          const pkg = (name: string) => id.includes(`/node_modules/${name}/`);
+          if (pkg("clsx")) return "vendor";
+          if (pkg("react") || pkg("react-dom") || pkg("scheduler") || pkg("react-router") || pkg("react-router-dom")) return "vendor";
+          if (id.includes("/node_modules/@supabase/")) return "supabase";
+          if (pkg("pdfjs-dist") || pkg("react-pdf")) return "pdf";
           // ~1.78 MB gzipped — isolated so it only loads when a user opens a
           // 3D model, never as part of first paint.
-          spark: ["@sparkjsdev/spark"],
+          if (pkg("@sparkjsdev/spark")) return "spark";
         },
       },
     },

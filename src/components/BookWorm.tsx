@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
-import { poseWorm, REST_PARAMS, VIEW_H, VIEW_W, type Ink, type Shape } from "@/lib/sprite/wormGeometry";
+import { CX, poseWorm, REST_PARAMS, VIEW_H, VIEW_W, type Ink, type Shape } from "@/lib/sprite/wormGeometry";
 import { WormAnimator, type Mood } from "@/lib/sprite/wormAnimator";
 import { FX_H, FX_PAD, FX_W, type WormFx, type WormFxEvent, type WormFxFactory } from "@/lib/sprite/wormFx";
 
@@ -431,20 +431,16 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
   );
 
   /**
-   * Only the worm's own ink is tappable.
+   * The worm's ink and a finger-sized pad round it are tappable.
    *
-   * The <svg> and its wrapper are `pointer-events: none`, and the fills that
-   * make up its silhouette — body, beads, head — opt back in — a descendant may re-enable hit testing under a `none`
-   * ancestor. So the target is the creature's actual silhouette, not its
-   * bounding box: a tap one pixel outside the body goes straight through to the
-   * message bubble behind it, and so does a tap on the eyes or glasses, which
-   * stay `none` and let the hit fall through to the head beneath.
+   * The <svg> and its wrapper are `pointer-events: none`; the body, beads and
+   * head opt back in, and so does one transparent pad round the body (drawn
+   * last, below). The pad is the body's column, not the whole box: a tap in
+   * the empty corners still reaches the message bubble behind it.
    *
-   * This does leave a target under the 24x24 of SC 2.5.8, and that is a
-   * deliberate trade rather than an oversight: petting is a pure easter egg
-   * that conveys nothing and does nothing, while the only way to enlarge it is
-   * to start swallowing taps meant for the transcript — which is the worse harm
-   * of the two, and would fall on everybody rather than on a hidden extra.
+   * The target used to be the ink alone, to keep every tap for the transcript.
+   * On a phone that ink is a few pixels wide, so petting missed, the tap went
+   * to the bubble underneath and the bubble answered instead.
    */
   const hit = useMemo(
     () =>
@@ -586,6 +582,13 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
           />
         );
       })}
+      {/* A finger-sized pad round the body. The ink alone is a few pixels wide
+          on a phone, so a tap meant for the worm missed it and landed on the
+          chat bubble underneath, which answered instead (its neon edge, the
+          four-tap Copy panel). Drawn last so it is on top; it paints nothing. */}
+      {hit && (
+        <rect data-k="pad" x={CX - 40} y={14} width={80} height={VIEW_H - 14} fill="transparent" {...hit} />
+      )}
     </svg>
   );
 

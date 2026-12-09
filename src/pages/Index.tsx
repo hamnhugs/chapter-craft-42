@@ -1,11 +1,7 @@
-import { lazyFresh } from "@/lib/lazyFresh";
+import { lazyFresh, lazyFreshPreload, whenIdle } from "@/lib/lazyFresh";
 import React, { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
-import ReadTab from "@/components/ReadTab";
-import Library from "@/components/Library";
 import ChatPanel from "@/components/ChatPanel";
-import WikiPanel from "@/components/WikiPanel";
-import WikiLibrary from "@/components/WikiLibrary";
 import WikiQuickSwitcher from "@/components/WikiQuickSwitcher";
 import WorkspaceFilingPrompt from "@/components/WorkspaceFilingPrompt";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
@@ -25,6 +21,41 @@ import { useTheme } from "@/context/ThemeContext";
 import { useVisitTracker } from "@/hooks/useVisitTracker";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
+
+// Chat is home, so it ships in the startup script. The other three tabs are
+// each their own download: together they were a quarter of that script (the
+// reader alone brings pdf.js), paid for before the first screen by people who
+// had not opened them. They are fetched in the background as soon as the app
+// is idle, and again as a finger lands on the dock, so a tab still opens at
+// once — see `warmTabs` and the dock's onPointerDown below.
+const Library = lazyFreshPreload(() => import("@/components/Library"));
+const ReadTab = lazyFreshPreload(() => import("@/components/ReadTab"));
+const WikiLibrary = lazyFreshPreload(() => import("@/components/WikiLibrary"));
+const WikiPanel = lazyFreshPreload(() => import("@/components/WikiPanel"));
+
+const TAB_PRELOAD: Record<string, (() => void) | undefined> = {
+  library: Library.preload,
+  viewer: ReadTab.preload,
+  wikis: () => { WikiLibrary.preload(); WikiPanel.preload(); },
+  wiki: WikiPanel.preload,
+};
+
+/** Fetch the other tabs once the app has settled. Skipped on Data Saver:
+ *  there each tab is fetched when it is opened. */
+function warmTabs(): () => void {
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (saveData) return () => {};
+  return whenIdle(() => {
+    Library.preload();
+    ReadTab.preload();
+    WikiLibrary.preload();
+    WikiPanel.preload();
+  });
+}
+
+const TabLoading = (
+  <div className="flex items-center justify-center h-full text-muted-foreground">Loading…</div>
+);
 
 // Admin-only surface: lazy so regular users never download it.
 const AdminPanel = lazyFresh(() => import("@/components/AdminPanel"));
@@ -86,6 +117,9 @@ const ArenaDock: React.FC<{
             <button
               key={tab.id}
               onClick={() => onSelect(tab.id)}
+              // The tab's code starts downloading as the finger lands, a
+              // moment before the tap is recognised.
+              onPointerDown={() => TAB_PRELOAD[tab.id]?.()}
               aria-label={tab.label}
               aria-current={isActive ? "page" : undefined}
               className="cc-dock-tab group"
@@ -124,6 +158,7 @@ const Index: React.FC = () => {
   const { themeId } = useTheme();
   const isFruitStripe = themeId === "fruit-stripe";
   useVisitTracker();
+  useEffect(() => warmTabs(), []);
 
   const barButton =
     "text-primary hover:bg-primary/10 transition-all duration-200 p-2 rounded-lg active:scale-95 flex items-center";
@@ -207,13 +242,13 @@ const Index: React.FC = () => {
       <div className="flex flex-1 overflow-hidden">
         <div className="flex-1 overflow-hidden cc-dock-clearance">
           {activeTab === "library" ? (
-            <Library />
+            <React.Suspense fallback={TabLoading}><Library /></React.Suspense>
           ) : activeTab === "chat" ? (
             <ChatPanel />
           ) : activeTab === "wiki" ? (
-            <WikiPanel />
+            <React.Suspense fallback={TabLoading}><WikiPanel /></React.Suspense>
           ) : activeTab === "wikis" ? (
-            <WikiLibrary />
+            <React.Suspense fallback={TabLoading}><WikiLibrary /></React.Suspense>
           ) : activeTab === "settings" ? (
             <React.Suspense
               fallback={
@@ -235,7 +270,7 @@ const Index: React.FC = () => {
               <AdminPanel />
             </React.Suspense>
           ) : (
-            <ReadTab />
+            <React.Suspense fallback={TabLoading}><ReadTab /></React.Suspense>
           )}
         </div>
       </div>

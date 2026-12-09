@@ -198,7 +198,7 @@ describe("Desolate Lab room — emergency power", () => {
   });
 
   it("leaves the reader alone: no dust over an open book, nothing moving under reduced motion", () => {
-    expect(css).toMatch(/:root:has\(\[data-reader-bar\]\) \.dl-room-dust,\s*:root:has\(\[data-reader-bar\]\) \.dl-room-air \{ display: none; \}/);
+    expect(css).toMatch(/:root\[data-cc-reader\] \.dl-room-dust,\s*:root\[data-cc-reader\] \.dl-room-air \{ display: none; \}/);
     const reduced = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
     expect(reduced).toContain(".dl-room-strike { animation: none; }");
     expect(css).not.toMatch(/mix-blend-mode/);

@@ -7,8 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
-import ReactMarkdown from "react-markdown";
-import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
+import { SafeMarkdown } from "@/lib/markdownSafety";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
 import { resolvePocketCaption } from "@/lib/sprite/pocketCaption";
@@ -1560,7 +1559,7 @@ const ChatPanel: React.FC = () => {
                         seg.kind === "figure" ? (
                           <BookFigureInline key={`f${si}-${seg.ref}`} figureRef={seg.ref} bookTitle={figureBookTitle} onOpenPage={openFigurePage} />
                         ) : (
-                          <ReactMarkdown key={`t${si}`} urlTransform={safeUrlTransform} components={safeMarkdownComponents}>{seg.text}</ReactMarkdown>
+                          <SafeMarkdown key={`t${si}`}>{seg.text}</SafeMarkdown>
                         ),
                       )}
                     </div>

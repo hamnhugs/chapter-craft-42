@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import "@/styles/themes/rooms.css";
 import "@/styles/themes/fruit-stripe-room.css";
 import { reducedMotion, roomOverride, roomPointer } from "./roomPointer";
+import { setRootFlag } from "@/lib/rootFlag";
 import {
   CONTROL_SELECTOR, FLAVOR, FOIL, freshnessAt, isFreshStick, juiceBurst, type FlavorPhase,
 } from "./fruitStripeRoomFlavor";
@@ -112,7 +113,11 @@ const FruitStripeRoom: React.FC = () => {
     let fadeTimer = 0;
     let snapTimer = 0;
 
-    const setPhase = (p: FlavorPhase) => { el.dataset.flavor = p; };
+    // Each of these is also written to <html>, where the stylesheet reads
+    // it (lib/rootFlag.tsx): the stripes and the wordmark are outside this
+    // element, and finding it from the root with :has() re-styled the page.
+    const setPhase = (p: FlavorPhase) => { el.dataset.flavor = p; setRootFlag("fsr-flavor", p); };
+    setRootFlag("fsr-flavor", el.dataset.flavor ?? "fresh");
 
     const burst = (x: number, y: number) => {
       if (still || document.hidden || document.querySelector("[data-reader-bar]")) return;
@@ -144,8 +149,9 @@ const FruitStripeRoom: React.FC = () => {
       if (was < FLAVOR.burstBelow) {
         // The stripes pop back; the tag does a little hop; juice.
         el.dataset.snapped = "";
+        setRootFlag("fsr-snapped", "");
         window.clearTimeout(snapTimer);
-        snapTimer = window.setTimeout(() => { delete el.dataset.snapped; }, 700);
+        snapTimer = window.setTimeout(() => { delete el.dataset.snapped; setRootFlag("fsr-snapped", null); }, 700);
         burst(x, y);
       }
       if (still) return; // no decay animation: the flavour simply stays
@@ -177,8 +183,8 @@ const FruitStripeRoom: React.FC = () => {
       if (b && !b.disabled) burst(e.clientX, e.clientY);
     };
 
-    if (pinned === "stale") { el.dataset.pinned = ""; setPhase("gone"); }
-    else if (pinned === "fresh") { el.dataset.pinned = ""; setPhase("fresh"); }
+    if (pinned === "stale") { el.dataset.pinned = ""; setRootFlag("fsr-pinned", ""); setPhase("gone"); }
+    else if (pinned === "fresh") { el.dataset.pinned = ""; setRootFlag("fsr-pinned", ""); setPhase("fresh"); }
     else freshStick(0, 0); // unwrapped on arrival
     window.addEventListener("click", onClick, { capture: true, passive: true });
     window.addEventListener("keydown", onKey, { capture: true, passive: true });
@@ -191,6 +197,9 @@ const FruitStripeRoom: React.FC = () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(snapTimer);
       for (const a of running) a.cancel();
+      setRootFlag("fsr-flavor", null);
+      setRootFlag("fsr-snapped", null);
+      setRootFlag("fsr-pinned", null);
     };
   }, []);
 

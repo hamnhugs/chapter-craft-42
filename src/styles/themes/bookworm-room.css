@@ -229,14 +229,14 @@
 [data-theme="bookworm-studio"] [data-mobile-nav] > * { position: relative; z-index: 1; }
 
 /* Rain: the live Vegas sky says so (.vs-sky[data-rain]) or ?room=rain. */
-:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) [data-mobile-nav] {
+:root:root:root[data-theme="bookworm-studio"]:is([data-cc-sky-rain], [data-cc-bw-room="rain"]):not([data-cc-bw-room="clear"]) [data-mobile-nav] {
   --bw-a-wet: var(--bw-a-wet-rain);
 }
-:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) [data-mobile-nav]::before,
-:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) [data-mobile-nav]::after {
+:root:root:root[data-theme="bookworm-studio"]:is([data-cc-sky-rain], [data-cc-bw-room="rain"]):not([data-cc-bw-room="clear"]) [data-mobile-nav]::before,
+:root:root:root[data-theme="bookworm-studio"]:is([data-cc-sky-rain], [data-cc-bw-room="rain"]):not([data-cc-bw-room="clear"]) [data-mobile-nav]::after {
   animation-duration: 1.9s;
 }
-:root[data-theme="bookworm-studio"]:is(:has(.vs-sky[data-rain]), :has(.bw-room[data-room="rain"])):not(:has(.bw-room[data-room="clear"])) .bw-rain {
+:root:root:root[data-theme="bookworm-studio"]:is([data-cc-sky-rain], [data-cc-bw-room="rain"]):not([data-cc-bw-room="clear"]) .bw-rain {
   display: block;
 }
 
@@ -290,7 +290,7 @@
   background: conic-gradient(from -3.6deg at 50% 100%, transparent 0deg, rgb(255 190 225 / var(--bw-a-klieg)) 3.6deg, transparent 7.2deg);
   animation: bw-klieg-r 35s ease-in-out infinite alternate;
 }
-:root[data-theme="bookworm-studio"]:has(.vs-sky:is([data-phase="night"], [data-phase="twilight"])) .bw-klieg { display: block; }
+:root:root[data-theme="bookworm-studio"]:is([data-cc-sky-phase="night"], [data-cc-sky-phase="twilight"]) .bw-klieg { display: block; }
 @keyframes bw-klieg-l { from { transform: rotate(4deg); } to { transform: rotate(46deg); } }
 @keyframes bw-klieg-r { from { transform: rotate(-8deg); } to { transform: rotate(-52deg); } }
 
@@ -308,8 +308,8 @@
 }
 
 /* A book is not the room's to light. */
-:root:has([data-reader-bar]) .bw-room,
-:root:has([data-reader-bar]) .bw-back { display: none; }
+:root[data-cc-reader] .bw-room,
+:root[data-cc-reader] .bw-back { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .bw-rain i,

@@ -164,7 +164,7 @@ describe("Fruit Stripe room — juice", () => {
 
 describe("Fruit Stripe room — the rules every room keeps", () => {
   it("stands down over the reader and under reduced motion", () => {
-    expect(css).toContain(":root:has([data-reader-bar]) .fsr { display: none; }");
+    expect(css).toContain(":root[data-cc-reader] .fsr { display: none; }");
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
   it("uses no blend modes and animates nothing on :root", () => {
@@ -176,7 +176,7 @@ describe("Fruit Stripe room — the rules every room keeps", () => {
     for (const sel of selectors) {
       const s = sel.trim();
       if (/^(from|to|\d+%|@)/.test(s) || s === "") continue;
-      expect(/\[data-theme="fruit-stripe"\]|\.fsr|:root:has\(\[data-reader-bar\]\) \.fsr/.test(s), s).toBe(true);
+      expect(/\[data-theme="fruit-stripe"\]|\.fsr|:root\[data-cc-reader\] \.fsr/.test(s), s).toBe(true);
     }
   });
 });
