@@ -63,6 +63,10 @@ export const BREATH = {
   max: 150,
 } as const;
 
+/** How often a spent puff leaves an ice crystal behind, and the most at once. */
+export const FREEZE_OUT = 0.16;
+export const GLINT_MAX = 44;
+
 /** Opacity over a puff's life: condenses within 90 ms, then thins as it mixes. */
 export function puffAlpha(p: Puff): number {
   const u = p.age / p.life;
@@ -259,7 +263,7 @@ export class AuroraSim {
   }
 
   dust(head: Vec, n: number) {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n && this.glints.length < GLINT_MAX; i++) {
       this.glints.push({
         x: head.x - 62 + this.rand() * 96,
         y: head.y - 44 + this.rand() * 40,
@@ -299,7 +303,7 @@ export class AuroraSim {
         this.emitV += dt * BREATH.voiceRate * i.voice * (1 + Math.min(attack * 0.12, 1.5));
         while (this.emitV >= 1) {
           this.emitV -= 1;
-          this.puff(i.mouth, 60 + 190 * i.voice, 0.1 + 0.13 * i.voice, 0.36 + Math.min(attack * 0.03, 0.5));
+          this.puff(i.mouth, 60 + 190 * i.voice, 0.15 + 0.2 * i.voice, 0.36 + Math.min(attack * 0.03, 0.5));
         }
       }
       // Lungs emptying, mouth shut: a thin stream down and away. Asleep it is
@@ -321,6 +325,11 @@ export class AuroraSim {
       const p = this.puffs[k];
       p.age += dt;
       if (p.age >= p.life || !live) {
+        // In air this cold the last of a breath does not just vanish: it
+        // freezes, and a crystal or two is left hanging where the vapour was.
+        if (live && this.glints.length < GLINT_MAX && this.rand() < FREEZE_OUT) {
+          this.glints.push({ x: p.x, y: p.y, vy: 5 + this.rand() * 7, age: 0, life: 1.1 + this.rand() * 0.9, seed: this.rand() * 100 });
+        }
         this.puffs.splice(k, 1);
         continue;
       }
@@ -428,21 +437,43 @@ export class AuroraSim {
 
 // --- the drawing -------------------------------------------------------------
 
-/** A soft disc, drawn once. Blurring live is the expensive way to make fog
- *  (and Safari's canvas has no `filter` at all); stamping a sprite is free. */
-function puffSprite(): HTMLCanvasElement {
+/**
+ * Vapour, drawn once. A soft disc with turbulence baked INTO it, so a plume
+ * built from a hundred of these has curls and thin places instead of reading
+ * as a string of round blobs. Blurring live is the expensive way to make fog
+ * (and Safari's canvas has no `filter` at all); stamping a sprite is free.
+ * `rgb` tints it: cold white for fresh breath, the aurora's green for vapour
+ * that has drifted up into its light.
+ */
+function puffSprite(variant: number, rgb: [number, number, number]): HTMLCanvasElement {
+  const N = 64;
   const c = document.createElement("canvas");
-  c.width = c.height = 64;
+  c.width = c.height = N;
   const g = c.getContext("2d")!;
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, "rgba(232,244,255,1)");
-  grad.addColorStop(0.35, "rgba(214,234,255,0.55)");
-  grad.addColorStop(0.7, "rgba(200,226,255,0.16)");
-  grad.addColorStop(1, "rgba(200,226,255,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
+  const img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = (x - N / 2 + 0.5) / (N / 2);
+      const dy = (y - N / 2 + 0.5) / (N / 2);
+      const r = Math.hypot(dx, dy);
+      const o = variant * 17.3;
+      // Two octaves, and the radius itself is pushed about by a third so the
+      // edge is ragged rather than circular.
+      const warp = (noise2(x * 0.07 + o, y * 0.07 - o) - 0.5) * 0.5;
+      const body = Math.pow(clamp(1 - (r + warp), 0, 1), 1.6);
+      const wisp = 0.35 + 0.9 * noise2(x * 0.11 + o * 2, y * 0.11 + o) * (0.6 + 0.4 * noise2(x * 0.27 - o, y * 0.27));
+      const a = clamp(body * wisp * 1.5, 0, 1);
+      const k = (y * N + x) * 4;
+      img.data[k] = rgb[0];
+      img.data[k + 1] = rgb[1];
+      img.data[k + 2] = rgb[2];
+      img.data[k + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
   return c;
 }
+const PUFF_VARIANTS = 4;
 
 const HUES: [string, string, string][] = [
   ["rgba(79,240,168,", "rgba(120,220,220,", "rgba(169,139,255,"],
@@ -479,7 +510,8 @@ function raySprite(hue: number): HTMLCanvasElement {
 
 const auroraFx: WormFxFactory = (host) => {
   const sim = new AuroraSim(host.rng);
-  const puff = puffSprite();
+  const cold = Array.from({ length: PUFF_VARIANTS }, (_, i) => puffSprite(i, [228, 242, 255]));
+  const lit = Array.from({ length: PUFF_VARIANTS }, (_, i) => puffSprite(i, [150, 246, 204]));
   const rays = [0, 1, 2].map(raySprite);
   const ferns = frostFerns(seeded(7 + Math.floor(host.rng() * 1000)));
   const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
@@ -595,11 +627,25 @@ const auroraFx: WormFxFactory = (host) => {
       const o = host.over;
       drawFrost(o);
       for (const p of sim.puffs) {
-        const a = puffAlpha(p) * smoothstep(budget * 3);
+        // Small, the plume is a few pixels of pile-up next to someone's text:
+        // thinner there.
+        const a = puffAlpha(p) * smoothstep(budget * 3) * clamp(host.scale() / 2, 0.55, 0.85);
         if (a <= 0.003) continue;
-        const r = puffRadius(p);
-        o.globalAlpha = a;
-        o.drawImage(puff, p.x - r, p.y - r, r * 2, r * 2);
+        const r = puffRadius(p) * 1.25;
+        const v = Math.floor(p.seed) % PUFF_VARIANTS;
+        // Each puff turns slowly as it goes, its own way: that and the baked
+        // turbulence are the whole of the curl you see.
+        const spin = p.seed * 6.3 + p.age * (p.seed % 2 < 1 ? 0.7 : -0.7);
+        // Vapour that has risen into the aurora's light takes its colour.
+        const glow = smoothstep((p.age / p.life) * 1.5) * (0.25 + 0.45 * sky.strength);
+        const m = o.getTransform();
+        o.translate(p.x, p.y);
+        o.rotate(spin);
+        o.globalAlpha = a * (1 - glow);
+        o.drawImage(cold[v], -r, -r, r * 2, r * 2);
+        o.globalAlpha = a * glow * 1.15;
+        o.drawImage(lit[v], -r, -r, r * 2, r * 2);
+        o.setTransform(m);
       }
       o.globalAlpha = 1;
       o.fillStyle = "#f2fbff";

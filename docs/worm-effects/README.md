@@ -13,7 +13,7 @@ breath curve, the thought pulses, blinks, the spine.
 | Theme | The worm is | What you notice |
 |---|---|---|
 | Bookworm Studio | **a neon sign; the voice is the current** | Seven tubes wired from the head down. A syllable is a pulse of light that leaves the head and runs down the body and along the wet street. It strikes on like a real tube (2–5 flashes, then overshoot); the cyan side starts lavender and warms. When the voice trails off the tail gutters first. `oops` is one failing tube. When it rains in Vegas you see the rain only where the worm's light reaches it, in the colour of the side it falls past, with ripples in the light pool. |
-| Aurora | **breathing in the cold** | Its breath is visible, and when it speaks the vapour IS the voice: louder words carry further, consonants burst. Thought pulses leave through the feelers as aurora curtains, as tall as tonight's Kp. A cheer throws a corona and diamond dust. Left alone, hoar frost creeps along the floor in six-fold ferns; one word or a touch melts it. |
+| Aurora | **breathing in the cold** | Its breath is visible, and when it speaks the vapour IS the voice: louder words carry further, consonants burst, and the last of each breath freezes into a crystal or two. Thought pulses leave through the feelers as aurora curtains, as tall as tonight's Kp. A cheer throws a corona and diamond dust. Left alone, hoar frost creeps along the floor in six-fold ferns; one word or a touch melts it. |
 | Dexter's Lab | **the specimen** | Live dimension lines in drafting convention read its real length, head lean and the diameter of whichever bead the voice is swelling. Thinking shows a curvature comb and osculating circle. An EEG strip where every squiggle is a real signal: alpha at rest, beta (and pink) when thinking, spindles asleep, a hump for each blink, fuzz for speech. A tool starting x-rays the actual rig. When it settles the numbers stop: a finished drawing. |
 | Fruit Stripe | **made of gum** | While it thinks it blows a bubble (a 32-point membrane with pressure, paling as it thins). When the answer lands the bubble pops into strings that stick to its face and get reeled back in. Stripes on the beads pale where the voice stretches them and lose colour as the room's flavour fades. |
 | Desolate Lab | **gathering dust** | Stillness gathers dust on every top-facing edge, on the room's own 80 s clock. Movement shakes it off as motes in a light shaft, speech blows it, a touch wipes it. Fast moves leave phosphor afterglow. Waking strikes the tube overhead like a glow-starter. |
@@ -111,7 +111,6 @@ worm.
   carried candle. Hemisphere is assumed north.
 - Fruit Stripe: a full-size bubble on the 64 px worm overlaps the corner of
   the nearest chat bubble.
-- Aurora: the breath plume is the least refined drawing of the six.
 - Onboarding's worm and the Settings row are still the plain worm: the effects
   are laid out for the docked corner.
 - Equilibrium's copy of the worm (`scripts/sync-worm.sh` there) needs
