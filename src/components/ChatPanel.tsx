@@ -60,6 +60,7 @@ import { bookContextStore, selectContextBooks } from "@/lib/chatBooks";
 import { focusBookId } from "@/lib/counselFocus";
 import BookContextPicker from "@/components/BookContextPicker";
 import CounselToolsSheet from "@/components/CounselToolsSheet";
+import CopyTextSheet from "@/components/CopyTextSheet";
 import BookWorm from "@/components/BookWorm";
 import { useWormHealth } from "@/lib/equilibriumLink";
 import { useBookWorm } from "@/hooks/useBookWorm";
@@ -759,6 +760,31 @@ const ChatPanel: React.FC = () => {
     pressRef.current.scrolled = true;
     if (longPressTimer.current) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; }
   };
+  // ----- Copy panel: one bubble's text on its own (CopyTextSheet) -----
+  // Opened by the copy button on the bubble, or by four quick taps on it with
+  // a finger. Taps are counted from `click`, which the browser only sends for
+  // a real tap — never for a scroll or a hold.
+  const [copyTextFor, setCopyTextFor] = useState<string | null>(null);
+  const tapRun = useRef({ key: "", count: 0, at: 0 });
+  const openCopyPanel = (text: string) => {
+    window.getSelection()?.removeAllRanges();
+    setCopyTextFor(text);
+  };
+  const countBubbleTap = (key: string, text: string, e: React.MouseEvent) => {
+    if ((e.nativeEvent as PointerEvent).pointerType === "mouse") return;
+    if ((e.target as HTMLElement).closest("button, a, summary, input, textarea, video, canvas")) return;
+    const now = Date.now();
+    const run = tapRun.current;
+    run.count = run.key === key && now - run.at < 450 ? run.count + 1 : 1;
+    run.key = key;
+    run.at = now;
+    if (run.count >= 4 && text.trim()) {
+      run.count = 0;
+      try { (navigator as any).vibrate?.(20); } catch { /* no-op */ }
+      openCopyPanel(text);
+    }
+  };
+
   const saveBubbleToNotes = async (text: string) => {
     const note = await appendVoiceNote(text);
     if (note) { toast.success("Saved to notes"); setNotesPanelOpen(true); }
@@ -1452,6 +1478,7 @@ const ChatPanel: React.FC = () => {
               onTouchMove={trackLongPress}
               onTouchCancel={cancelLongPress}
               onContextMenu={(e) => { if (longPressFiredRef.current) e.preventDefault(); }}
+              onClick={(e) => countBubbleTap(bubbleId(msg, i), stripFigureMarkers(msg.content), e)}
             >
               {msg.role === "assistant" ? (
                 <>
@@ -1585,6 +1612,20 @@ const ChatPanel: React.FC = () => {
                   <span className="material-symbols-outlined text-base">
                     {speakingId === bubbleId(msg, i) ? "stop_circle" : "volume_up"}
                   </span>
+                </button>
+              )}
+              {msg.content && (
+                <button
+                  onClick={() => openCopyPanel(stripFigureMarkers(msg.content))}
+                  title="Copy text"
+                  aria-label="Copy text"
+                  // On the bottom edge, not beside the speaker: that one sits
+                  // at mid-height, off screen for most of a long reply, and
+                  // the end of a message is where you decide to copy it.
+                  className={`absolute -bottom-3.5 ${msg.role === "user" ? "left-4" : "right-4"} h-7 px-2.5 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm inline-flex items-center gap-1 text-[11px] font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors select-none`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+                  Copy
                 </button>
               )}
               {msg.content && downloadableTtsId === bubbleId(msg, i) && (
@@ -2131,6 +2172,7 @@ const ChatPanel: React.FC = () => {
 
       {/* Everything the composer's chip row used to carry. Mounted here, beside
           the other panels, so the composer itself stays a composer. */}
+      <CopyTextSheet text={copyTextFor} onClose={() => setCopyTextFor(null)} />
       <CounselToolsSheet
         open={toolsOpen}
         onOpenChange={setToolsOpen}

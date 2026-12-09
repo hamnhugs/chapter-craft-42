@@ -357,13 +357,14 @@ const BookProfileDialog: React.FC<{
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent
-        className="max-w-2xl max-h-[92vh] overflow-y-auto p-0 gap-0"
+        className="max-w-2xl max-h-[min(92vh,calc(100dvh-1.5rem))] overflow-y-auto p-0 gap-0"
         // Opening must not drop focus (and a focus ring) on the rename pencil.
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
-        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] gap-5 p-5">
-          {/* The card itself, large. */}
-          <div className="mx-auto w-40 sm:w-full">
+        {/* Phone: a small card beside the title, everything else full width
+            under it. Wider: the card large in its own column. */}
+        <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:grid-rows-[auto_1fr] items-start gap-x-4 gap-y-3 sm:gap-x-5 p-4 sm:p-5">
+          <div className="sm:row-span-2">
             <div className="cc-card pointer-events-none" data-tier={tier.id}>
               {time && <span className="cc-card-cost">{time}</span>}
               <span className="cc-card-face">
@@ -376,7 +377,8 @@ const BookProfileDialog: React.FC<{
             </div>
           </div>
 
-          <div className="min-w-0 flex flex-col gap-3">
+          {/* pr: clear of the close button on a phone. */}
+          <div className="min-w-0 flex flex-col gap-2 sm:gap-3 pr-6 sm:pr-4">
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest">
               <span className="px-2 py-0.5 rounded-full bg-accent/15 text-accent">{tier.label}</span>
               {profile.category && (
@@ -405,7 +407,7 @@ const BookProfileDialog: React.FC<{
                 />
               </form>
             ) : (
-              <DialogTitle className="font-headline text-2xl leading-tight text-foreground">
+              <DialogTitle className="font-headline text-lg sm:text-2xl leading-tight text-foreground">
                 {book.title}
                 <button
                   type="button"
@@ -421,22 +423,24 @@ const BookProfileDialog: React.FC<{
             <DialogDescription className="sr-only">
               Profile for {book.title}: level, stats, summary and actions.
             </DialogDescription>
+          </div>
 
+          <div className="min-w-0 flex flex-col gap-3 col-span-2 sm:col-span-1 sm:col-start-2">
             {/* The two things people open a profile to do, before anything
                 that needs scrolling to on a short screen. */}
             <div className="flex flex-wrap gap-2 pb-1">
-              <button type="button" className="cc-btn3d flex-1 min-w-[8rem]" data-size="lg" onClick={() => { onClose(); handlers.onRead(book); }}>
+              <button type="button" className="cc-btn3d flex-1 min-w-[7rem] whitespace-nowrap max-sm:!px-3" data-size="lg" onClick={() => { onClose(); handlers.onRead(book); }}>
                 <span className="material-symbols-outlined" aria-hidden>auto_stories</span>
                 {profile.progress ? "Continue" : "Read"}
               </button>
-              <button type="button" className="cc-btn3d" data-tone="accent" data-size="lg" onClick={askCounsel}>
+              <button type="button" className="cc-btn3d flex-1 sm:flex-none whitespace-nowrap max-sm:!px-3" data-tone="accent" data-size="lg" onClick={askCounsel}>
                 <span className="material-symbols-outlined" aria-hidden>psychology</span>
                 Ask Chat
               </button>
               {/* Chapters are what Listen, Chat and the catalog all stand on, so
                   finding them sits with the main actions, not in the foot. */}
               {isPdf && (
-                <button type="button" className="cc-btn3d flex-1 min-w-[12rem]" data-tone="quiet" data-size="lg" disabled={!!busy} onClick={() => handlers.onDetect(book)}>
+                <button type="button" className="cc-btn3d flex-1 min-w-[12rem] whitespace-nowrap max-sm:!px-3" data-tone="quiet" data-size="lg" disabled={!!busy} onClick={() => handlers.onDetect(book)}>
                   <span className="material-symbols-outlined" aria-hidden>account_tree</span>
                   {book.chapters.length > 0 ? "Re-detect chapters" : "Detect chapters"}
                 </button>
@@ -465,12 +469,12 @@ const BookProfileDialog: React.FC<{
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid gap-2 ${stats.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
               {stats.slice(0, 6).map((s) => (
-                <div key={s.label} className="rounded-xl bg-surface-container-high px-2 py-2 text-center">
+                <div key={s.label} className="min-w-0 rounded-xl bg-surface-container-high px-1.5 py-2 text-center">
                   <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden>{s.icon}</span>
                   <div className="text-sm font-bold text-foreground leading-tight truncate">{s.value}</div>
-                  <div className="text-[10px] uppercase tracking-widest text-on-surface-variant truncate">{s.label}</div>
+                  <div className="text-[9px] sm:text-[10px] uppercase tracking-wide sm:tracking-widest text-on-surface-variant truncate">{s.label}</div>
                 </div>
               ))}
             </div>
@@ -478,7 +482,7 @@ const BookProfileDialog: React.FC<{
           </div>
         </div>
 
-        <div className="px-5 pb-5 flex flex-col gap-4">
+        <div className="px-4 pb-4 sm:px-5 sm:pb-5 flex flex-col gap-4">
           {profile.summary && (
             <section>
               <h3 className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">About</h3>
