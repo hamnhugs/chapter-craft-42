@@ -473,8 +473,12 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // user's calendar is linked and that `calendar` starts with action 'today'
   // (+430). The default build carries every tool, so it carries this line; a
   // real turn carries it only while a calendar is linked.
-  const BASELINE_LENGTH = 25170;
-  const BASELINE_DIGEST = "229be38b";
+  // Re-captured 2026-12-03 (calendar cards and the live view): that line now
+  // also says the user SEES the calendar, so answer in a sentence and never
+  // recite it; that book_id ties reading time to a book; and, only while
+  // open_view is offered, that it shows or closes the live calendar (+368).
+  const BASELINE_LENGTH = 25538;
+  const BASELINE_DIGEST = "4824de91";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

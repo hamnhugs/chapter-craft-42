@@ -433,7 +433,22 @@ const BookProfileDialog: React.FC<{
                 <span className="material-symbols-outlined" aria-hidden>psychology</span>
                 Ask Chat
               </button>
+              {/* Chapters are what Listen, Chat and the catalog all stand on, so
+                  finding them sits with the main actions, not in the foot. */}
+              {isPdf && (
+                <button type="button" className="cc-btn3d flex-1 min-w-[12rem]" data-tone="quiet" data-size="lg" disabled={!!busy} onClick={() => handlers.onDetect(book)}>
+                  <span className="material-symbols-outlined" aria-hidden>account_tree</span>
+                  {book.chapters.length > 0 ? "Re-detect chapters" : "Detect chapters"}
+                </button>
+              )}
             </div>
+            {/* Right under the button that started it. */}
+            {busy && (
+              <div className="rounded-lg bg-surface-container-high px-3 py-2 text-xs text-on-surface-variant flex items-center gap-2" role="status">
+                <span className="material-symbols-outlined text-[16px] animate-spin" aria-hidden>progress_activity</span>
+                {busy}
+              </div>
+            )}
             {/* Level: what it is, and what gets you the next one. */}
             <div className="rounded-xl bg-surface-container-high p-3">
               <div className="flex items-center justify-between text-xs font-bold text-foreground">
@@ -464,13 +479,6 @@ const BookProfileDialog: React.FC<{
         </div>
 
         <div className="px-5 pb-5 flex flex-col gap-4">
-          {busy && (
-            <div className="rounded-lg bg-surface-container-high px-3 py-2 text-xs text-on-surface-variant flex items-center gap-2">
-              <span className="material-symbols-outlined text-[16px] animate-spin" aria-hidden>progress_activity</span>
-              {busy}
-            </div>
-          )}
-
           {profile.summary && (
             <section>
               <h3 className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">About</h3>
@@ -542,12 +550,6 @@ const BookProfileDialog: React.FC<{
             <button type="button" className="cc-btn3d" data-tone="quiet" data-size="sm" onClick={() => coverInput.current?.click()}>
               <span className="material-symbols-outlined text-[16px]" aria-hidden>image</span> Change cover
             </button>
-            {isPdf && (
-              <button type="button" className="cc-btn3d" data-tone="quiet" data-size="sm" onClick={() => handlers.onDetect(book)}>
-                <span className="material-symbols-outlined text-[16px]" aria-hidden>account_tree</span>
-                {book.chapters.length > 0 ? "Re-detect chapters" : "Detect chapters"}
-              </button>
-            )}
             {isPdf && (
               <button type="button" className="cc-btn3d" data-tone="quiet" data-size="sm" onClick={() => handlers.onExtractFigures(book)}>
                 <span className="material-symbols-outlined text-[16px]" aria-hidden>imagesmode</span> Extract figures

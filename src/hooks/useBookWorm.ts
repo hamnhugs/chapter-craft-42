@@ -3,6 +3,7 @@ import type { BookWormHandle } from "@/components/BookWorm";
 import type { Mood } from "@/lib/sprite/wormAnimator";
 import { resolveWormMood } from "@/lib/sprite/wormMood";
 import { readVoice, syntheticVoice } from "@/lib/sprite/voiceTap";
+import { WORM_GESTURE_EVENT, type WormGesture } from "@/lib/wormGesture";
 
 /**
  * Wires the BookWorm to Chat without putting any of it in ChatPanel.
@@ -61,34 +62,58 @@ export interface BookWormWiring {
   onPet: () => void;
   enabled: boolean;
   setEnabled: (v: boolean) => void;
+  /** Lively moves, Calm holds still poses and fades between them, Hidden is gone. */
+  level: WormLevel;
+  /** True at Calm: handed to the component as `calm`. */
+  calm: boolean;
+  /** Lively → Calm → Hidden → Lively. */
+  cycleLevel: () => void;
 }
 
-function readEnabled(): boolean {
+export type WormLevel = "lively" | "calm" | "hidden";
+const NEXT_LEVEL: Record<WormLevel, WormLevel> = { lively: "calm", calm: "hidden", hidden: "lively" };
+/** A full celebration at most this often; a quick pop in between. The more
+ *  often something plays, the shorter it has to be. */
+const CHEER_GAP_MS = 20_000;
+
+function readLevel(): WormLevel {
   try {
-    return localStorage.getItem(STORAGE_KEY) !== "0";
+    const v = localStorage.getItem(STORAGE_KEY);
+    if (v === "0") return "hidden";
+    if (v === "calm") return "calm";
+    if (v === "1") return "lively";
   } catch {
     // Private mode, or storage disabled. The worm shows; the preference just
     // will not be remembered.
-    return true;
   }
+  // Never chosen: Calm when the device asks for less motion, Lively otherwise.
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "calm";
+  } catch {
+    /* no matchMedia */
+  }
+  return "lively";
 }
 
 export function useBookWorm(sig: BookWormSignals): BookWormWiring {
   const ref = useRef<BookWormHandle>(null);
-  const [enabled, setEnabledState] = useState(readEnabled);
+  const [level, setLevelState] = useState<WormLevel>(readLevel);
+  const enabled = level !== "hidden";
   const [mood, setMood] = useState<Mood>("idle");
   /** Bumped on a pet purely to re-run the mood ladder — a worm that has just
    *  been prodded should not stay asleep until the next message. */
   const [petNonce, setPetNonce] = useState(0);
 
-  const setEnabled = useCallback((v: boolean) => {
-    setEnabledState(v);
+  const setLevel = useCallback((v: WormLevel) => {
+    setLevelState(v);
     try {
-      localStorage.setItem(STORAGE_KEY, v ? "1" : "0");
+      localStorage.setItem(STORAGE_KEY, v === "hidden" ? "0" : v === "calm" ? "calm" : "1");
     } catch {
       /* not remembered; still works for this session */
     }
   }, []);
+  const setEnabled = useCallback((v: boolean) => setLevel(v ? "lively" : "hidden"), [setLevel]);
+  const cycleLevel = useCallback(() => setLevel(NEXT_LEVEL[level]), [level, setLevel]);
 
   // --- clocks, as refs: none of these should cause a render on their own ---
   const typedAt = useRef(0);
@@ -189,6 +214,40 @@ export function useBookWorm(sig: BookWormSignals): BookWormWiring {
     bump();
   }, [sig.listening, sig.speakingId]);
 
+  // Things outside the conversation the worm reacts to: a calendar card
+  // arriving, a task finished, a time moved (lib/wormGesture.ts). Each is one
+  // short beat on the animator; none of them holds anything up.
+  const lastCheer = useRef(-Infinity);
+  useEffect(() => {
+    const onGesture = (e: Event) => {
+      const g = (e as CustomEvent<{ gesture?: WormGesture }>).detail?.gesture;
+      if (!g) return;
+      bump();
+      if (g === "present") ref.current?.nod(0.5);
+      else if (g === "chew") {
+        // One bite: down, then a small swallow.
+        ref.current?.nod(0.8);
+        setTimeout(() => ref.current?.pop(0.4), 160);
+      } else if (g === "cheer") {
+        const now = Date.now();
+        if (now - lastCheer.current > CHEER_GAP_MS) {
+          lastCheer.current = now;
+          failed.current = false;
+          doneAt.current = now;
+          ref.current?.pop(1);
+        } else {
+          ref.current?.pop(0.5);
+        }
+      } else if (g === "oops") {
+        failed.current = true;
+        doneAt.current = Date.now();
+      }
+      setPetNonce((n) => n + 1);
+    };
+    window.addEventListener(WORM_GESTURE_EVENT, onGesture);
+    return () => window.removeEventListener(WORM_GESTURE_EVENT, onGesture);
+  }, []);
+
   const onPet = useCallback(() => {
     eventAt.current = Date.now();
     setPetNonce((n) => n + 1);
@@ -238,5 +297,5 @@ export function useBookWorm(sig: BookWormSignals): BookWormWiring {
     [],
   );
 
-  return { mood, ref, voiceSource, onPet, enabled, setEnabled };
+  return { mood, ref, voiceSource, onPet, enabled, setEnabled, level, calm: level === "calm", cycleLevel };
 }

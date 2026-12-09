@@ -3,14 +3,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import BookWorm from "@/components/BookWorm";
-import { getLink, parseLinkCode, refreshHealth, setLink, useEquilibriumHealth } from "@/lib/equilibriumLink";
+import { parseLinkCode, refreshHealth, setLink, useEquilibriumHealth, useEquilibriumLinked } from "@/lib/equilibriumLink";
 
 /** Settings → Account: link Equilibrium (the worm wears its health, and Chat
  *  gets the calendar tool), or unlink it. */
 export default function EquilibriumLinkRow() {
   const health = useEquilibriumHealth();
   const [code, setCode] = useState("");
-  const [linked, setLinked] = useState(() => !!getLink());
+  // From the store, not kept here: a link made on another device arrives by itself.
+  const linked = useEquilibriumLinked();
 
   const link = async () => {
     const parsed = parseLinkCode(code);
@@ -19,7 +20,6 @@ export default function EquilibriumLinkRow() {
       return;
     }
     setLink(parsed);
-    setLinked(true);
     setCode("");
     const err = await refreshHealth();
     if (err) toast.error(err);
@@ -46,15 +46,12 @@ export default function EquilibriumLinkRow() {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => {
-            setLink(null);
-            setLinked(false);
-          }}
+          onClick={() => setLink(null)}
         >
           Unlink
         </Button>
         <p className="basis-full text-xs text-muted-foreground">
-          Chat can look at and change this calendar: ask what is on today, or to add, move or finish a task. To let it look only, turn off “Change your calendar” in AI permissions.
+          Linked on every device you sign in on. Chat can look at and change this calendar: ask what is on today, or to add, move or finish a task. To let it look only, turn off “Change your calendar” in AI permissions.
         </p>
       </div>
     );

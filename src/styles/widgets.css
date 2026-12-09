@@ -1,0 +1,206 @@
+/* =====================================================================
+   CHAT WIDGETS — plugin cards in the transcript, and the one live view.
+
+   Everything is drawn from the active theme's tokens, so each theme gets
+   its own without a line of per-theme CSS here.
+
+   Motion rules (reports/Chat calendar widget design.md): routine feedback
+   100–300ms, ease-out, nothing ever waits on an animation, and with
+   reduced motion asked for every move becomes a fade or nothing.
+   ===================================================================== */
+
+/* ── A card in the transcript ─────────────────────────────────────────── */
+.cc-widget-card {
+  width: min(100%, 26rem);
+  margin: 0.5rem 0 0 1rem;
+  padding: 0.75rem 0.875rem 0.625rem;
+  border-radius: 1rem;
+  border: 1px solid hsl(var(--outline-variant) / 0.25);
+  background: hsl(var(--surface-container-high) / 0.7);
+  color: hsl(var(--foreground));
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+.cc-widget-card-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.cc-widget-card-title { font-weight: 700; font-size: 0.875rem; }
+.cc-widget-card-icon { font-size: 1.125rem; color: hsl(var(--primary)); flex: none; }
+.cc-widget-card-actions { display: flex; gap: 0.5rem; margin-top: 0.625rem; }
+
+/* An older card, or a receipt of one change: a single line. */
+.cc-widget-card--line {
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+  border-radius: 0.75rem;
+  color: hsl(var(--on-surface-variant));
+}
+.cc-widget-card--line[data-live] { color: hsl(var(--foreground)); }
+.cc-widget-card-line { flex: 1 1 10rem; min-width: 0; }
+.cc-widget-card-stamp { opacity: 0.7; }
+
+.cc-widget-btn {
+  min-height: 2rem; padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  background: transparent;
+  color: hsl(var(--primary));
+  font-size: 0.75rem; font-weight: 600; white-space: nowrap;
+  transition: background-color 120ms ease-out, transform 100ms ease-out;
+}
+.cc-widget-btn:hover { background: hsl(var(--primary) / 0.1); }
+.cc-widget-btn:active { transform: scale(0.97); }
+.cc-widget-btn--main { background: hsl(var(--primary) / 0.12); border-color: transparent; min-height: 2.25rem; }
+@media (pointer: coarse) { .cc-widget-btn { min-height: 2.75rem; padding-inline: 1rem; } }
+
+/* The arrival: up from the worm's corner (bottom right of the transcript),
+   as if nudged. On the card itself, so it is tappable from the first frame. */
+@keyframes cc-widget-arrive {
+  from { opacity: 0; transform: translate(1.5rem, 1.25rem) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+.cc-widget-arrive { animation: cc-widget-arrive 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: 100% 100%; }
+
+/* ── The calendar's own pieces ────────────────────────────────────────── */
+.cc-cal-agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.cc-cal-row { display: flex; gap: 0.5rem; padding: 0.3125rem 0.375rem; border-radius: 0.5rem; }
+.cc-cal-row[data-current] { background: hsl(var(--primary) / 0.1); }
+.cc-cal-row[data-past] { opacity: 0.62; }
+.cc-cal-row[data-skipped] .cc-cal-title { text-decoration: line-through; opacity: 0.7; }
+.cc-cal-time { flex: none; width: 3.75rem; text-align: right; font-variant-numeric: tabular-nums; color: hsl(var(--on-surface-variant)); font-size: 0.75rem; padding-top: 0.0625rem; }
+.cc-cal-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.cc-cal-title { font-weight: 600; overflow-wrap: anywhere; }
+.cc-cal-now, .cc-cal-note {
+  margin-left: 0.375rem; font-size: 0.6875rem; font-weight: 600;
+  padding: 0.0625rem 0.375rem; border-radius: 999px;
+}
+.cc-cal-now { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.cc-cal-note { color: hsl(var(--on-surface-variant)); background: hsl(var(--outline-variant) / 0.2); font-weight: 500; }
+.cc-cal-task { display: flex; align-items: center; gap: 0.25rem; min-width: 0; color: hsl(var(--on-surface-variant)); border-radius: 0.5rem; }
+.cc-cal-task[data-done] .cc-cal-task-title { text-decoration: line-through; opacity: 0.7; }
+.cc-cal-task-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cc-cal-dot { font-size: 0.875rem; flex: none; opacity: 0.7; }
+.cc-cal-task[data-done] .cc-cal-dot, .cc-cal-task[data-done] .cc-cal-check { color: hsl(var(--primary)); opacity: 1; }
+.cc-cal-check {
+  flex: none; width: 2.25rem; height: 2.25rem; margin: -0.25rem 0 -0.25rem -0.5rem;
+  display: grid; place-items: center; border-radius: 999px;
+  color: hsl(var(--on-surface-variant));
+  transition: background-color 120ms ease-out, transform 100ms ease-out;
+}
+.cc-cal-check .material-symbols-outlined { font-size: 1.25rem; }
+.cc-cal-check:not(:disabled):hover { background: hsl(var(--primary) / 0.12); color: hsl(var(--primary)); }
+.cc-cal-check:not(:disabled):active { transform: scale(0.9); }
+@media (pointer: coarse) { .cc-cal-check { width: 2.75rem; height: 2.75rem; } }
+/* A tick that has just landed pops once. */
+@keyframes cc-cal-tick { 0% { transform: scale(0.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.cc-cal-task[data-done] .cc-cal-check .material-symbols-outlined { animation: cc-cal-tick 260ms ease-out; }
+
+.cc-cal-book {
+  flex: 0 1 auto; min-width: 0; max-width: 11rem;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.125rem 0.5rem; border-radius: 999px;
+  background: hsl(var(--secondary) / 0.18); color: hsl(var(--foreground));
+  font-size: 0.6875rem; font-weight: 600;
+}
+.cc-cal-book .material-symbols-outlined { font-size: 0.875rem; flex: none; }
+button.cc-cal-book { min-height: 1.75rem; transition: background-color 120ms ease-out; }
+button.cc-cal-book:hover { background: hsl(var(--secondary) / 0.32); }
+@media (pointer: coarse) { button.cc-cal-book { min-height: 2.25rem; } }
+.cc-cal-more, .cc-cal-empty { color: hsl(var(--on-surface-variant)); font-size: 0.75rem; padding: 0.25rem 0.375rem; }
+.cc-cal-more { padding-left: 4.625rem; }
+.cc-cal-empty { padding: 0.75rem; }
+
+/* What Chat just touched glows, then settles. Colour only: not motion. */
+@keyframes cc-cal-glow { 0%, 60% { background: hsl(var(--primary) / 0.22); } 100% { background: transparent; } }
+.cc-cal-row[data-focus], .cc-cal-task[data-focus] { animation: cc-cal-glow 2.4s ease-out both; }
+
+/* The week as seven cells with dots. */
+.cc-cal-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.125rem; flex: 1; min-width: 0; }
+.cc-cal-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 0.0625rem;
+  padding: 0.25rem 0; border-radius: 0.625rem; min-height: 2.75rem;
+  color: hsl(var(--foreground));
+}
+button.cc-cal-cell { transition: background-color 120ms ease-out; }
+button.cc-cal-cell:hover { background: hsl(var(--primary) / 0.08); }
+.cc-cal-cell[data-past] { opacity: 0.6; }
+.cc-cal-cell[data-today] .cc-cal-cell-num { color: hsl(var(--primary)); font-weight: 800; }
+.cc-cal-cell[data-today] { box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.45); }
+.cc-cal-cell[data-selected] { background: hsl(var(--primary) / 0.16); opacity: 1; }
+.cc-cal-cell-day { font-size: 0.625rem; font-weight: 600; color: hsl(var(--on-surface-variant)); }
+.cc-cal-cell-num { font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.cc-cal-dots { display: flex; gap: 0.125rem; height: 0.3125rem; }
+.cc-cal-dots i { width: 0.3125rem; height: 0.3125rem; border-radius: 50%; background: hsl(var(--on-surface-variant) / 0.45); }
+.cc-cal-dots i[data-done] { background: hsl(var(--primary)); }
+.cc-cal-next { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.cc-cal-next li { display: flex; gap: 0.5rem; min-width: 0; }
+.cc-cal-next .cc-cal-time { width: 5rem; }
+
+/* The live view. */
+.cc-cal-surface { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 0.8125rem; }
+.cc-cal-nav { display: flex; align-items: center; gap: 0.125rem; padding: 0.25rem 0.25rem 0; flex: none; }
+.cc-cal-arrow { flex: none; width: 2rem; height: 2.75rem; display: grid; place-items: center; border-radius: 0.5rem; color: hsl(var(--on-surface-variant)); }
+.cc-cal-arrow:hover { background: hsl(var(--primary) / 0.08); color: hsl(var(--primary)); }
+.cc-cal-dayhead { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem; flex: none; min-height: 2.25rem; }
+.cc-cal-dayname { font-weight: 700; flex: 1; min-width: 0; text-transform: capitalize; }
+.cc-cal-daydate { font-weight: 500; color: hsl(var(--on-surface-variant)); }
+.cc-cal-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.375rem 0.5rem; }
+
+/* ── The dock: the bar above the composer, and the view it slides ─────── */
+.cc-widget-dock {
+  flex: none; display: flex; flex-direction: column; min-height: 0;
+  margin: 0.25rem 0.5rem 0;
+  border: 1px solid hsl(var(--outline-variant) / 0.25);
+  border-radius: 1rem;
+  background: hsl(var(--surface-container-high) / 0.85);
+  overflow: hidden;
+}
+.cc-widget-bar {
+  position: relative; flex: none;
+  display: flex; align-items: center; gap: 0.125rem;
+  padding: 0 0.25rem 0 0.5rem;
+  touch-action: none; /* the bar is dragged; the page must not scroll under it */
+  cursor: ns-resize;
+  user-select: none; -webkit-user-select: none;
+}
+.cc-widget-dock[data-side] .cc-widget-bar, .cc-widget-side .cc-widget-bar { cursor: default; touch-action: auto; }
+.cc-widget-bar:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; border-radius: 1rem; }
+.cc-widget-grip {
+  position: absolute; top: 0.25rem; left: 50%; width: 2.25rem; height: 0.25rem; margin-left: -1.125rem;
+  border-radius: 999px; background: hsl(var(--on-surface-variant) / 0.4);
+  pointer-events: none;
+}
+.cc-widget-bar-main {
+  flex: 1; min-width: 0; align-self: stretch;
+  display: flex; align-items: center; gap: 0.5rem;
+  text-align: left; font-size: 0.8125rem; font-weight: 600;
+  color: hsl(var(--foreground));
+}
+.cc-widget-bar-main .material-symbols-outlined { font-size: 1.125rem; color: hsl(var(--primary)); flex: none; }
+.cc-widget-bar-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-widget-bar-btn {
+  flex: none; width: 2.5rem; height: 2.5rem; display: grid; place-items: center;
+  border-radius: 999px; color: hsl(var(--on-surface-variant));
+  transition: background-color 120ms ease-out;
+}
+.cc-widget-bar-btn:hover { background: hsl(var(--primary) / 0.1); color: hsl(var(--primary)); }
+.cc-widget-bar-btn .material-symbols-outlined { font-size: 1.25rem; }
+@media (pointer: coarse) { .cc-widget-bar-btn { width: 2.75rem; height: 2.75rem; } }
+
+.cc-widget-body { height: 0; min-height: 0; overflow: hidden; transition: height 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.cc-widget-dock[data-dragging] .cc-widget-body { transition: none; }
+.cc-widget-dock:not([data-rest="peek"]) .cc-widget-body { border-top: 1px solid hsl(var(--outline-variant) / 0.2); }
+
+/* Beside the chat. */
+.cc-widget-side {
+  flex: none; height: 100%; min-width: 0; display: flex; flex-direction: column;
+  border-left: 1px solid hsl(var(--outline-variant) / 0.25);
+  background: hsl(var(--surface-container-high) / 0.6);
+  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cc-widget-body--side { flex: 1; height: auto; transition: none; border-top: 1px solid hsl(var(--outline-variant) / 0.2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-widget-arrive { animation: none; }
+  .cc-widget-body, .cc-widget-side { transition: none; }
+  .cc-cal-task[data-done] .cc-cal-check .material-symbols-outlined { animation: none; }
+  .cc-widget-btn:active, .cc-cal-check:not(:disabled):active { transform: none; }
+}

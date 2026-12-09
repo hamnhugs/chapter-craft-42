@@ -216,7 +216,8 @@ interface ChatContextValue {
   voiceDeepResearch: boolean;
   setVoiceDeepResearch: (v: boolean) => void;
   sendMessage: (text: string, opts?: SendOpts) => Promise<string>;
-  injectDisplayMessage: (content: string) => void;
+  /** `toolEvents` lets a lab page show a plugin card without a model turn. */
+  injectDisplayMessage: (content: string, toolEvents?: ToolEvent[]) => void;
   clearChat: () => Promise<void>;
   abort: () => void;
   /** Keyset-page older history above the loaded window. Resolves with the
@@ -457,7 +458,7 @@ function loadRollingSummary(uid: string): RollingSummary {
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const {
-    books, activeBookId, activeWiki, activeWikiId, activeWikis, wikis, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, setActiveBookSilent,
+    books, activeBookId, activeWiki, activeWikiId, activeWikis, wikis, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
     // The library agent's seams (docs/library-agent.md §2.1): live readers
     // and AppContext's own mutators — a tool never writes the database or a
     // focus layer itself.
@@ -2224,6 +2225,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               openView: (target: AppViewTarget) => openAppView({ setActiveTab, openNotebook }, target),
               endHandsFree: opts?.endHandsFree,
               enqueueCatalog,
+              loadBookFile,
               getReplyText,
               currentModel: model,
               addChapter,
@@ -2655,7 +2657,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // foundryReady are the raw inputs computeToolGates now takes (it draws the
     // opt-in and availability distinction itself, so the pre-combined
     // forgeEnabled/runEnabled are no longer read here).
-    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, books, activeBookId, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, setActiveBookSilent,
+    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, books, activeBookId, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
       getBooks, getActiveBookId, getShelves, multiShelf, createShelf, renameShelf, deleteShelf, setBookShelfMembership, addBook, addChapters, removeBook, loadFocus, enqueueCatalog, trashAvailable, refreshTrash, restoreBook, setActiveTab, openNotebook]
   );
 
@@ -2703,10 +2705,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked]);
 
-  const injectDisplayMessage = useCallback((content: string) => {
+  const injectDisplayMessage = useCallback((content: string, toolEvents?: ToolEvent[]) => {
     setMessages((prev) => [
       ...prev,
-      { id: `inject-${Date.now()}`, role: "assistant", content, displayOnly: true },
+      { id: `inject-${Date.now()}-${prev.length}`, role: "assistant", content, displayOnly: true, ...(toolEvents?.length ? { toolEvents } : {}) },
     ]);
   }, []);
 

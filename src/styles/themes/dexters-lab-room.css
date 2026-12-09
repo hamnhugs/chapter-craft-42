@@ -1,0 +1,257 @@
+/* DextersLab room — see docs/theme-rooms.md. Every selector here is scoped to
+   [data-theme="dexters-lab"] or a class this room owns (.dlr-*).
+
+   The law of this room: EVERYTHING IS BEING MEASURED.
+   A reticle that travels between controls and reads out what it has locked,
+   drafting-table rulers along two edges of the window, a spark off every
+   primary action, and panels that are scanned in rather than faded in.
+
+   The moving parts are a handful of elements inside one fixed layer, moved
+   by transform (the reticle also changes its own width and height — it is
+   absolutely positioned inside a `contain: strict` layer, so that is layout
+   for one empty box). Nothing is written to :root. No blend modes. */
+
+.dlr-room {
+  --dlr-c: #00eefc;                       /* phosphor */
+  --dlr-c-soft: rgba(0, 238, 252, 0.34);
+  --dlr-top: 0px;
+  --dlr-bottom: 0px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+/* The header monitor reads beta when the reader is busy (DextersLabArt sets
+   data-band; it flips a few times a minute at most). The instruments run hot
+   with it: phosphor cyan goes to alarm pink. */
+:root:has([data-dexters-lab-art][data-band="beta"]) .dlr-room {
+  --dlr-c: #ff5cad;
+  --dlr-c-soft: rgba(255, 92, 173, 0.34);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   The reticle
+   ───────────────────────────────────────────────────────────────────── */
+.dlr-reticle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  --dlr-r: 6px;
+  opacity: 0;
+  will-change: transform, width, height;
+  transition:
+    transform 380ms var(--ease-spring),
+    width 380ms var(--ease-spring),
+    height 380ms var(--ease-spring),
+    opacity 260ms ease-out;
+}
+.dlr-reticle[data-on] { opacity: 1; transition-duration: 380ms, 380ms, 380ms, 120ms; }
+.dlr-reticle[data-snap] { transition-property: opacity; }
+
+/* Four corner brackets. Each is a quarter of a rounded rectangle, so on a
+   pill they are arcs and on a panel they are square. */
+.dlr-reticle i {
+  position: absolute;
+  width: clamp(5px, 28%, 14px);
+  height: clamp(5px, 42%, 14px);
+  border: 0 solid var(--dlr-c);
+  filter: drop-shadow(0 0 2.5px var(--dlr-c-soft)) drop-shadow(0 0 0.5px #0c0219);
+  transition: translate 320ms var(--ease-spring) 40ms, border-color 500ms linear;
+}
+.dlr-reticle i:nth-child(1) { left: 0;  top: 0;    border-width: 1.5px 0 0 1.5px; border-top-left-radius: var(--dlr-r);     translate: -7px -7px; }
+.dlr-reticle i:nth-child(2) { right: 0; top: 0;    border-width: 1.5px 1.5px 0 0; border-top-right-radius: var(--dlr-r);    translate: 7px -7px; }
+.dlr-reticle i:nth-child(3) { right: 0; bottom: 0; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: var(--dlr-r); translate: 7px 7px; }
+.dlr-reticle i:nth-child(4) { left: 0;  bottom: 0; border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: var(--dlr-r);  translate: -7px 7px; }
+/* Locked: the brackets close on the target. */
+.dlr-reticle[data-on] i { translate: 0 0; }
+
+/* The readout — part and measured size, on its own little plate, always
+   outside the box it is measuring (placeChip in dextersLabRoomModel.ts). */
+.dlr-chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 14px;
+  padding: 0 5px;
+  font-size: 9px;
+  line-height: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--dlr-c);                     /* 12.9:1 calm, 6.9:1 hot, on the plate */
+  background: #150629;
+  border: 0.5px solid var(--dlr-c-soft);
+  border-radius: 2px;
+  box-sizing: border-box;
+  transition: transform 380ms var(--ease-spring), color 500ms linear, border-color 500ms linear, opacity 120ms linear;
+}
+.dlr-reticle[data-snap] .dlr-chip { transition-property: color, border-color, opacity; }
+.dlr-reticle[data-quiet] .dlr-chip { opacity: 0; }
+@supports (corner-shape: bevel) {
+  .dlr-chip { border-radius: 2px 5px 2px 2px; corner-top-right-shape: bevel; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   The rulers — a drafting table's, along the top (under the app bar) and
+   the left edge. Ticks every 10, 50 and 100 px, numbered every hundred.
+   ───────────────────────────────────────────────────────────────────── */
+.dlr-ruler {
+  position: absolute;
+  display: none;
+  --tick: rgba(95, 243, 255, 0.30);
+  --tick-lo: rgba(95, 243, 255, 0.17);
+}
+.dlr-room[data-rulers] .dlr-ruler { display: block; }
+.dlr-ruler-x {
+  left: 0;
+  right: 0;
+  top: var(--dlr-top);
+  height: 9px;
+  background:
+    repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px 100px) 0 0 / 100% 9px no-repeat,
+    repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px 50px) 0 0 / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, var(--tick-lo) 0 1px, transparent 1px 10px) 0 0 / 100% 3px no-repeat;
+}
+.dlr-ruler-y {
+  left: 0;
+  top: var(--dlr-top);
+  bottom: var(--dlr-bottom);
+  width: 10px;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(180deg, var(--tick) 0 1px, transparent 1px 100px) 0 0 / 10px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--tick) 0 1px, transparent 1px 50px) 0 0 / 6px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--tick-lo) 0 1px, transparent 1px 10px) 0 0 / 3px 100% no-repeat;
+}
+.dlr-ruler b {
+  position: absolute;
+  font-size: 6.5px;
+  line-height: 7px;
+  font-weight: 400;
+  color: rgba(95, 243, 255, 0.4);
+}
+.dlr-ruler-x b { top: 2px; margin-left: 3px; }
+.dlr-ruler-y b { left: 2px; margin-top: 3px; writing-mode: vertical-rl; }
+
+/* The cursor on each ruler rides at the pointer's x / y. */
+.dlr-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+  will-change: transform;
+}
+.dlr-room[data-live] .dlr-cursor { opacity: 1; }
+.dlr-ruler-x .dlr-cursor { width: 1px; height: 11px; background: var(--dlr-c); box-shadow: 0 0 5px var(--dlr-c); }
+.dlr-ruler-y .dlr-cursor { width: 12px; height: 1px; background: var(--dlr-c); box-shadow: 0 0 5px var(--dlr-c); }
+.dlr-cursor span {
+  position: absolute;
+  font-size: 8px;
+  line-height: 10px;
+  padding: 0 3px;
+  color: var(--dlr-c);
+  background: rgba(21, 6, 41, 0.9);
+  border-radius: 1px;
+  white-space: nowrap;
+}
+.dlr-ruler-x .dlr-cursor span { left: 3px; top: 0; }
+/* The left ruler is too narrow to carry its own number; the y readout
+   would have to sit on the page, so only the hairline rides there. */
+.dlr-ruler-y .dlr-cursor span { display: none; }
+.dlr-ruler-y { overflow: visible; }
+.dlr-ruler-y b { display: block; }
+
+/* Narrow windows: the page's gutter is too thin to give a ruler to. */
+@media (max-width: 520px) {
+  .dlr-room[data-rulers] .dlr-ruler-y { display: none; }
+  .dlr-ruler-x { height: 7px; background-size: 100% 7px, 100% 5px, 100% 2px; }
+  .dlr-ruler-x b { display: none; }
+  .dlr-ruler-x .dlr-cursor { height: 8px; }
+  .dlr-ruler-x .dlr-cursor span { display: none; }
+}
+/* Over the book the drafting table is put away. */
+:root:has([data-reader-bar]) .dlr-ruler { display: none !important; }
+
+/* ─────────────────────────────────────────────────────────────────────
+   The spark — off a primary action, at the fingertip. 190 ms, and never
+   larger than a coin: a wink, not a flash.
+   ───────────────────────────────────────────────────────────────────── */
+.dlr-spark {
+  position: absolute;
+  left: -32px;
+  top: -32px;
+  opacity: 0;
+  overflow: visible;
+  filter: drop-shadow(0 0 3px #00eefc);
+}
+.dlr-spark polyline {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: bevel;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+.dlr-bolt-glow { stroke: #bd00ff; stroke-width: 3.4; opacity: 0.6; }
+.dlr-bolt { stroke: #eaffff; stroke-width: 1.15; }
+.dlr-spark circle { fill: #ffffff; }
+
+/* ─────────────────────────────────────────────────────────────────────
+   Arrivals — menus, dialogs and tooltips are scanned in, top to bottom,
+   with a bright line riding the leading edge.
+   ───────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="dexters-lab"] :is([role="menu"], [role="dialog"], [role="listbox"])[data-state="open"],
+  [data-theme="dexters-lab"] [role="tooltip"]:not([data-state="closed"]),
+  [data-theme="dexters-lab"] [data-radix-popper-content-wrapper] > [data-state="open"],
+  [data-theme="dexters-lab"] [data-radix-popper-content-wrapper] > [data-state$="-open"] {
+    animation: dlr-scan-in 240ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+  [data-theme="dexters-lab"] :is([role="menu"], [role="dialog"])[data-state="open"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    z-index: 5;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, #5ff3ff 12%, #ffffff 50%, #5ff3ff 88%, transparent);
+    box-shadow: 0 0 10px 1px rgba(0, 238, 252, 0.8);
+    opacity: 0;
+    animation: dlr-scan-line 240ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+}
+/* The clip stands 30px outside the box, so the panel's hard ink shadow is
+   scanned in with it and not cut off once it has arrived. */
+@keyframes dlr-scan-in {
+  from { clip-path: inset(-30px -30px 100% -30px); }
+  to   { clip-path: inset(-30px -30px -30px -30px); }
+}
+@keyframes dlr-scan-line {
+  0%   { top: 0; opacity: 1; }
+  85%  { opacity: 1; }
+  100% { top: calc(100% - 2px); opacity: 0; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Garnish
+   ───────────────────────────────────────────────────────────────────── */
+/* Instrument plates: heavy panels lose one corner to a 45° cut. */
+@supports (corner-shape: bevel) {
+  [data-theme="dexters-lab"] [role="dialog"],
+  [data-theme="dexters-lab"] [role="menu"] {
+    border-top-right-radius: 16px !important;
+    corner-top-right-shape: bevel;
+  }
+}
+[data-theme="dexters-lab"] :is(h1, h2, h3) { text-wrap: balance; }
+[data-theme="dexters-lab"] :is(.prose, .reader-prose) :is(p, li) { text-wrap: pretty; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dlr-reticle,
+  .dlr-reticle i,
+  .dlr-chip,
+  .dlr-cursor { transition: none !important; }
+  .dlr-spark { display: none; }
+}

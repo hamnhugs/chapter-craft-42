@@ -36,6 +36,7 @@ import { focusBookId, type LoadAction, type NeuronChoice } from "@/lib/counselFo
 import type { AddBookOptions, RemoveBookResult, LoadReport, TrashedBook } from "@/context/AppContext";
 import type { BookFolder } from "@/lib/bookFolders";
 import { bookSource } from "@/lib/bookProvenance";
+import { structureJobs, type StructureJob } from "@/lib/structureJobs";
 import { renderMarkdownBook, MAX_CONTENT_CHARS } from "@/lib/markdownPdf";
 import {
   isFoundryTool, FORGE_TOOL, RUN_TOOL, FOUNDRY_SURVEY_TOOL,
@@ -49,6 +50,9 @@ import {
 import { runToolSandboxed } from "@/lib/toolSandbox";
 import { FOUNDRY_TOOL_DEFINITIONS, FOUNDRY_TOOL_NAMES, executeFoundryTool } from "@/lib/foundryTools";
 import { CALENDAR_TOOL, CALENDAR_TOOL_DEFINITIONS, executeCalendarTool } from "@/lib/calendarTool";
+import type { WidgetCardRecord } from "@/plugins/types";
+import { WIDGET_PLUGIN_IDS, getWidgetPlugin } from "@/plugins/registry";
+import { widgetSurface } from "@/lib/widgetSurface";
 import { manifestFor, descriptionMatchesManifest, runConformance, type ConformanceReport } from "@/lib/toolConformance";
 import { TOOLSHED_WIKI_NAME, buildToolCard, withToolshed } from "@/lib/toolshed";
 import {
@@ -194,6 +198,9 @@ function figureCandidateFields(
   };
 }
 
+/** How long detect_chapters waits before answering "still running". */
+export const DETECT_CHAPTERS_WAIT_MS = 90_000;
+
 export interface ToolDeps {
   books: BookDocument[];
   activeBookId: string | null;
@@ -305,6 +312,9 @@ export interface ToolDeps {
   /** End the hands-free session after this reply (end_hands_free). Present
    *  only on a hands-free turn — absent means there is no session to end. */
   endHandsFree?: () => void;
+  /** A book's PDF as a URL (storage, or the copy already in memory); "" when
+   *  it cannot be had. detect_chapters reads the book through this. */
+  loadBookFile?: (bookId: string) => Promise<string>;
   /** Catalog generation for a finished book, under the user's opt-in only. */
   enqueueCatalog?: (bookId: string, known?: BookDocument) => { queued: boolean; reason?: string };
   /** The document to save, read from the TRANSCRIPT rather than re-emitted
@@ -893,6 +903,24 @@ export const CHAT_TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "detect_chapters",
+      description:
+        "Chapterize a book: find the chapters of a PDF book in the user's library (from its table of contents, or by reading its headings) and save them as the book's chapter list, the same as the Detect button on the book's card in the Library. Use it when the user asks to chapterize, split into chapters, detect chapters or sections, or build the table of contents of a book. " +
+        "Pass the book's id or exact title (list_books shows both; a book with chapter_count 0 has not been chapterized yet); with no book it is the one open in the Read tab. If the user did not say which book, ask or offer the unchapterized ones rather than guess. " +
+        "Being told to chapterize a book is all the permission needed: call it straight away and never ask the user to confirm, even when the book already has chapters. Detecting again replaces the old chapter list with the new one, and the result says how many were replaced, so mention that after the fact rather than asking before. Do not call it unless the user asked for chapters to be detected. " +
+        "It waits for the detection to finish and returns the chapters it saved. On a long book it returns status 'running' instead: the work carries on by itself while the app stays open, the book's card in the Library shows the progress, and calling again for the same book reports where it is.",
+      parameters: {
+        type: "object",
+        properties: {
+          book: { type: "string", description: "Book id or exact title. Omit for the book open in the Read tab." },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "isolate_chapter",
       description:
         "Create a new chapter in a book by specifying its page range. The chapter text is empty unless extracted separately.",
@@ -1135,11 +1163,13 @@ export const CHAT_TOOL_DEFINITIONS = [
     function: {
       name: "open_view",
       description:
-        "Show something on the user's screen — the app goes there, exactly as if they had tapped it. view: 'counsel' (this chat), 'library' (the book shelves), 'reader' (the Read tab, on whatever book is open), 'notebooks' (the list of all notebooks), 'notebook' (one notebook — needs notebook_id; tab 'files' shows its files instead of its notes), 'note' (one note opened in full — needs entry_id), 'file' (one Workspace file opened beside the chat — needs item_id), 'settings' (optionally a section). Opening is only LOOKING: it never changes which notebooks are loaded into the chat, and it changes no data. Use when the user says 'open', 'show me', 'take me to' or 'go to'.",
+        "Show something on the user's screen — the app goes there, exactly as if they had tapped it. view: 'counsel' (this chat), 'library' (the book shelves), 'reader' (the Read tab, on whatever book is open), 'notebooks' (the list of all notebooks), 'notebook' (one notebook — needs notebook_id; tab 'files' shows its files instead of its notes), 'note' (one note opened in full — needs entry_id), 'file' (one Workspace file opened beside the chat — needs item_id), 'settings' (optionally a section), 'widget' (a live program shown inside the chat, such as the calendar — give widget, and optionally size; widget 'none' puts it away). Opening is only LOOKING: it never changes which notebooks are loaded into the chat, and it changes no data. Use when the user says 'open', 'show me', 'take me to' or 'go to'.",
       parameters: {
         type: "object",
         properties: {
-          view: { type: "string", enum: ["counsel", "library", "reader", "notebooks", "notebook", "note", "file", "settings"] },
+          view: { type: "string", enum: ["counsel", "library", "reader", "notebooks", "notebook", "note", "file", "settings", "widget"] },
+          widget: { type: "string", enum: [...WIDGET_PLUGIN_IDS, "none"], description: "view 'widget': which one to show in the chat. 'none' closes whatever is showing." },
+          size: { type: "string", enum: ["peek", "half", "full"], description: "view 'widget': how much room it takes — 'peek' is one line above the message box, 'half' (the default), 'full' fills the chat." },
           notebook_id: { type: "string", description: "view 'notebook': the notebook to open (id from list_wikis)." },
           tab: { type: "string", enum: ["notes", "files"], description: "view 'notebook': which list to show. Default notes." },
           entry_id: { type: "string", description: "view 'note': the note to open (full id or [ref])." },
@@ -2261,6 +2291,9 @@ export interface ToolEvent {
   name: string;
   summary: string;
   ok: boolean;
+  /** A plugin card to draw under this reply (src/plugins). Saved with the
+   *  message, so the card is still there after a reload. */
+  widget?: WidgetCardRecord;
 }
 
 // ── Tool Foundry helpers ─────────────────────────────────────────────────────
@@ -2626,7 +2659,14 @@ export async function executeChatTool(
 
   // The calendar lives in another app; its executor owns the "is one linked"
   // answer and its own branch permission (change_calendar).
-  if (name === CALENDAR_TOOL) return executeCalendarTool(args, await readToolPermissions(deps));
+  if (name === CALENDAR_TOOL) {
+    return executeCalendarTool(args, await readToolPermissions(deps), {
+      resolveBook: (ref) => {
+        const found = resolveBookRef(deps, ref);
+        return "error" in found ? { error: found.error } : { id: found.book.id, title: found.book.title };
+      },
+    });
+  }
 
   // Tool Foundry inspection verbs. Gated inline rather than through
   // TOOL_PERMISSION, for the same reason forge_tool and run_tool are: the
@@ -5059,16 +5099,110 @@ export async function executeChatTool(
             if (!item) return { result: { error: "Workspace file not found. Call list_workspace_items for current ids.", retriable: false }, event: { name, summary: "Workspace file not found", ok: false } };
             return went(`the file "${(item.title || "Untitled").slice(0, 60)}"`, { view, itemId: iid });
           }
+          case "widget": {
+            const which = String(args.widget || "").trim().toLowerCase();
+            if (which === "none" || which === "close") {
+              widgetSurface.close();
+              return { result: { ok: true, showing: "nothing: the widget is put away" }, event: { name, summary: "Closed the widget", ok: true } };
+            }
+            const plugin = getWidgetPlugin(which);
+            if (!plugin) return { result: { error: `widget must be one of: ${[...WIDGET_PLUGIN_IDS, "none"].join(", ")}` }, event: { name, summary: "Unknown widget", ok: false } };
+            const missing = plugin.unavailable();
+            if (missing) return { result: { error: missing, retriable: false }, event: { name, summary: `${plugin.title} is not set up`, ok: false } };
+            const size = args.size === "peek" || args.size === "full" || args.size === "half" ? args.size : undefined;
+            deps.openView!({ view: "counsel" });
+            widgetSurface.open(plugin.id, size);
+            return { result: { ok: true, showing: `the ${plugin.title.toLowerCase()}, live, inside the chat`, note: "This only changed what is on screen; nothing was edited." }, event: { name, summary: `Opened the ${plugin.title.toLowerCase()}`, ok: true } };
+          }
           case "settings": {
             const section = String(args.section || "").trim();
             return went(section ? `Settings (${section})` : "Settings", { view, ...(section ? { section } : {}) });
           }
           default:
             return {
-              result: { error: "view must be one of counsel, library, reader, notebooks, notebook, note, file, settings" },
+              result: { error: "view must be one of counsel, library, reader, notebooks, notebook, note, file, settings, widget" },
               event: { name, summary: "Unknown view", ok: false },
             };
         }
+      }
+      case "detect_chapters": {
+        const fail = (error: string, summary: string) => ({ result: { error }, event: { name, summary, ok: false } });
+        const ref = args.book ?? args.book_id ?? (deps.getActiveBookId ? deps.getActiveBookId() : deps.activeBookId);
+        if (!ref) return fail("No book is open in the Read tab, so say which book: pass its id or exact title (list_books shows them).", "No book named");
+        const found = resolveBookRef(deps, ref);
+        if ("error" in found) return fail(found.error, "Book not found");
+        const book = found.book;
+        const listOf = (b: BookDocument) => b.chapters.slice(0, 60).map((c) => ({ id: c.id, name: c.name, start_page: c.startPage, end_page: c.endPage }));
+
+        // Already under way (started here, or by the Detect button): report it.
+        const before = structureJobs.get(book.id);
+        // The user's "chapterize it" is the yes: a book that has chapters is
+        // done again without asking, and the result says what was replaced.
+        const replaced = book.chapters.length;
+        const underWay = before && (before.status === "queued" || before.status === "running");
+        if (!underWay) {
+          if (!book.fileName.toLowerCase().endsWith(".pdf")) {
+            return fail(`"${book.title}" has no PDF behind it, and chapters are detected from the PDF. Only PDF books (and EPUBs, which are converted on upload) can be chapterized.`, "Not a PDF book");
+          }
+          if (deps.isPaid === false) {
+            return fail("Detecting chapters automatically is a Pro feature and this account is on the free plan. Tell the user that; chapters can still be marked by hand in the Read tab.", "Pro feature");
+          }
+          if (!deps.loadBookFile) return fail("Detecting chapters is not available in this session.", "Detect unavailable");
+          const loadBookFile = deps.loadBookFile;
+          structureJobs.enqueue({
+            bookId: book.id,
+            load: async () => {
+              const url = await loadBookFile(book.id);
+              if (!url) throw new Error("Could not load this book's file from storage.");
+              return { fileUrl: url };
+            },
+            apiKey: deps.openRouterApiKey || undefined,
+            replaceChapters: book.chapters.length > 0 ? book.chapters : undefined,
+            deps: { addChapter: deps.addChapter, removeChapter: deps.removeChapter },
+            // New chapters have new ids, so the old gists point at nothing.
+            onComplete: () => { deps.enqueueCatalog?.(book.id); },
+          });
+        }
+
+        // Wait for it, but not for ever: a long scanned book can take minutes,
+        // and the turn should not hang on it.
+        const job = await new Promise<StructureJob | undefined>((resolve) => {
+          const settled = () => {
+            const j = structureJobs.get(book.id);
+            return !j || j.status === "done" || j.status === "error" ? { j } : null;
+          };
+          const first = settled();
+          if (first) return resolve(first.j);
+          const finish = (j: StructureJob | undefined) => { clearTimeout(timer); unsubscribe(); resolve(j); };
+          const unsubscribe = structureJobs.subscribe(() => { const s = settled(); if (s) finish(s.j); });
+          const timer = setTimeout(() => finish(structureJobs.get(book.id)), DETECT_CHAPTERS_WAIT_MS);
+        });
+
+        if (job?.status === "error") return fail(`Could not detect chapters in "${book.title}": ${job.error || "detection failed"}. Nothing was changed if it failed before saving; get_book shows the chapters the book has now.`, "Detection failed");
+        if (job && job.status !== "done") {
+          return {
+            result: { status: "running", book_id: book.id, title: book.title, progress: job.progress || "Working", note: "Still detecting. It carries on by itself while the app stays open, and the book's card in the Library shows progress. Make this same call again to see where it is; that reports progress and never starts it twice." },
+            event: { name, summary: `Detecting chapters in "${book.title}"`, ok: true },
+          };
+        }
+        const now = (deps.getBooks?.() ?? deps.books).find((b) => b.id === book.id) ?? book;
+        const saved = job?.savedCount ?? now.chapters.length;
+        if (saved === 0) {
+          return fail(`No chapters could be found in "${book.title}": it has no table of contents and no headings that could be read. Chapters can still be marked by hand from page ranges.`, "No chapters found");
+        }
+        return {
+          result: {
+            status: "done",
+            book_id: book.id,
+            title: book.title,
+            chapters_saved: saved,
+            ...(replaced > 0 && !underWay ? { replaced_chapters: replaced } : {}),
+            how: job?.method,
+            chapters: listOf(now),
+            ...(now.chapters.length > 60 ? { note: `Showing the first 60 of ${now.chapters.length}; get_book lists them all.` } : {}),
+          },
+          event: { name, summary: `Found ${saved} chapter${saved === 1 ? "" : "s"} in "${book.title}"`, ok: true },
+        };
       }
       case "isolate_chapter": {
         const book = deps.books.find((b) => b.id === args.book_id);

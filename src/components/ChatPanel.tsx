@@ -40,6 +40,13 @@ import { openNote, openPassage } from "@/lib/openPassage";
 import BookFigureInline from "@/components/BookFigureInline";
 import { splitFigureMarkers, stripFigureMarkers } from "@/lib/bookFigures";
 import WorkspaceShell from "@/components/WorkspaceShell";
+import WidgetCard from "@/components/WidgetCard";
+import WidgetDock, { WidgetSide } from "@/components/WidgetDock";
+import { useViewport } from "@/hooks/useViewport";
+import { resolveGeometry } from "@/lib/workspaceLayout";
+import { surfaceSide, useWidgetSurface, widgetSurface } from "@/lib/widgetSurface";
+import { getWidgetPlugin } from "@/plugins/registry";
+import type { WidgetHost } from "@/plugins/types";
 import ToolStatusPanel from "@/components/ToolStatusPanel";
 import PromptSwitcher from "@/components/PromptSwitcher";
 import { turnPromptStore } from "@/lib/promptRouting";
@@ -339,6 +346,45 @@ const ChatPanel: React.FC = () => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+
+  // ── Plugin widgets (src/plugins): cards in the transcript, one live view ──
+  const viewport = useViewport();
+  const widget = useWidgetSurface();
+  /** The transcript's box: the room the live view grows into. */
+  const messagesBoxRef = useRef<HTMLDivElement>(null);
+  /** Beside the chat when there is width to spare, above the composer when not. */
+  const widgetSide = surfaceSide(viewport.width, workspaceOpen && resolveGeometry(viewport) === "dock");
+  const widgetHostFor = useCallback(
+    (pluginId: string): WidgetHost => ({
+      openBook: (bookId) => {
+        setActiveBook(bookId);
+        setActiveTab("viewer");
+      },
+      openSurface: (params) => {
+        widgetSurface.open(pluginId);
+        if (params) getWidgetPlugin(pluginId)?.opened?.(params);
+      },
+    }),
+    [setActiveBook, setActiveTab],
+  );
+  /** Only the newest card in the conversation is live; every older one folds
+   *  to a line, so the transcript never shows two "current" calendars. */
+  const liveWidgetKey = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const evs = messages[i].toolEvents;
+      if (!evs) continue;
+      for (let j = evs.length - 1; j >= 0; j--) if (evs[j].widget) return `${i}:${j}`;
+    }
+    return "";
+  }, [messages]);
+  // The view changing size moves the transcript's floor; keep the newest
+  // reply in sight, since that is what the person was just talking about.
+  useEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const t = setTimeout(() => { el.scrollTop = el.scrollHeight; }, 240);
+    return () => clearTimeout(t);
+  }, [widget.plugin, widget.rest, widgetSide]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const inputBeforeDictationRef = useRef<string>("");
   // When a message is sent we stop the mic and ignore the recognizer's trailing
@@ -1228,14 +1274,14 @@ const ChatPanel: React.FC = () => {
       <div className="sr-only" aria-live="polite" aria-atomic="false">{srAnnounce}</div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-hidden relative">
+      <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-hidden relative">
         {/* The BookWorm sits on the floor of the transcript, above the
             composer and below the text. `relative` on the parent is what it
             anchors to; pointer-events are off inside the component, so it can
             never eat a tap meant for a bubble behind it. */}
         {worm.enabled && !pocketArmed && (
           <div className="absolute bottom-0 right-1 z-10 pointer-events-none select-none">
-            <BookWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} size={64} className="w-[52px] sm:w-16 h-auto" />
+            <BookWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
         <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
@@ -1288,7 +1334,7 @@ const ChatPanel: React.FC = () => {
             </div>
             {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mb-2 ml-4">
-                {msg.toolEvents.map((ev, idx) => (
+                {msg.toolEvents.map((ev, idx) => ev.widget ? null : (
                   <span key={idx} className={`text-[11px] px-2 py-1 rounded-md ${ev.ok ? "bg-secondary-container/40 text-on-secondary-container" : "bg-destructive/15 text-destructive"}`}>
                     <span className="material-symbols-outlined text-xs align-middle mr-1">{ev.ok ? "build" : "error"}</span>{ev.summary}
                   </span>
@@ -1560,6 +1606,11 @@ const ChatPanel: React.FC = () => {
                 <BookmarkPlus className="w-3.5 h-3.5" />
               </button>
             </div>
+            {/* Plugin cards: what Chat read or changed, drawn by the plugin.
+                UNDER the reply, so a card sits beneath the sentence about it. */}
+            {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (
+              <WidgetCard key={`w${idx}`} record={ev.widget} live={liveWidgetKey === `${i}:${idx}`} hostFor={widgetHostFor} />
+            ) : null)}
           </div>
         ))}
 
@@ -1659,6 +1710,11 @@ const ChatPanel: React.FC = () => {
 
       {/* Book-context picker (Books button + shelf "Chat with this shelf") */}
       <BookContextPicker open={booksPickerOpen} onOpenChange={setBooksPickerOpen} />
+
+      {/* The live widget view and the bar that slides it. Above the composer,
+          so the composer stays the bottom-most thing: a phone's keyboard
+          covers whatever is at the bottom. */}
+      <WidgetDock side={widgetSide} roomRef={messagesBoxRef} hostFor={widgetHostFor} />
 
       {/* Input Area */}
       <div className="cc-counsel-composer px-4 pb-4 pt-2">
@@ -2059,6 +2115,10 @@ const ChatPanel: React.FC = () => {
           WorkspaceShell keeps the node still and swaps its class instead, and
           reads its own geometry from the viewport — open/closed is the only
           thing this file still decides about the workspace. */}
+      {/* The same live view as a column, on screens with width to spare. A
+          sibling BEFORE the workspace shell: adding or removing it never moves
+          the shell's node (see WorkspaceShell's header). */}
+      {widgetSide && <WidgetSide viewportWidth={viewport.width} hostFor={widgetHostFor} />}
       <WorkspaceShell
         open={workspaceOpen}
         userId={user?.id ?? null}
@@ -2108,7 +2168,8 @@ const ChatPanel: React.FC = () => {
         onOpenSettings={() => openSettings()}
         canClear={messages.length > 0}
         wormEnabled={worm.enabled}
-        onToggleWorm={() => worm.setEnabled(!worm.enabled)}
+        wormLevel={worm.level}
+        onToggleWorm={worm.cycleLevel}
         onClear={() => { stopSpeaking(); clearChat(); }}
       />
     </div>

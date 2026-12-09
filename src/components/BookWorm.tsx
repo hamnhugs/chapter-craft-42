@@ -99,7 +99,7 @@ export interface BookWormHandle {
 export interface BookWormProps {
   mood: Mood;
   /** 0..100 from Equilibrium's schedule, or null/undefined for the plain worm.
-   *  Low and it turns up in a slouched cap with stubble; high and it sparkles. */
+   *  Low and it gets drowsy, in a nightcap with heavy lids; high and it sparkles. */
   health?: number | null;
   /**
    * Pulled once per frame while the mood is "speak". Returning null means the
@@ -116,6 +116,9 @@ export interface BookWormProps {
    *  (a petted worm should stop being asleep). The reaction itself is handled
    *  in here — it is animation, not application state. */
   onPet?: () => void;
+  /** The person chose a calm worm: it holds a still pose per mood and changes
+   *  by fading, exactly as it does when the device asks for reduced motion. */
+  calm?: boolean;
   /** Rendered width in CSS pixels. Height follows the viewBox. */
   size?: number;
   className?: string;
@@ -133,7 +136,7 @@ function readReduced(): boolean {
 }
 
 const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWorm(
-  { mood, health, voiceSource, onPet, size = 64, className },
+  { mood, health, voiceSource, onPet, calm = false, size = 64, className },
   ref,
 ) {
   const nodes = useRef<(SVGElement | null)[]>([]);
@@ -146,14 +149,17 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
   const voiceRef = useRef(voiceSource);
   voiceRef.current = voiceSource;
 
-  if (!anim.current) anim.current = new WormAnimator({ mood, health, reduced: readReduced() });
+  const calmRef = useRef(calm);
+  calmRef.current = calm;
+  if (!anim.current) anim.current = new WormAnimator({ mood, health, reduced: calm || readReduced() });
   const grime = useRef(-1);
 
   /** One frame: pose, paint, and keep the body's dullness in step. */
   const draw = useCallback((a: WormAnimator, dt: number) => {
     const p = a.step(dt);
     paintRef.current(poseWorm(p).shapes);
-    const g = Math.round(p.scruff * 46);
+    // A tired worm is a shade duller, not grey: drowsy, never ill.
+    const g = Math.round(p.scruff * 12);
     if (g !== grime.current) {
       grime.current = g;
       host.current?.style.setProperty("--worm-grime", `${g}%`);
@@ -287,12 +293,18 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
       return;
     }
     const onChange = () => {
-      anim.current?.setReduced(mq.matches);
+      anim.current?.setReduced(mq.matches || calmRef.current);
       kick();
     };
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
   }, [kick]);
+
+  // Lively ↔ Calm, switched while the worm is on screen.
+  useEffect(() => {
+    anim.current?.setReduced(calm || readReduced());
+    kick();
+  }, [calm, kick]);
 
   // Nothing animates while the tab is hidden or the worm is scrolled out of
   // view. rAF is already throttled in a background tab, but an IntersectionObserver

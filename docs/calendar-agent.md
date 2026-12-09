@@ -6,6 +6,10 @@ The calendar is Equilibrium, Manny's separate calendar app (`~/Work/program-laun
 Studio was already linked to it so the worm could wear its health number. The same link now gives
 Chat one tool, `calendar`, that looks at the calendar and changes it.
 
+> 2026-12-03: Chat now also SHOWS the calendar (cards under the reply, a live view inside Chat),
+> ties reading time to a library book (`book_id`) and makes a block on several days at once
+> (`day: "every day"`). See `docs/chat-widgets.md`.
+
 ## What Chat can do
 
 | Ask | Action | Notes |

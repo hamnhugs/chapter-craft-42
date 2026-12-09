@@ -397,3 +397,17 @@ no-Trash cases, and `trash_count`. Roster budget 80 with its paragraph;
 **Still open.** A restore in another tab needs a reload to show; a purge of a
 book whose entry is not cached guesses the `.pdf` extension for storage
 cleanup (pre-existing shape); no live smoke test has been run.
+
+## Chapterizing from Chat (2026-12-07)
+
+`detect_chapters` is the Library card's Detect button as a verb (roster 87 → 88, reason in
+`toolRosterBudget.test.ts`). It takes a book id or exact title (default: the book open in the
+Read tab), queues the same `structureJobs` run the button does, waits up to 90 seconds for it
+and returns the chapters saved; on a longer book it answers `running` and a repeat call reports
+progress without starting a second run. A book that already has chapters is done again WITHOUT asking (Manny, 2026-12-07: being told to
+chapterize is the yes); the result carries `replaced_chapters` so the model says so afterwards. Same limits as the
+button: PDF books only, Pro plan, and the run lives in the open tab. Permission switch:
+AI permissions → Library → "Chapterize books". Tests: `src/test/detectChaptersTool.test.ts`.
+
+Not checked: a run with a real model choosing the book, and a real PDF from storage through
+this path (the detection itself is the button's, unchanged).
