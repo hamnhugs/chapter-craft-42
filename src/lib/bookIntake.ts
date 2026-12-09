@@ -1,3 +1,4 @@
+import { loadPdfjs } from "@/lib/pdfjsLazy";
 /**
  * Book intake: what the app works out for itself the moment a file lands, so
  * the reader never has to.
@@ -221,12 +222,8 @@ export async function probePdf(source: File | Blob | string): Promise<PdfProbe> 
   let pdf: PdfDoc | null = null;
   try {
     // Loaded on demand (the title logic above stays importable without
-    // pdf.js). The worker is configured here only if no other module —
-    // bookStructure, the reader — has already done it.
-    const pdfjsLib = await import("pdfjs-dist");
-    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-    }
+    // pdf.js), with the worker built with the app.
+    const pdfjsLib = await loadPdfjs();
     const task = typeof source === "string"
       ? pdfjsLib.getDocument(source)
       : pdfjsLib.getDocument({ data: await source.arrayBuffer() });

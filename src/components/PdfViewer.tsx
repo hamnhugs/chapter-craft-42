@@ -26,6 +26,8 @@ import {
 import type { ReadAlongStatus } from "@/lib/readAlongPlayer";
 import type { SwipeDirection } from "@/lib/readerGestures";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { PDF_WORKER_SRC } from "@/lib/pdfjsLazy";
+import { RootFlag } from "@/lib/rootFlag";
 import { usePageSwipe } from "@/hooks/usePageSwipe";
 import { usePinchZoom } from "@/hooks/usePinchZoom";
 import { useReaderFocus } from "@/hooks/useReaderFocus";
@@ -34,7 +36,11 @@ import { READER_GO_TO_PAGE } from "@/lib/openPassage";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useReaderHighlights, type HighlightHit } from "@/hooks/useReaderHighlights";
 
-pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+// The worker built with the app. This line used to name a copy on unpkg, which
+// never took effect: bookStructure.ts set the local one after it at startup
+// (and the production Content-Security-Policy would have refused unpkg). Now
+// that the reader loads on its own, it has to name the right one itself.
+pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
@@ -898,6 +904,7 @@ const PdfViewer: React.FC = () => {
           data-reader-bar
           className="relative z-[3] flex items-center px-2 sm:px-4 h-12 shrink-0 bg-surface-container-low border-b border-outline-variant/10"
         >
+          <RootFlag name="reader" />
           {bar}
           {!isHtmlBook && !readAlongActive && (
             <div className="absolute inset-x-0 bottom-0 h-0.5 bg-surface-container-highest" aria-hidden>
@@ -921,6 +928,7 @@ const PdfViewer: React.FC = () => {
           aria-hidden={!barShown}
           onPointerDown={showChrome}
         >
+          <RootFlag name="reader" />
           <div className="mx-auto max-w-xl rounded-2xl bg-surface-container-high/95 backdrop-blur-xl shadow-xl border border-outline-variant/20 px-1.5 py-1.5">
             {bar}
           </div>

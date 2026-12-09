@@ -188,23 +188,23 @@
   /* a fresh stick: colour snaps back, a touch past full, and settles */
   transition: filter 700ms var(--ease-spring);
 }
-:root[data-theme="fruit-stripe"]:has(.fsr:is([data-flavor="fading"], [data-flavor="gone"]))
+:root:root[data-theme="fruit-stripe"]:is([data-cc-fsr-flavor="fading"], [data-cc-fsr-flavor="gone"])
   :is(.cc-plank, .fsa-stripes, .cc-rail-split, [data-app-header] + div[aria-hidden]) {
   filter: saturate(0.55);
   transition: filter 90s linear;
 }
-:root[data-theme="fruit-stripe"]:has(.fsr[data-pinned])
+:root:root[data-theme="fruit-stripe"][data-cc-fsr-pinned]
   :is(.cc-plank, .fsa-stripes, .cc-rail-split, [data-app-header] + div[aria-hidden]) {
   transition: none;
 }
 /* The tag is the meter. When the flavour is quite gone it says so, in
    pencil on grey; the next fresh stick prints it back on foil with a hop. */
-:root[data-theme="fruit-stripe"]:has(.fsr[data-flavor="gone"]) [data-wordmark]::after {
+:root:root[data-theme="fruit-stripe"][data-cc-fsr-flavor="gone"] [data-wordmark]::after {
   content: "CHEW AGAIN?";
   background: var(--fs-stripe-gray);
   color: var(--fs-charcoal);
 }
-:root[data-theme="fruit-stripe"]:has(.fsr[data-snapped]) [data-wordmark]::after {
+:root:root[data-theme="fruit-stripe"][data-cc-fsr-snapped] [data-wordmark]::after {
   animation: fsr-hop 620ms var(--ease-spring) both;
 }
 @keyframes fsr-hop {
@@ -292,7 +292,7 @@
    Standing down
    ───────────────────────────────────────────────────────────────────── */
 /* A book is not the theme's to decorate. */
-:root:has([data-reader-bar]) .fsr { display: none; }
+:root[data-cc-reader] .fsr { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   /* No peel, no squash, no slap, no hop; the lift stays, without the spring. */

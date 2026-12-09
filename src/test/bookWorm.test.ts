@@ -678,7 +678,8 @@ describe("the component is a decoration and behaves like one", () => {
   });
 
   it("stops scheduling frames when the animator settles", () => {
-    expect(COMPONENT).toMatch(/if \(a\.isSettled\(\)\) \{\s*raf\.current = null;\s*return;/);
+    // The animator AND the theme's effect, if it has one (wormFx.ts).
+    expect(COMPONENT).toMatch(/if \(a\.isSettled\(\) && \(fxRef\.current\?\.settled\(\) \?\? true\)\) \{\s*raf\.current = null;\s*return;/);
   });
 
   it("stops when the tab is hidden or it scrolls out of view", () => {

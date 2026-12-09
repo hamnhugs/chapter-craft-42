@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CLEAR, cachedWeather, fetchWeather, overrideClock, skyClock, skyPaint,
   type SkyClock, type Weather,
 } from "@/lib/vegasSky";
+import { slowAnimations } from "@/lib/slowAnimations";
+import { setRootFlag } from "@/lib/rootFlag";
 import "@/styles/vegas-sky.css";
 
 /**
@@ -24,7 +26,20 @@ import "@/styles/vegas-sky.css";
  *
  * Cost: one recompute a minute. Twinkle, window lights and the marquee are
  * CSS animations, frozen under prefers-reduced-motion. No canvas, no rAF.
+ * Those animations are on SVG shapes, which the browser re-styles on the main
+ * thread every frame, so they are stepped at SKY_FPS instead of the screen's
+ * rate (lib/slowAnimations.ts) — the same motion for a fraction of the work.
  */
+
+/** Slow fades need few frames; the marquee crawls, so it keeps more. */
+const SKY_FPS: Record<string, number> = {
+  "vs-twinkle": 10,
+  "vs-window": 10,
+  "vs-sphere-a": 10,
+  "vs-sphere-b": 10,
+  "vs-beacon": 10,
+  "vs-chase": 30,
+};
 
 // The art is one SVG on a wide viewBox, sliced from the bottom-centre: a
 // phone sees the landmarks in the middle, a desktop sees the whole valley.
@@ -148,6 +163,8 @@ const VegasSky: React.FC = () => {
   const override = useMemo(readOverride, []);
   const weatherOverride = useMemo(readWeatherOverride, []);
   const city = useMemo(buildCity, []);
+  const sky = useRef<HTMLDivElement>(null);
+  useEffect(() => (sky.current ? slowAnimations(sky.current, SKY_FPS) : undefined), []);
   const [now, setNow] = useState(() => Date.now());
   const [weather, setWeather] = useState<Weather>(() => weatherOverride ?? cachedWeather()?.w ?? CLEAR);
 
@@ -191,8 +208,21 @@ const VegasSky: React.FC = () => {
 
   const clouds = Math.round((p.cloud / 100) * 5);
 
+  // The room's stylesheet lights the street by the sky's phase and weather.
+  // It reads them from <html> (lib/rootFlag.tsx), not by looking for this
+  // element with :has().
+  const raining = !!p.rain;
+  useLayoutEffect(() => {
+    setRootFlag("sky-phase", phase);
+    setRootFlag("sky-rain", raining ? "" : null);
+  }, [phase, raining]);
+  useLayoutEffect(() => () => {
+    setRootFlag("sky-phase", null);
+    setRootFlag("sky-rain", null);
+  }, []);
+
   return (
-    <div className="vs-sky" data-phase={phase} data-rain={p.rain || undefined} style={style} aria-hidden="true">
+    <div ref={sky} className="vs-sky" data-phase={phase} data-rain={p.rain || undefined} style={style} aria-hidden="true">
       <div className="vs-gradient" />
       {/* The Strip lights its own sky from below after dark. */}
       <div className="vs-cityglow" />
@@ -218,11 +248,15 @@ const VegasSky: React.FC = () => {
           </linearGradient>
         </defs>
 
-        <g className="vs-stars">
-          {city.stars.map((s, i) => (
-            <circle key={i} cx={s.x} cy={s.y} r={s.s} style={{ animationDelay: `${s.d.toFixed(2)}s` }} />
-          ))}
-        </g>
+        {/* By day `--vs-night` is 0 and every star's opacity with it: a
+            hundred invisible circles, each still animating. Not drawn then. */}
+        {p.night > 0 && (
+          <g className="vs-stars">
+            {city.stars.map((s, i) => (
+              <circle key={i} cx={s.x} cy={s.y} r={s.s} style={{ animationDelay: `${s.d.toFixed(2)}s` }} />
+            ))}
+          </g>
+        )}
 
         {/* Luxor's sky beam — night only */}
         <rect className="vs-beam" x="1998.8" y={VB_Y} width="2.4" height={76 - VB_Y} fill="url(#vs-beam)" />

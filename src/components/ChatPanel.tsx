@@ -7,8 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
-import ReactMarkdown from "react-markdown";
-import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
+import { SafeMarkdown } from "@/lib/markdownSafety";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
 import { resolvePocketCaption } from "@/lib/sprite/pocketCaption";
@@ -61,7 +60,7 @@ import { focusBookId } from "@/lib/counselFocus";
 import BookContextPicker from "@/components/BookContextPicker";
 import CounselToolsSheet from "@/components/CounselToolsSheet";
 import CopyTextSheet from "@/components/CopyTextSheet";
-import BookWorm from "@/components/BookWorm";
+import ThemedWorm from "@/components/ThemedWorm";
 import { useWormHealth } from "@/lib/equilibriumLink";
 import { useBookWorm } from "@/hooks/useBookWorm";
 import { executeQuickSearch, BURPLEXITY_BOT_ASK_URL, pickCitations, isSearchRateLimited } from "@/lib/chatTools";
@@ -1307,7 +1306,7 @@ const ChatPanel: React.FC = () => {
             never eat a tap meant for a bubble behind it. */}
         {worm.enabled && !pocketArmed && (
           <div className="absolute bottom-0 right-1 z-10 pointer-events-none select-none">
-            <BookWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} size={64} className="w-[52px] sm:w-16 h-auto" />
+            <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
         <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
@@ -1560,7 +1559,7 @@ const ChatPanel: React.FC = () => {
                         seg.kind === "figure" ? (
                           <BookFigureInline key={`f${si}-${seg.ref}`} figureRef={seg.ref} bookTitle={figureBookTitle} onOpenPage={openFigurePage} />
                         ) : (
-                          <ReactMarkdown key={`t${si}`} urlTransform={safeUrlTransform} components={safeMarkdownComponents}>{seg.text}</ReactMarkdown>
+                          <SafeMarkdown key={`t${si}`}>{seg.text}</SafeMarkdown>
                         ),
                       )}
                     </div>

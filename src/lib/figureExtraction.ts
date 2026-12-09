@@ -1,4 +1,4 @@
-import * as pdfjsLib from "pdfjs-dist";
+import { loadPdfjs } from "@/lib/pdfjsLazy";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 
 // Client-side figure extraction from PDF books.
@@ -27,10 +27,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 // EPUB uploads are converted to PDF client-side before storage (epubToPdf.ts),
 // so their images arrive here as ordinary embedded rasters.
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
+// pdf.js and its worker are loaded on first use: lib/pdfjsLazy.ts.
 
 export interface ExtractedFigure {
   /** JPEG for storage/display, long edge ≤ STORE_MAX_EDGE. */
@@ -122,8 +119,9 @@ function collectImageRects(
   opList: { fnArray: number[]; argsArray: unknown[] },
   viewport: { convertToViewportPoint: (x: number, y: number) => number[] },
   ocConfig: { isVisible: (group: unknown) => boolean } | null,
+  // pdf.js's operator table, handed in by the caller that loaded the library.
+  OPS: (typeof import("pdfjs-dist"))["OPS"],
 ): { images: Rect[]; paths: Rect[] } {
-  const OPS = pdfjsLib.OPS;
   const IDENTITY = [1, 0, 0, 1, 0, 0];
   let ctm = IDENTITY.slice();
   let clip: Rect | null = null;
@@ -524,6 +522,7 @@ export async function extractFiguresFromPdf(opts: {
   onProgress?: (msg: string) => void;
 }): Promise<ExtractionResult> {
   const { onProgress } = opts;
+  const pdfjsLib = await loadPdfjs();
   let loadingTask;
   if (opts.file) {
     loadingTask = pdfjsLib.getDocument({ data: await opts.file.arrayBuffer() });
@@ -567,7 +566,7 @@ export async function extractFiguresFromPdf(opts: {
         const pageArea = pageW * pageH;
 
         const opList = await page.getOperatorList();
-        const collected = collectImageRects(opList, viewport, ocConfig as any);
+        const collected = collectImageRects(opList, viewport, ocConfig as any, pdfjsLib.OPS);
         if (collected.images.length === 0 && collected.paths.length < 3) continue;
         const textItems = await getPageTextPositions(page, viewport);
         // Vector drawings on this page, as extra rectangles for the merge.

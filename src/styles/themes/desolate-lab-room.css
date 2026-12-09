@@ -11,8 +11,8 @@
   height: 100%;
 }
 /* A book is not the room's to dust. */
-:root:has([data-reader-bar]) .dl-room-dust,
-:root:has([data-reader-bar]) .dl-room-air { display: none; }
+:root[data-cc-reader] .dl-room-dust,
+:root[data-cc-reader] .dl-room-air { display: none; }
 
 /* Steel, re-issued. The skin's secondary ink (#8e9192) measures 4.52:1 on a
    raised plate with nothing over it — no room for a fingerprint, let alone

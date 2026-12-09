@@ -15,3 +15,9 @@
   contain: strict;
 }
 .cc-room[data-over] { z-index: 2147483000; }
+
+/* The rooms read page-wide state (reader open, the sky's weather, a room's
+   mood) from attributes on <html> (lib/rootFlag.tsx) and never find it with
+   :root:has(): a :has() on the root re-styles the whole page on every change
+   anywhere. Where a rule says `:root:root`, the repeat keeps its specificity
+   what it was when it used :has(). */

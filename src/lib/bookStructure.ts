@@ -1,4 +1,4 @@
-import * as pdfjsLib from "pdfjs-dist";
+import { loadPdfjs } from "@/lib/pdfjsLazy";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { supabase } from "@/integrations/supabase/client";
 import { Chapter } from "@/types/library";
@@ -15,10 +15,7 @@ import { Chapter } from "@/types/library";
 // Everything the model returns is re-validated here (index anchoring,
 // monotonic pages, dedupe) before chapters are saved.
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
+// pdf.js and its worker are loaded on first use: lib/pdfjsLazy.ts.
 
 export interface DetectedSection {
   title: string;
@@ -453,6 +450,7 @@ export async function detectAndSaveStructure(opts: {
   const { onProgress } = opts;
   onProgress?.("Loading book…");
 
+  const pdfjsLib = await loadPdfjs();
   let loadingTask;
   if (opts.file) {
     loadingTask = pdfjsLib.getDocument({ data: await opts.file.arrayBuffer() });

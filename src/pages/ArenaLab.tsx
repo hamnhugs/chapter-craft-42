@@ -8,6 +8,7 @@ import { useChat } from "@/context/ChatContext";
 import type { BookFolder } from "@/lib/bookFolders";
 import WikiLibrary from "@/components/WikiLibrary";
 import PaperLab from "./PaperLab";
+import WormLab from "./WormLab";
 import WikiPanel from "@/components/WikiPanel";
 import WormCoach from "@/components/onboarding/WormCoach";
 import { openSetupWizard } from "@/components/SetupWizard";
@@ -39,6 +40,8 @@ import type { NotebookStore, WikiWithStats } from "@/lib/wikisApi";
  *                      delete all work. `&flat` has no nesting, `&empty` none.
  *   #/arena-lab?paper  the paper-book scanning desk with a stand-in page
  *                      reader and books held in memory (pages/PaperLab.tsx).
+ *   #/arena-lab?worm   the worm with its theme effect, every mood and beat
+ *                      on a button (WormLab.tsx; `?seq=` scripts a still).
  *   #/arena-lab?onboarding the shell as a brand-new account sees it: the
  *                      setup helper, then the getting-started ring and the
  *                      tab tours. `&step=1` opens the helper on a later
@@ -395,6 +398,7 @@ const ArenaLab: React.FC = () => {
     }, 600);
     return () => clearTimeout(t);
   }, [hash]);
+  if (hash.includes("?worm")) return <WormLab />;
   if (hash.includes("?paper")) return <PaperLab resume={hash.includes("resume")} />;
   if (hash.includes("?library")) return <LibraryLab />;
   if (hash.includes("?reader")) return <ReaderLab html={hash.includes("html")} />;

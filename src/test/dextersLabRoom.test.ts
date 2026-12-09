@@ -157,6 +157,6 @@ describe("the room keeps the rules every room keeps", () => {
   });
   it("stands down for reduced motion and over the reader", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce/);
-    expect(css).toMatch(/:root:has\(\[data-reader-bar\]\) \.dlr-ruler \{ display: none/);
+    expect(css).toMatch(/:root\[data-cc-reader\] \.dlr-ruler \{ display: none/);
   });
 });

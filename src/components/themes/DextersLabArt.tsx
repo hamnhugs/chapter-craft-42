@@ -4,6 +4,7 @@ import {
   type LabShift, type Stimulus,
 } from "./DextersLabSignal";
 import "@/styles/themes/dexters-lab-art.css";
+import { setRootFlag } from "@/lib/rootFlag";
 
 /**
  * Dexter's Laboratory's app bar: a brainwave monitor wired to the reader.
@@ -36,6 +37,7 @@ const DextersLabArt: React.FC = () => {
   useEffect(() => {
     let energy = 0;
     let band = "alpha";
+    setRootFlag("dl-band", band);
     let timer: number | null = null;
     let last = performance.now();
 
@@ -47,6 +49,8 @@ const DextersLabArt: React.FC = () => {
       if (next !== band) {
         band = next;
         el.dataset.band = band;
+        // The room dims by this too, and reads it from <html> (lib/rootFlag.tsx).
+        setRootFlag("dl-band", band);
       }
     };
     const tick = () => {
@@ -79,6 +83,7 @@ const DextersLabArt: React.FC = () => {
       window.removeEventListener("pointerdown", pointer);
       window.removeEventListener("wheel", wheel);
       if (timer !== null) window.clearInterval(timer);
+      setRootFlag("dl-band", null);
     };
   }, []);
 
