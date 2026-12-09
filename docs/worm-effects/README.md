@@ -93,8 +93,9 @@ worm.
 - Motion was judged from stills stepped at 60 fps, and one headless pass of
   the live loop per theme that logged no errors. Nobody has watched it move.
 - Frame time is unmeasured.
-- Reduced motion is implemented and unit-tested in every effect, but only
-  Fruit Stripe's was looked at (`wormfx=still`).
+- Reduced motion was looked at once per theme in a headless browser with the
+  setting forced on (speak, then think): each holds its still state and
+  nothing travels. Not checked on a device.
 - Slow clocks (dust over 80 s, frost over a minute, the sun's shadow) were
   only seen pinned, never watched in real time.
 
