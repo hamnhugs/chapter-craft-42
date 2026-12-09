@@ -402,3 +402,10 @@ where it is worked out from how much of the schedule is getting done.
 
 Not checked: a signed-in session with a real link (the browser check used a stand-in answer for
 Equilibrium), and a real phone.
+
+## Theme effects (2026-12-09)
+
+Each theme now does something to the worm beyond recolouring it: neon tubes the
+voice runs through, visible breath, live dimension lines, a gum bubble, dust,
+gold leaf and penwork. See `docs/worm-effects/README.md`. `BookWorm.tsx` takes
+an optional `fx` prop for it and is unchanged without one.

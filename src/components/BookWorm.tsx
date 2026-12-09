@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { poseWorm, REST_PARAMS, VIEW_H, VIEW_W, type Ink, type Shape } from "@/lib/sprite/wormGeometry";
 import { WormAnimator, type Mood } from "@/lib/sprite/wormAnimator";
+import { FX_H, FX_PAD, FX_W, type WormFx, type WormFxEvent, type WormFxFactory } from "@/lib/sprite/wormFx";
 
 /**
  * The BookWorm — a small creature that lives at the bottom of Chat and
@@ -94,6 +95,9 @@ export interface BookWormHandle {
   voice(level: number, wide?: number): void;
   /** Someone touched it. */
   pet(): void;
+  /** Run `ms` of frames at once, without waiting for the display. For the lab
+   *  and for stills: headless browsers do not drive requestAnimationFrame. */
+  advance(ms: number): void;
 }
 
 export interface BookWormProps {
@@ -122,6 +126,16 @@ export interface BookWormProps {
   /** Rendered width in CSS pixels. Height follows the viewBox. */
   size?: number;
   className?: string;
+  /**
+   * The theme's effect (lib/sprite/wormFx.ts): what the room's law does to the
+   * worm. Left `undefined` the worm is the bare SVG it has always been — that
+   * is the pocket screen, and Equilibrium, which draws its worm with this same
+   * file. `null` means "an effect is on its way": the wrapper and its canvases
+   * are mounted so nothing jumps when it arrives.
+   */
+  fx?: WormFxFactory | null;
+  /** Injected dice for the effect, so the lab can replay a scene. */
+  fxRng?: () => number;
 }
 
 const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
@@ -136,7 +150,7 @@ function readReduced(): boolean {
 }
 
 const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWorm(
-  { mood, health, voiceSource, onPet, calm = false, size = 64, className },
+  { mood, health, voiceSource, onPet, calm = false, size = 64, className, fx, fxRng },
   ref,
 ) {
   const nodes = useRef<(SVGElement | null)[]>([]);
@@ -154,10 +168,34 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
   if (!anim.current) anim.current = new WormAnimator({ mood, health, reduced: calm || readReduced() });
   const grime = useRef(-1);
 
+  // --- the theme's effect ---------------------------------------------------
+  const wrap = useRef<HTMLSpanElement | null>(null);
+  const underEl = useRef<HTMLCanvasElement | null>(null);
+  const overEl = useRef<HTMLCanvasElement | null>(null);
+  const fxRef = useRef<WormFx | null>(null);
+  const fxClock = useRef(0);
+  /** Device pixels per view unit, as the canvases are currently sized. */
+  const fxScale = useRef(1);
+  const ctxs = useRef<{ under: CanvasRenderingContext2D; over: CanvasRenderingContext2D } | null>(null);
+
   /** One frame: pose, paint, and keep the body's dullness in step. */
   const draw = useCallback((a: WormAnimator, dt: number) => {
     const p = a.step(dt);
-    paintRef.current(poseWorm(p).shapes);
+    const pose = poseWorm(p);
+    paintRef.current(pose.shapes);
+    const e = fxRef.current;
+    const c = ctxs.current;
+    if (e && c) {
+      const sec = Math.min(Math.max(dt, 0), 50) / 1000;
+      fxClock.current += sec;
+      const k = fxScale.current;
+      for (const ctx of [c.under, c.over]) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.setTransform(k, 0, 0, k, FX_PAD.left * k, FX_PAD.top * k);
+      }
+      e.frame({ dt: sec, t: fxClock.current, p, pose, mood: moodRef.current, sig: a.signals, reduced: calmRef.current || readReduced() });
+    }
     // A tired worm is a shade duller, not grey: drowsy, never ill.
     const g = Math.round(p.scruff * 12);
     if (g !== grime.current) {
@@ -219,7 +257,7 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
       }
       draw(a, dt);
       // The whole point: stop scheduling once there is nothing left to show.
-      if (a.isSettled()) {
+      if (a.isSettled() && (fxRef.current?.settled() ?? true)) {
         raf.current = null;
         return;
       }
@@ -228,27 +266,39 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
     raf.current = requestAnimationFrame(frame);
   }, [draw]);
 
+  /** Tell the effect what just happened. Not under reduced motion: an event
+   *  is a beat, and a calm worm has none. */
+  const tell = useCallback((e: WormFxEvent, strength = 1) => {
+    if (calmRef.current || readReduced()) return;
+    fxRef.current?.event?.(e, strength);
+  }, []);
+
   useImperativeHandle(
     ref,
     (): BookWormHandle => ({
       clause: () => {
         anim.current?.clause();
+        tell("clause");
         kick();
       },
       topicChange: () => {
         anim.current?.topicChange();
+        tell("topic");
         kick();
       },
       pop: (s) => {
         anim.current?.pop(s);
+        tell("pop", s);
         kick();
       },
       nod: (s) => {
         anim.current?.nod(s);
+        tell("nod", s);
         kick();
       },
       glint: () => {
         anim.current?.glint();
+        tell("glint");
         kick();
       },
       voice: (level, wide) => {
@@ -257,10 +307,22 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
       },
       pet: () => {
         anim.current?.pet();
+        tell("pet");
         kick();
       },
+      advance: (ms) => {
+        const a = anim.current;
+        if (!a) return;
+        for (let t = 0; t < ms; t += 1000 / 60) {
+          if (moodRef.current === "speak") {
+            const v = voiceRef.current?.();
+            if (v) a.setVoice(v.level, v.wide);
+          }
+          draw(a, 1000 / 60);
+        }
+      },
     }),
-    [kick],
+    [kick, tell, draw],
   );
 
   useEffect(() => {
@@ -361,10 +423,11 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return;
       if (e.timeStamp - d.t > 700) return;
       anim.current?.pet();
+      tell("pet");
       kick();
       onPet?.();
     },
-    [kick, onPet],
+    [kick, onPet, tell],
   );
 
   /**
@@ -398,20 +461,101 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
     [onPet, onDown, onUp],
   );
 
+  // Mount the effect, and size its canvases to the worm as it is actually
+  // laid out (the caller's class decides the width, not `size`).
+  useEffect(() => {
+    const svg = host.current;
+    const root = wrap.current;
+    const u = underEl.current;
+    const o = overEl.current;
+    if (!fx || !svg || !root || !u || !o) return;
+    const under = u.getContext("2d");
+    const over = o.getContext("2d");
+    if (!under || !over) return;
+    ctxs.current = { under, over };
+
+    const fit = () => {
+      const w = svg.getBoundingClientRect().width || size;
+      const css = w / VIEW_W;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      fxScale.current = css * dpr;
+      const pw = Math.max(1, Math.round(FX_W * css * dpr));
+      const ph = Math.max(1, Math.round(FX_H * css * dpr));
+      for (const c of [u, o]) {
+        // Setting a canvas's size clears it, even to the size it already is.
+        if (c.width !== pw) c.width = pw;
+        if (c.height !== ph) c.height = ph;
+        c.style.width = `${FX_W * css}px`;
+        c.style.height = `${FX_H * css}px`;
+        c.style.left = `${-FX_PAD.left * css}px`;
+        c.style.top = `${-FX_PAD.top * css}px`;
+      }
+    };
+    fit();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+            fit();
+            // Redraw at once: a resized canvas is a blank one, and a settled
+            // worm has no frame coming to fill it back in.
+            const an = anim.current;
+            if (an) draw(an, 0);
+            kick();
+          }) : null;
+    ro?.observe(svg);
+
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    fxClock.current = 0;
+    fxRef.current = fx({
+      under,
+      over,
+      root,
+      svg,
+      scale: () => fxScale.current,
+      wake: kick,
+      later: (ms) => {
+        const id = setTimeout(() => {
+          timers.delete(id);
+          // One frame, even from a settled worm: the loop stops itself again.
+          const a = anim.current;
+          if (a && raf.current == null && visible.current) draw(a, 0);
+        }, ms);
+        timers.add(id);
+      },
+      rng: fxRng ?? Math.random,
+    });
+    root.dataset.wormFx = "on";
+    kick();
+    return () => {
+      ro?.disconnect();
+      for (const id of timers) clearTimeout(id);
+      fxRef.current?.dispose();
+      fxRef.current = null;
+      delete root.dataset.wormFx;
+      ctxs.current = null;
+      for (const c of [u, o]) c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+    };
+  }, [fx, fxRng, kick, draw, size]);
+
   /** Rendered once. After this the component never re-renders: `mood` changes
    *  go to the animator, not to React. */
   const initial = useMemo(() => poseWorm(REST_PARAMS).shapes, []);
 
-  return (
+  const framed = fx !== undefined;
+  const canvasStyle: React.CSSProperties = { position: "absolute", pointerEvents: "none", maxWidth: "none" };
+
+  const svg = (
     <svg
       ref={host}
       width={size}
       height={Math.round((size * VIEW_H) / VIEW_W)}
       viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-      className={className}
+      className={framed ? undefined : className}
       aria-hidden="true"
       focusable="false"
-      style={{ pointerEvents: "none", overflow: "visible" }}
+      style={
+        framed
+          ? { pointerEvents: "none", overflow: "visible", position: "relative", display: "block", width: "100%", height: "auto" }
+          : { pointerEvents: "none", overflow: "visible" }
+      }
     >
       {initial.map((s, i) => {
         const key = s.key;
@@ -419,6 +563,8 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
           ref: (el: SVGElement | null) => {
             nodes.current[i] = el;
           },
+          // So an effect can find one shape and restyle it (wormFx.ts).
+          "data-k": key,
           fill: s.fill ? INK[s.fill] : "none",
           ...(s.stroke ? { stroke: INK[s.stroke] } : {}),
           ...(s.sw != null ? { strokeWidth: s.sw } : {}),
@@ -441,6 +587,21 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
         );
       })}
     </svg>
+  );
+
+  if (!framed) return svg;
+  return (
+    <span
+      ref={wrap}
+      className={className}
+      data-worm=""
+      aria-hidden="true"
+      style={{ position: "relative", display: "inline-block", lineHeight: 0, pointerEvents: "none", width: className ? undefined : size }}
+    >
+      <canvas ref={underEl} style={canvasStyle} />
+      {svg}
+      <canvas ref={overEl} style={canvasStyle} />
+    </span>
   );
 });
 

@@ -368,6 +368,24 @@ function smoothstep(t: number) {
   return x * x * (3 - 2 * x);
 }
 
+/**
+ * What the animator knows that the pose does not carry: how much motion budget
+ * is left, the smoothed voice, where the breath is. The theme effects layered
+ * on the worm (wormFx.ts) read these; nothing in the drawing does.
+ */
+export interface WormSignals {
+  /** Motion budget, 1 down to 0. */
+  alive: number;
+  /** The smoothed voice envelope that drives the jaw, 0..1. */
+  voice: number;
+  /** How full the lungs are, 0..1, along the asymmetric breath curve. */
+  breath: number;
+  /** Lid closure from a blink in flight, 0..1. */
+  blink: number;
+  /** 0..1 while it is thinking; cross-fades with the mood. */
+  think: number;
+}
+
 export interface AnimatorOptions {
   /** Under prefers-reduced-motion the worm holds a still pose per mood and
    *  cross-fades between them: no oscillation, no impulses, no driven jaw. */
@@ -479,6 +497,9 @@ export class WormAnimator {
   /** Trails the head so the antennae can be driven by the difference. */
   private lag = 0;
   private restFrames = 0;
+
+  /** Rewritten in place by every `step`. Read it, never keep it. */
+  readonly signals: WormSignals = { alive: 1, voice: 0, breath: 0, blink: 0, think: 0 };
 
   constructor(opts: AnimatorOptions = {}) {
     this.rng = opts.rng ?? Math.random;
@@ -974,6 +995,15 @@ export class WormAnimator {
       this.sScruff.atRest(this.scruffTarget) &&
       this.sShine.atRest(this.shineTarget);
     this.restFrames = quiet ? this.restFrames + 1 : 0;
+
+    this.signals.alive = this.alive;
+    this.signals.voice = speaking ? this.voice : 0;
+    // Floored, like the bead swell: the spring's tail must not keep a settled
+    // worm exhaling one part in a billion for ever.
+    const lungs = this.reduced ? 0 : BREATH(this.phBreath) * clamp(this.sBreathAmp.x / 0.04, 0, 1.6);
+    this.signals.breath = lungs < 1e-3 ? 0 : lungs;
+    this.signals.blink = blinkEnv;
+    this.signals.think = clamp(this.sThink.x, 0, 1) * this.alive;
 
     return {
       ...REST_PARAMS,
