@@ -102,6 +102,8 @@ export const BRANCH_PERMISSIONS: Record<string, string> = {
   switch_wiki: "switch_wiki, and set_loaded_books (notebook branch)",
   // Looking at the calendar is free; this is every action that changes it.
   change_calendar: "calendar (every action that adds, changes or deletes)",
+  // The same for Covered: looking is free.
+  change_covered: "covered (every action that adds, changes, stops or deletes)",
 };
 
 /** What the settings screen renders. Ids here MUST appear in TOOL_PERMISSION
@@ -189,6 +191,12 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     group: "Calendar",
     items: [
       { id: "change_calendar", label: "Change your calendar", description: "Allow the AI to add, change, move and delete tasks, time blocks and goals in your linked Equilibrium calendar, and to mark tasks started, done or missed. With this off it can still look. Deleting asks you first." },
+    ],
+  },
+  {
+    group: "Covered",
+    items: [
+      { id: "change_covered", label: "Change your Covered wall", description: "Allow the AI to add, change, stop and delete needs, subscriptions and spending in your linked Covered app, add people, and set payday. With this off it can still look. It does what you ask straight away, deleting included, and tells you after." },
     ],
   },
   {

@@ -43,6 +43,8 @@ const OPEN: ToolGateInput = {
   // "Everything on" includes a linked calendar; calendarTool.test.ts pins
   // the unlinked case.
   calendarLinked: true,
+  // And a linked Covered; coveredTool.test.ts pins the unlinked case.
+  coveredLinked: true,
 };
 
 const withInput = (patch: Partial<ToolGateInput>): ToolGateInput => ({ ...OPEN, ...patch });

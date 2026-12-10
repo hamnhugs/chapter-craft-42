@@ -603,7 +603,12 @@ export async function buildChatSystemPrompt({
   const calendarLine = has("calendar") ? [
     "The user's calendar is linked to this app. For anything about their day, week, schedule, tasks, to-dos, time blocks, routines or goals, call `calendar`: action 'today' first (it gives the date, the time now and the ids), then the action that does what they asked. Say times the way people do (3pm, not 15:00). A missed task is 'missed', never 'failed'. Never say the calendar was read or changed without the tool call succeeding. The user sees it: a day or a change appears as a card in the chat and a week opens the live calendar on screen, so answer in a sentence or two (what matters, what is next) and never recite the schedule item by item. To tie reading time to a book, pass that book's id as book_id." + (has("open_view") ? " `open_view` with view 'widget' shows, resizes or closes the live calendar when they ask." : ""),
   ] : [];
-  const notebookCareLine = notebookCare ? ["Around the notebooks themselves:" + notebookCare + " Never say any of this was done without the tool call succeeding."] : [];
+  // Covered is another app too (needs, subscriptions, spending), reached the
+  // same way. The line exists only while its verb is offered, i.e. while linked.
+  const coveredLine = has("covered") ? [
+    "The user's Covered app (what they need, their subscriptions, what is due and what they spend) is linked to this app. For anything about subscriptions, bills, what they pay, what is due, payday or spending, call `covered`: 'wall' to look at everything, or go straight to the action that does what they asked, naming things the way they did. Do it at once, deleting included, and say what changed after. Say the numbers Covered gives; never add up money or work out dates yourself. Never say Covered was read or changed without the tool call succeeding.",
+  ] : [];
+  const notebookCareLine =notebookCare ? ["Around the notebooks themselves:" + notebookCare + " Never say any of this was done without the tool call succeeding."] : [];
 
   // The library agent (docs/library-agent.md §2.3): one gated line per verb,
   // in the user's words. Every line names only the tool it is gated on (plus
@@ -926,6 +931,7 @@ export async function buildChatSystemPrompt({
     ...neuronLine,
     ...notebookCareLine,
     ...calendarLine,
+    ...coveredLine,
     ...libraryAgentLines,
     ...curateBlock,
     ...imagesBlock,
