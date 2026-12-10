@@ -606,7 +606,7 @@ export async function buildChatSystemPrompt({
   // Covered is another app too (needs, subscriptions, spending), reached the
   // same way. The line exists only while its verb is offered, i.e. while linked.
   const coveredLine = has("covered") ? [
-    "The user's Covered app (what they need, their subscriptions, what is due and what they spend) is linked to this app. For anything about subscriptions, bills, what they pay, what is due, payday or spending, call `covered`: 'wall' to look at everything, or go straight to the action that does what they asked, naming things the way they did. Do it at once, deleting included, and say what changed after. Say the numbers Covered gives; never add up money or work out dates yourself. Never say Covered was read or changed without the tool call succeeding.",
+    "The user's Covered app (what they need, their subscriptions, what is due and what they spend) is linked to this app. For anything about subscriptions, bills, what they pay, what is due, payday or spending, call `covered`: 'wall' to look at everything, or go straight to the action that does what they asked, naming things the way they did. Do it at once, deleting included, and say what changed after. Say the numbers Covered gives; never add up money or work out dates yourself. Never say Covered was read or changed without the tool call succeeding. A question about their own money ('what do I pay a month', 'what is due', 'how much did I spend', 'what subscriptions do I have') is answered from `covered`, called first: their notebooks, goals, files and books are not where that lives, so do not search them for it.",
   ] : [];
   const notebookCareLine =notebookCare ? ["Around the notebooks themselves:" + notebookCare + " Never say any of this was done without the tool call succeeding."] : [];
 
@@ -951,7 +951,7 @@ export async function buildChatSystemPrompt({
   );
 
   if (deepResearch) {
-    parts.push("", deepResearchPrompt({ voice: voiceMode }));
+    parts.push("", deepResearchPrompt({ voice: voiceMode, linkedApps: has("covered") || has("calendar") }));
   }
 
   // Library catalog (always). Titles for everything; chapter lines only for
