@@ -477,8 +477,12 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // also says the user SEES the calendar, so answer in a sentence and never
   // recite it; that book_id ties reading time to a book; and, only while
   // open_view is offered, that it shows or closes the live calendar (+368).
-  const BASELINE_LENGTH = 25538;
-  const BASELINE_DIGEST = "4824de91";
+  // Re-captured 2026-12-10 (Covered in chat): one gated line says the user's
+  // Covered app is linked and that `covered` reads and changes it, at once and
+  // with Covered's own numbers (+552). The default build carries every tool,
+  // so it carries this line; a real turn carries it only while Covered is linked.
+  const BASELINE_LENGTH = 26090;
+  const BASELINE_DIGEST = "d221ff42";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

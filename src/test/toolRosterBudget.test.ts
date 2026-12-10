@@ -100,7 +100,16 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // verb: isolate_chapter makes ONE chapter from a page range the caller
 // already knows, and this reads the whole PDF to find them all (and replaces
 // what was there). One object (a book's chapter list), one intent.
-const ROSTER_BUDGET = 88;
+//
+// +1 (Covered): covered. The user asked to read and change Covered, his
+// separate app for needs, subscriptions and spending, from the chat, the way
+// `calendar` reaches Equilibrium. Same shape for the same reason: ONE
+// action-enum verb for fifteen actions, not a verb per action, and it is on
+// the roster only while a Covered wall is linked on the device
+// (off_covered_unlinked in toolAvailability.ts), so for everyone else the
+// roster is the size it was. It folds into nothing: no other verb leaves the
+// app for money records.
+const ROSTER_BUDGET = 89;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

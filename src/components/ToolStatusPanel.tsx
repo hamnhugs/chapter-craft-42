@@ -62,6 +62,7 @@ const GROUP_LABEL: Record<ToolGateCode, string> = {
   off_program_optin: "Program Foundry",
   off_program_unavailable: "Program Foundry",
   off_calendar_unlinked: "Calendar",
+  off_covered_unlinked: "Covered",
   off_model_no_tools: "This model",
   off_model_image_turn: "This model",
 };
@@ -77,6 +78,7 @@ const GROUP_ICON: Record<ToolGateCode, string> = {
   off_program_optin: "dns",
   off_program_unavailable: "dns",
   off_calendar_unlinked: "calendar_month",
+  off_covered_unlinked: "payments",
   off_model_no_tools: "smart_toy",
   off_model_image_turn: "image",
 };

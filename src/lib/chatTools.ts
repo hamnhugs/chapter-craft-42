@@ -50,6 +50,7 @@ import {
 import { runToolSandboxed } from "@/lib/toolSandbox";
 import { FOUNDRY_TOOL_DEFINITIONS, FOUNDRY_TOOL_NAMES, executeFoundryTool } from "@/lib/foundryTools";
 import { CALENDAR_TOOL, CALENDAR_TOOL_DEFINITIONS, executeCalendarTool } from "@/lib/calendarTool";
+import { COVERED_TOOL, COVERED_TOOL_DEFINITIONS, executeCoveredTool } from "@/lib/coveredTool";
 import type { WidgetCardRecord } from "@/plugins/types";
 import { WIDGET_PLUGIN_IDS, getWidgetPlugin } from "@/plugins/registry";
 import { widgetSurface } from "@/lib/widgetSurface";
@@ -2240,6 +2241,9 @@ export const CHAT_TOOL_DEFINITIONS = [
   // The calendar (Equilibrium, a linked app): one verb, defined beside the
   // code that makes its API calls.
   ...CALENDAR_TOOL_DEFINITIONS,
+  // Covered (subscriptions, needs and spending, a linked app): one verb, the
+  // same way.
+  ...COVERED_TOOL_DEFINITIONS,
   {
     type: "function",
     function: {
@@ -2666,6 +2670,12 @@ export async function executeChatTool(
         return "error" in found ? { error: found.error } : { id: found.book.id, title: found.book.title };
       },
     });
+  }
+
+  // Covered lives in another app too: same shape, its own branch permission
+  // (change_covered).
+  if (name === COVERED_TOOL) {
+    return executeCoveredTool(args, await readToolPermissions(deps));
   }
 
   // Tool Foundry inspection verbs. Gated inline rather than through

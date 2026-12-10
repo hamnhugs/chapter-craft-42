@@ -51,6 +51,7 @@ export type ToolGateCode =
   | "off_program_optin"
   | "off_program_unavailable"
   | "off_calendar_unlinked"
+  | "off_covered_unlinked"
   | "off_model_no_tools"
   | "off_model_image_turn";
 
@@ -91,7 +92,14 @@ export interface ToolGateInput {
    *  explicit true offers the calendar tool: for everyone who has never
    *  linked one, a calendar verb is a roster slot that can only fail. */
   calendarLinked?: boolean;
+  /** Whether a Covered wall is linked on this device. Same rule: only an
+   *  explicit true offers the covered tool. */
+  coveredLinked?: boolean;
 }
+
+/** The one Covered verb (lib/coveredTool.ts). Named here, not imported, for
+ *  the same reason as the calendar's below. */
+export const COVERED_TOOL_NAME = "covered";
 
 /** The one calendar verb (lib/calendarTool.ts). Named here, not imported, so
  *  this file keeps no dependency on anything that makes network calls. */
@@ -329,6 +337,15 @@ const RULES: GateRule[] = [
     groupFix: "Make a link code on Equilibrium's Health tab and paste it in Settings → Account → Equilibrium.",
   },
   {
+    code: "off_covered_unlinked",
+    fixTarget: "settings_account",
+    applies: (tool, input) => tool === COVERED_TOOL_NAME && input.coveredLinked !== true,
+    reason: () => "Covered is not linked on this device, so the AI has no subscriptions or spending to look at or change.",
+    fix: () => "Copy the link code from Covered's Settings → Sharing and paste it in Settings → Account → Covered.",
+    groupReason: "Covered is not linked on this device, so the AI has no subscriptions or spending to look at or change.",
+    groupFix: "Copy the link code from Covered's Settings → Sharing and paste it in Settings → Account → Covered.",
+  },
+  {
     code: "off_lean_mode",
     fixTarget: "settings_lean",
     applies: (tool, input) => blockedTools(input.leanMode).includes(tool),
@@ -434,6 +451,7 @@ const MODEL_FACT: Record<ToolGateCode, string> = {
   off_program_optin: "The user has the Program Foundry switch off, so the program tools are not in your list.",
   off_program_unavailable: "The Program Foundry's one-time database setup or the VPS runner connection is not ready on this account yet.",
   off_calendar_unlinked: "No calendar is linked to this app on this device, so the calendar tool is not in your list.",
+  off_covered_unlinked: "The user's Covered app is not linked to this app on this device, so the covered tool is not in your list.",
   off_model_no_tools: "The model answering this turn cannot call tools, so none were sent with the request.",
   off_model_image_turn:
     "This turn carries a picture and the model answering it drops tools on picture turns, so none were sent with the request.",
@@ -501,7 +519,7 @@ export function allGateCopy(): string[] {
     FORGE_TOOL, RUN_TOOL, "generate_video", "generate_image", "web_search",
     "delete_chapter", "rename_book", "supersede_memory_entry", "some_new_tool",
     FORGE_PROGRAM, RUN_PROGRAM, PROGRAM_SURVEY_TOOL, "read_program", "delete_program",
-    "create_blueprint_sheet", "render_blocks", CALENDAR_TOOL_NAME,
+    "create_blueprint_sheet", "render_blocks", CALENDAR_TOOL_NAME, COVERED_TOOL_NAME,
   ];
   // Two permission states, because off_permission now has two branches: the
   // tool's own switch, and a DEPENDS_ON switch its executor also requires.

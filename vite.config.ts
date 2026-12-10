@@ -48,6 +48,10 @@ const CONNECT_ORIGINS = [
   // (calendarTool.test.ts fails when they drift).
   "https://equilibrium-sigma-hazel.vercel.app",
   "https://program-launchpad-starter.lovable.app",
+  // Covered, the linked wall of subscriptions and spending: Chat's `covered`
+  // tool calls it (lib/coveredLink.ts). Its published address goes HERE and
+  // in COVERED_ORIGINS there (coveredTool.test.ts fails when they drift).
+  // None is listed yet, so on the live site Covered cannot be linked.
 ];
 
 // Production Content-Security-Policy. Every origin here is load-bearing —
