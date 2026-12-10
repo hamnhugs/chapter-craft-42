@@ -31,7 +31,7 @@ import { getMemoryMode, setMemoryMode, MemoryMode } from "@/lib/knowledgeApi";
 import { consumeSettingsSection } from "@/lib/settingsNav";
 import {
   AUTO_DIRECTION, DEFAULT_INWORLD_MODEL, DIRECTION_PRESETS, INWORLD_MODELS,
-  synthesizeSpeech, fetchInworldVoices, type InworldDelivery, type InworldVoice,
+  synthesizeSpeech, fetchInworldVoices, equilibriumVoiceCode, type InworldDelivery, type InworldVoice,
 } from "@/lib/inworldTts";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { allProviders, describeModel, freeChatProviders, isNvidiaModel, localModelId, modelProvider, namespacedId, providerConfigured, providerLabel } from "@/lib/providers/registry";
@@ -1126,6 +1126,31 @@ const SettingsPanel: React.FC = () => {
                     ) : (
                       <Button size="sm" variant="outline" onClick={loadInworldVoices}>Retry loading voices</Button>
                     )}
+                  </Row>
+                )}
+                {inworldApiKey && inworldVoiceId && (
+                  <Row label="Equilibrium" description="Copy a code that makes Equilibrium's coach read in this voice. Paste it in Equilibrium: Settings → The coach's voice. It holds your Inworld key, so keep it to yourself.">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        const code = equilibriumVoiceCode({
+                          key: inworldApiKey,
+                          voice: inworldVoiceId,
+                          model: inworldModel,
+                          delivery: inworldDelivery,
+                          direction: inworldDirection,
+                        });
+                        try {
+                          await navigator.clipboard.writeText(code);
+                          toast.success("Voice code copied", { description: "Paste it in Equilibrium: Settings → The coach's voice." });
+                        } catch {
+                          window.prompt("Copy this code, then paste it in Equilibrium:", code);
+                        }
+                      }}
+                    >
+                      Use in Equilibrium
+                    </Button>
                   </Row>
                 )}
                 {inworldApiKey && (
