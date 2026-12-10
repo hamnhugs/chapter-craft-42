@@ -62,6 +62,12 @@ describe("a Covered link code", () => {
     expect((r as any).why).toContain("somewhere-else.example");
     for (const origin of COVERED_ORIGINS) expect(parseCoveredCode(`${origin}/settings#join=${KEY}`)).toEqual({ ok: true, link: { url: origin, key: KEY } });
   });
+  it("a code copied from Lovable's preview address is read as the published site", () => {
+    expect(parseCoveredCode(`https://preview--code-harbor-workspace.lovable.app/settings#join=${KEY}`)).toEqual({
+      ok: true,
+      link: { url: "https://code-harbor-workspace.lovable.app", key: KEY },
+    });
+  });
   it("every address a link may point at is in the production connect-src", () => {
     const config = readFileSync("vite.config.ts", "utf8");
     for (const origin of COVERED_ORIGINS) expect(config, origin).toContain(`"${origin}"`);

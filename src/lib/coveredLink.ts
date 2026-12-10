@@ -31,7 +31,7 @@ export interface CoveredLink {
  * Covered's published address goes here AND in CONNECT_ORIGINS
  * (coveredTool.test.ts fails when they drift).
  */
-export const COVERED_ORIGINS: readonly string[] = [];
+export const COVERED_ORIGINS: readonly string[] = ["https://code-harbor-workspace.lovable.app"];
 
 export type CoveredCode =
   | { ok: true; link: CoveredLink }
@@ -52,6 +52,10 @@ export function parseCoveredCode(code: string): CoveredCode {
   if (url.hash !== `#join=${key}` || !/^https?:$/.test(url.protocol)) {
     return { ok: false, why: "That is not a Covered link code. Copy it from Covered's Settings → Sharing." };
   }
+  // Lovable's preview address (preview--<name>.lovable.app) sits behind a
+  // Lovable sign-in, so nothing outside can call it. A code copied there is
+  // read as the published site, which serves the same wall.
+  if (/^preview--.+\.lovable\.app$/.test(url.hostname)) url.hostname = url.hostname.replace(/^preview--/, "");
   const link = checkedLink(url.origin, key);
   if (!link) return { ok: false, why: `Bookworm Studio is not set up to reach Covered at ${url.host} yet. That address has to be added to the app first.` };
   return { ok: true, link };

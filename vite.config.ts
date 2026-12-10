@@ -51,7 +51,7 @@ const CONNECT_ORIGINS = [
   // Covered, the linked wall of subscriptions and spending: Chat's `covered`
   // tool calls it (lib/coveredLink.ts). Its published address goes HERE and
   // in COVERED_ORIGINS there (coveredTool.test.ts fails when they drift).
-  // None is listed yet, so on the live site Covered cannot be linked.
+  "https://code-harbor-workspace.lovable.app",
 ];
 
 // Production Content-Security-Policy. Every origin here is load-bearing —

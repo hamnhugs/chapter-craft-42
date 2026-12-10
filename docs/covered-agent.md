@@ -60,9 +60,10 @@ deleting), and removing payday. The API has them; nobody asked for them yet.
 - **Only listed addresses can be linked.** The live site's Content-Security-Policy lets the
   browser call only the addresses in `CONNECT_ORIGINS` (`vite.config.ts`), so a code for any other
   address is turned down when pasted, by name. `COVERED_ORIGINS` (`coveredLink.ts`) is that list;
-  `localhost` is always allowed. **The list is empty today: Covered's published address was not
-  known when this was built. Until it is added in both places, Covered cannot be linked on the
-  live site.**
+  `localhost` is always allowed. It holds Covered's published address,
+  `https://code-harbor-workspace.lovable.app` (added 2026-12-10). A code copied from Lovable's
+  preview address (`preview--…lovable.app`, which sits behind a Lovable sign-in) is read as the
+  published site.
 
 ## Where
 
@@ -103,8 +104,8 @@ its place. To try the link in a real browser, run Covered on another port.
 - A real model choosing and filling the tool in a signed-in chat. Only the executor was run.
 - The Settings row on screen, in any browser. It type-checks and follows the Equilibrium row; it
   was not opened and clicked.
-- The live site. No published Covered address is in `COVERED_ORIGINS` yet (see above), so there it
-  cannot be linked at all.
+- Linking on the live site. Covered's published API was read with curl (it answers, and allows
+  calls from other sites), but the link row has not been used in a browser on the live site.
 - A real phone, and voice (hands-free) turns.
 - Any Covered other than the local one: not a published one, not one with a real database behind
   Lovable Cloud.
