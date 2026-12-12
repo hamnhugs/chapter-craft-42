@@ -1410,7 +1410,7 @@ const Library: React.FC = () => {
             deletes left in the app live here, behind a second deliberate
             step, which is what lets every other delete be a one-click move. */}
         <Dialog open={trashOpen} onOpenChange={setTrashOpen}>
-          <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+          <DialogContent className="max-w-lg max-h-[80dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="font-headline text-2xl text-primary">Trash</DialogTitle>
               <DialogDescription>
@@ -1497,7 +1497,7 @@ const Library: React.FC = () => {
 
         {/* YouTube import (the former Reel tab) */}
         <Dialog open={youtubeOpen} onOpenChange={setYoutubeOpen}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="font-headline text-2xl text-primary">Import from YouTube</DialogTitle>
               <DialogDescription>

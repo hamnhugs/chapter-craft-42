@@ -140,7 +140,7 @@ const PricingDialog: React.FC = () => {
 
   return (
     <Dialog open={open} onOpenChange={(o) => setDialogState({ open: o, reason: o ? reason : null })}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-headline text-3xl">Choose your plan</DialogTitle>
           <DialogDescription>

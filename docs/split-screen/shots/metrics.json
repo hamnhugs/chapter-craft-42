@@ -1,0 +1,1115 @@
+{
+  "metrics": {
+    "third-412x260-chat": {
+      "vw": 412,
+      "vh": 260,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 217,
+        "bottom": 260,
+        "h": 43,
+        "shown": true
+      },
+      "composer": {
+        "top": 146,
+        "bottom": 218,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 73,
+        "bottom": 146,
+        "h": 73,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "third-412x260-library": {
+      "vw": 412,
+      "vh": 260,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 217,
+        "bottom": 260,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "third-412x260-read": {
+      "vw": 412,
+      "vh": 260,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 217,
+        "bottom": 260,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "third-412x260-keyboard": {
+      "vw": 412,
+      "vh": 143,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 143,
+        "bottom": 144,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 71,
+        "bottom": 143,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 71,
+        "h": 28,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "half-360x350-chat": {
+      "vw": 360,
+      "vh": 350,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 307,
+        "bottom": 350,
+        "h": 43,
+        "shown": true
+      },
+      "composer": {
+        "top": 236,
+        "bottom": 308,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 73,
+        "bottom": 236,
+        "h": 163,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "half-360x350-library": {
+      "vw": 360,
+      "vh": 350,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 307,
+        "bottom": 350,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "half-360x350-read": {
+      "vw": 360,
+      "vh": 350,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 307,
+        "bottom": 350,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "half-360x350-keyboard": {
+      "vw": 360,
+      "vh": 193,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 193,
+        "bottom": 194,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 121,
+        "bottom": 193,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 121,
+        "h": 78,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "half-412x400-chat": {
+      "vw": 412,
+      "vh": 400,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 357,
+        "bottom": 400,
+        "h": 43,
+        "shown": true
+      },
+      "composer": {
+        "top": 286,
+        "bottom": 358,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 73,
+        "bottom": 286,
+        "h": 213,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "half-412x400-library": {
+      "vw": 412,
+      "vh": 400,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 357,
+        "bottom": 400,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "half-412x400-read": {
+      "vw": 412,
+      "vh": 400,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 357,
+        "bottom": 400,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "half-412x400-keyboard": {
+      "vw": 412,
+      "vh": 220,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 220,
+        "bottom": 221,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 148,
+        "bottom": 220,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 148,
+        "h": 105,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "land-half-450x300-chat": {
+      "vw": 450,
+      "vh": 300,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 257,
+        "bottom": 300,
+        "h": 43,
+        "shown": true
+      },
+      "composer": {
+        "top": 186,
+        "bottom": 258,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 73,
+        "bottom": 186,
+        "h": 113,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "land-half-450x300-library": {
+      "vw": 450,
+      "vh": 300,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 257,
+        "bottom": 300,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "land-half-450x300-read": {
+      "vw": 450,
+      "vh": 300,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 257,
+        "bottom": 300,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "land-half-450x300-keyboard": {
+      "vw": 450,
+      "vh": 165,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 165,
+        "bottom": 166,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 93,
+        "bottom": 165,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 93,
+        "h": 50,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "land-split-800x300-chat": {
+      "vw": 800,
+      "vh": 300,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 257,
+        "bottom": 300,
+        "h": 43,
+        "shown": true
+      },
+      "composer": {
+        "top": 186,
+        "bottom": 258,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 73,
+        "bottom": 186,
+        "h": 113,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "land-split-800x300-library": {
+      "vw": 800,
+      "vh": 300,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 257,
+        "bottom": 300,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "land-split-800x300-read": {
+      "vw": 800,
+      "vh": 300,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 257,
+        "bottom": 300,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "land-split-800x300-keyboard": {
+      "vw": 800,
+      "vh": 165,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 165,
+        "bottom": 166,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 93,
+        "bottom": 165,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 93,
+        "h": 50,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "tablet-third-280x650-chat": {
+      "vw": 280,
+      "vh": 650,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 585,
+        "bottom": 650,
+        "h": 65,
+        "shown": true
+      },
+      "composer": {
+        "top": 486,
+        "bottom": 586,
+        "h": 100,
+        "shown": true
+      },
+      "log": {
+        "top": 93,
+        "bottom": 486,
+        "h": 393,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "tablet-third-280x650-library": {
+      "vw": 280,
+      "vh": 650,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 585,
+        "bottom": 650,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "tablet-third-280x650-read": {
+      "vw": 280,
+      "vh": 650,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 585,
+        "bottom": 650,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "tablet-third-280x650-keyboard": {
+      "vw": 280,
+      "vh": 358,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 358,
+        "bottom": 359,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 286,
+        "bottom": 358,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 286,
+        "h": 243,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "fold-half-490x1000-chat": {
+      "vw": 490,
+      "vh": 1000,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 935,
+        "bottom": 1000,
+        "h": 65,
+        "shown": true
+      },
+      "composer": {
+        "top": 836,
+        "bottom": 936,
+        "h": 100,
+        "shown": true
+      },
+      "log": {
+        "top": 93,
+        "bottom": 836,
+        "h": 743,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "fold-half-490x1000-library": {
+      "vw": 490,
+      "vh": 1000,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 935,
+        "bottom": 1000,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "fold-half-490x1000-read": {
+      "vw": 490,
+      "vh": 1000,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 935,
+        "bottom": 1000,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "fold-half-490x1000-keyboard": {
+      "vw": 490,
+      "vh": 550,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 550,
+        "bottom": 551,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 458,
+        "bottom": 550,
+        "h": 92,
+        "shown": true
+      },
+      "log": {
+        "top": 79,
+        "bottom": 458,
+        "h": 379,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "phone-land-915x412-chat": {
+      "vw": 915,
+      "vh": 412,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 369,
+        "bottom": 412,
+        "h": 43,
+        "shown": true
+      },
+      "composer": {
+        "top": 298,
+        "bottom": 370,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 73,
+        "bottom": 298,
+        "h": 225,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-land-915x412-library": {
+      "vw": 915,
+      "vh": 412,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 369,
+        "bottom": 412,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-land-915x412-read": {
+      "vw": 915,
+      "vh": 412,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 369,
+        "bottom": 412,
+        "h": 43,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-land-915x412-keyboard": {
+      "vw": 915,
+      "vh": 227,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 227,
+        "bottom": 228,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 155,
+        "bottom": 227,
+        "h": 72,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 155,
+        "h": 112,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "fold-802x802-chat": {
+      "vw": 802,
+      "vh": 802,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 737,
+        "bottom": 802,
+        "h": 65,
+        "shown": true
+      },
+      "composer": {
+        "top": 638,
+        "bottom": 738,
+        "h": 100,
+        "shown": true
+      },
+      "log": {
+        "top": 93,
+        "bottom": 638,
+        "h": 545,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "fold-802x802-library": {
+      "vw": 802,
+      "vh": 802,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 737,
+        "bottom": 802,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "fold-802x802-read": {
+      "vw": 802,
+      "vh": 802,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 737,
+        "bottom": 802,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-360x780-chat": {
+      "vw": 360,
+      "vh": 780,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 715,
+        "bottom": 780,
+        "h": 65,
+        "shown": true
+      },
+      "composer": {
+        "top": 582,
+        "bottom": 716,
+        "h": 134,
+        "shown": true
+      },
+      "log": {
+        "top": 93,
+        "bottom": 582,
+        "h": 489,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-360x780-library": {
+      "vw": 360,
+      "vh": 780,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 715,
+        "bottom": 780,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-360x780-read": {
+      "vw": 360,
+      "vh": 780,
+      "header": {
+        "top": 0,
+        "bottom": 55,
+        "h": 55,
+        "shown": true
+      },
+      "dock": {
+        "top": 715,
+        "bottom": 780,
+        "h": 65,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "phone-360x780-keyboard": {
+      "vw": 360,
+      "vh": 429,
+      "header": {
+        "top": 0,
+        "bottom": 43,
+        "h": 43,
+        "shown": true
+      },
+      "dock": {
+        "top": 429,
+        "bottom": 430,
+        "h": 1,
+        "shown": false
+      },
+      "composer": {
+        "top": 323,
+        "bottom": 429,
+        "h": 106,
+        "shown": true
+      },
+      "log": {
+        "top": 43,
+        "bottom": 323,
+        "h": 280,
+        "shown": true
+      },
+      "keyboardOpen": true,
+      "overflowX": false
+    },
+    "desk-956x506-chat": {
+      "vw": 956,
+      "vh": 506,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 457,
+        "bottom": 506,
+        "h": 49,
+        "shown": true
+      },
+      "composer": {
+        "top": 366,
+        "bottom": 458,
+        "h": 92,
+        "shown": true
+      },
+      "log": {
+        "top": 79,
+        "bottom": 366,
+        "h": 287,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "desk-956x506-library": {
+      "vw": 956,
+      "vh": 506,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 457,
+        "bottom": 506,
+        "h": 49,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "desk-956x506-read": {
+      "vw": 956,
+      "vh": 506,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 457,
+        "bottom": 506,
+        "h": 49,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "desk-476x506-chat": {
+      "vw": 476,
+      "vh": 506,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 457,
+        "bottom": 506,
+        "h": 49,
+        "shown": true
+      },
+      "composer": {
+        "top": 352,
+        "bottom": 458,
+        "h": 106,
+        "shown": true
+      },
+      "log": {
+        "top": 79,
+        "bottom": 352,
+        "h": 273,
+        "shown": true
+      },
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "desk-476x506-library": {
+      "vw": 476,
+      "vh": 506,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 457,
+        "bottom": 506,
+        "h": 49,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    },
+    "desk-476x506-read": {
+      "vw": 476,
+      "vh": 506,
+      "header": {
+        "top": 0,
+        "bottom": 47,
+        "h": 47,
+        "shown": true
+      },
+      "dock": {
+        "top": 457,
+        "bottom": 506,
+        "h": 49,
+        "shown": true
+      },
+      "composer": null,
+      "log": null,
+      "keyboardOpen": false,
+      "overflowX": false
+    }
+  },
+  "errors": []
+}

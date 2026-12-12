@@ -200,7 +200,7 @@ const LoadNeuronDialog: React.FC = () => {
           </p>
         )}
 
-        <div className="flex-1 min-h-[6rem] sm:max-h-[50vh] overflow-y-auto overscroll-contain -mx-1 px-1 py-1 space-y-1">
+        <div className="flex-1 min-h-[6rem] sm:max-h-[50dvh] overflow-y-auto overscroll-contain -mx-1 px-1 py-1 space-y-1">
           {chains.length > 0 && (
             <>
               <div className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">

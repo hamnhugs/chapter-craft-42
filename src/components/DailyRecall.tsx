@@ -122,7 +122,7 @@ const DailyRecall: React.FC<{
                   />
                 </>
               ) : (
-                <div className="space-y-3 max-h-[30vh] overflow-y-auto">
+                <div className="space-y-3 max-h-[30dvh] overflow-y-auto">
                   {answer.trim() && (
                     <p className="text-xs text-on-surface-variant border-l-2 border-outline-variant/40 pl-3 whitespace-pre-wrap">You said: {answer.trim()}</p>
                   )}

@@ -147,7 +147,7 @@ const CounselToolsSheet: React.FC<CounselToolsSheetProps> = (p) => {
         // Android rule, same as ToolStatusPanel: nothing here takes focus
         // programmatically, or the soft keyboard pops over the sheet.
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="max-h-[85vh] overflow-y-auto overflow-x-hidden rounded-t-2xl bg-surface-container-low border-outline-variant/20 p-0 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+        className="max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-t-2xl bg-surface-container-low border-outline-variant/20 p-0 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
       >
         <div className="px-4 pt-4 pb-2 border-b border-outline-variant/10">
           <SheetTitle className="flex items-center gap-2 text-sm font-headline font-bold text-foreground">

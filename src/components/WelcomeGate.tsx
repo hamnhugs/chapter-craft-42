@@ -77,7 +77,7 @@ export const AnnouncementGif: React.FC<{ announcement: Announcement }> = ({ anno
       src={a.gif_url!}
       alt={a.gif_alt || a.title || "Announcement image"}
       referrerPolicy="no-referrer"
-      className="w-full max-h-64 object-contain rounded-xl bg-surface-container-high"
+      className="w-full max-h-[min(16rem,35svh)] object-contain rounded-xl bg-surface-container-high"
     />
   );
 
@@ -174,7 +174,7 @@ const WelcomeGate: React.FC = () => {
       {/* Blocking privacy/welcome gate — no escape hatch until accepted */}
       <Dialog open={!!welcome}>
         <DialogContent
-          className="max-w-lg max-h-[90vh] overflow-y-auto [&>button]:hidden"
+          className="max-w-lg max-h-[90dvh] overflow-y-auto [&>button]:hidden"
           onInteractOutside={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => e.preventDefault()}
         >
@@ -212,7 +212,7 @@ const WelcomeGate: React.FC = () => {
 
       {/* Splash announcement — freely dismissible */}
       <Dialog open={!!splash} onOpenChange={(o) => !o && closeSplash(true)}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
           {splash && (
             <>
               <DialogHeader>

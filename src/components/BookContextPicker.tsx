@@ -288,7 +288,7 @@ const BookContextPicker: React.FC<{
         // Android rule, as everywhere else: nothing takes focus on open, or
         // the soft keyboard covers the sheet the moment it appears.
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="max-h-[85vh] p-0 flex flex-col rounded-t-2xl bg-surface-container-low border-outline-variant/20 sm:max-w-lg sm:mx-auto pb-[calc(env(safe-area-inset-bottom)+0.5rem)]"
+        className="max-h-[85dvh] p-0 flex flex-col rounded-t-2xl bg-surface-container-low border-outline-variant/20 sm:max-w-lg sm:mx-auto pb-[calc(env(safe-area-inset-bottom)+0.5rem)]"
       >
         {/* HEADER — fixed, and the disclosure control for everything above the
             shelf picker. The whole row is the target (48px tall, full width)

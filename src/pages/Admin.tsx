@@ -245,7 +245,7 @@ const EditUserDialog: React.FC<{
 
   return (
     <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Manage user</DialogTitle>
           <DialogDescription className="break-all">{user?.email}</DialogDescription>

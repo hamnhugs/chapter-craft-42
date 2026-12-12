@@ -431,7 +431,7 @@ const NeuronsSection: React.FC<{ wikis: AdminWikiRow[] | null }> = ({ wikis }) =
       ))}
 
       <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
           {selected && (
             <>
               <DialogHeader>
@@ -602,7 +602,7 @@ const PreviewDialog: React.FC<{
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-headline text-3xl">{fake.title || "Untitled"}</DialogTitle>
           <DialogDescription className="sr-only">Preview</DialogDescription>
@@ -873,7 +873,7 @@ const AnnouncementsSection: React.FC<{
       )}
 
       <Dialog open={dialogOpen} onOpenChange={(o) => !o && closeDialog()}>
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-headline text-2xl">
               {editing ? "Edit announcement" : "New announcement"}

@@ -33,7 +33,9 @@ const TIER_KEY = (kind: MediaKind) => `cc.mediaHeightTier.${kind}`;
 const TIER_EVENT = "cc:media-tier-change";
 
 const clampSize = (s: FrameSize, min: FrameSize): FrameSize => {
-  const maxH = Math.max(320, Math.round((typeof window !== "undefined" ? window.innerHeight : 800) * 0.75));
+  // Three quarters of the window, never less than the frame's own minimum —
+  // the old 320px floor was taller than an Android split-screen half.
+  const maxH = Math.max(min.h, Math.round((typeof window !== "undefined" ? window.innerHeight : 800) * 0.75));
   return {
     w: Math.round(Math.min(Math.max(s.w, min.w), 1400)),
     h: Math.round(Math.min(Math.max(s.h, min.h), maxH)),
@@ -108,7 +110,9 @@ export const useMediaHeightTier = (kind: MediaKind) => {
     window.dispatchEvent(new CustomEvent(TIER_EVENT, { detail: { kind, idx: next } }));
   }, [kind]);
 
-  return { maxHeight: TIERS[idx].maxHeight, tierLabel: TIERS[idx].label, cycle };
+  // A tier is a ceiling, never more than ~70% of a short window (split
+  // screen, phone landscape) so the media and its caption both stay in view.
+  return { maxHeight: `min(${TIERS[idx].maxHeight}px, 70svh)`, tierLabel: TIERS[idx].label, cycle };
 };
 
 // ── Resizable, expandable frame ───────────────────────────────────────────

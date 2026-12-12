@@ -573,7 +573,19 @@ const ChatPanel: React.FC = () => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+    // Short or very narrow windows (Android split screen, phone landscape, a
+    // tablet third): an empty box is one line. Measuring it would size it to
+    // the placeholder, which wraps to three lines beside the mic and voice
+    // buttons there.
+    if (!input && (window.innerHeight < 480 || window.innerWidth < 340)) {
+      el.style.height = "";
+      return;
+    }
+    // Capped at 220px — and at ~a third of the window, so in an Android
+    // split-screen half (or with the keyboard up) a long draft never pushes
+    // the whole conversation off screen.
+    const cap = Math.max(50, Math.min(220, Math.round(window.innerHeight * 0.3)));
+    el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
   }, [input]);
 
   // Desktop-only composer refocus after a reply finishes — and only when it
@@ -1971,7 +1983,7 @@ const ChatPanel: React.FC = () => {
                 <div
                   role="listbox"
                   aria-label="Master assets"
-                  className="absolute bottom-full left-0 mb-2 z-50 min-w-[200px] max-w-[280px] max-h-52 overflow-y-auto rounded-xl bg-surface-container-high border border-outline-variant/30 shadow-xl py-1"
+                  className="absolute bottom-full left-0 mb-2 z-50 min-w-[200px] max-w-[280px] max-h-[min(13rem,40svh)] overflow-y-auto rounded-xl bg-surface-container-high border border-outline-variant/30 shadow-xl py-1"
                 >
                   {mentionMatches.map((m, i) => (
                     <button
@@ -1999,7 +2011,7 @@ const ChatPanel: React.FC = () => {
                 aria-label="Message The Librarian"
                 data-tour="composer"
                 placeholder={composerPlaceholder}
-                rows={1} className={`bg-surface-container-high border-none rounded-xl text-foreground py-3 pl-4 ${composerPadRight} focus:ring-1 focus:ring-primary/40 resize-none min-h-[50px] max-h-[220px] overflow-y-auto`}
+                rows={1} className={`bg-surface-container-high border-none rounded-xl text-foreground py-3 pl-4 ${composerPadRight} focus:ring-1 focus:ring-primary/40 resize-none min-h-[50px] max-h-[max(50px,min(220px,30svh))] overflow-y-auto`}
               />
 
               {/* Mic and Send share one flow row instead of each carrying its
