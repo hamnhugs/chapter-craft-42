@@ -87,6 +87,33 @@
   /* No room for four labels in a row on a short AND narrow window. */
   .cc-dock-tab:not([aria-current="page"]) .cc-dock-label { display: none; }
 }
+/* Compact height — Android's own size class (< 480dp ≈ 480 CSS px). This is
+   an Android split-screen half (≈360x350 portrait, ≈450x300 landscape), a
+   phone in landscape, or a short freeform window. Phones keep a 16px root
+   (index.css only drops to 85% for mouse screens), so every rem here is
+   ~18% taller than on the laptop the 620px tier was tuned on: the dock goes
+   slimmer still and only the open tab keeps its label, at any width. */
+@media (max-height: 479.98px) {
+  :root.cc-has-dock { --cc-dock-h: 2.625rem; }
+  .cc-dock-tab:not([aria-current="page"]) .cc-dock-label { display: none; }
+  .cc-dock-icon { height: 1.5rem !important; width: 2.25rem !important; }
+  .cc-dock-tab[aria-current="page"] .cc-dock-icon { transform: scale(1.08); }
+}
+
+/* ── The keyboard takes the dock's place ──────────────────────────────── */
+/* With `interactive-widget=resizes-content` (index.html) the Android
+   keyboard shrinks the page; in a half-screen window that leaves ~150px,
+   and a 3rem dock between the composer and the keys would eat a third of it.
+   useKeyboardOpen sets the class while a text field is focused AND the
+   keyboard is up, so the dock steps aside and the page reclaims its room. */
+:root.cc-has-dock.cc-keyboard-open { --cc-dock-h: 0px; }
+:root.cc-keyboard-open .cc-dock { transform: translateY(110%); opacity: 0; pointer-events: none; }
+:root.cc-keyboard-open .cc-dock-clearance { padding-bottom: 0; }
+/* In a short window the Chat context rows step aside while typing too; the
+   ring round the composer still says what is loaded (ChatPanel). */
+@media (max-height: 479.98px) {
+  :root.cc-keyboard-open .cc-counsel-context { display: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .cc-dock-tab, .cc-dock-icon { transition: none; }
@@ -573,6 +600,14 @@
 }
 .cc-coach-bottom { bottom: calc(var(--cc-dock-h) + env(safe-area-inset-bottom, 0px) + 0.75rem); }
 .cc-coach-top { top: 4.25rem; }
+/* Compact height (Android split screen, phone landscape): the card was ~120px,
+   a third of the window. The worm steps out and the card hugs the slim bar. */
+@media (max-height: 479.98px) {
+  .cc-coach { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  .cc-coach-worm { display: none; }
+  .cc-coach-top { top: 2.75rem; }
+  .cc-coach-bottom { bottom: calc(var(--cc-dock-h) + env(safe-area-inset-bottom, 0px) + 0.375rem); }
+}
 /* The ring round the control a step points at. Clicks pass through it. */
 .cc-coach-ring {
   position: fixed;

@@ -791,7 +791,7 @@ const PaperDesk: React.FC<{ bookId: string | null }> = ({ bookId }) => {
       {dragOver && <div className="cc-paper-drop" aria-hidden>Drop page photos here</div>}
 
       <Sheet open={listOpen} onOpenChange={setListOpen}>
-        <SheetContent side="bottom" className="cc-paper-list max-h-[80vh] flex flex-col gap-3">
+        <SheetContent side="bottom" className="cc-paper-list max-h-[80dvh] flex flex-col gap-3">
           <SheetTitle>Pages</SheetTitle>
           <SheetDescription>
             {flagged.length > 0

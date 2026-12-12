@@ -21,6 +21,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useVisitTracker } from "@/hooks/useVisitTracker";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
+import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
 
 // Chat is home, so it ships in the startup script. The other three tabs are
 // each their own download: together they were a quarter of that script (the
@@ -158,6 +159,8 @@ const Index: React.FC = () => {
   const { themeId } = useTheme();
   const isFruitStripe = themeId === "fruit-stripe";
   useVisitTracker();
+  // Android keyboard up → the dock steps aside (styles/arena.css).
+  useKeyboardOpen();
   useEffect(() => warmTabs(), []);
 
   const barButton =

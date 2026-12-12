@@ -236,7 +236,7 @@ const ToolStatusPanel: React.FC<{
           // Android rule: nothing in this app takes focus programmatically —
           // any programmatic focus pops the soft keyboard over the sheet.
           onOpenAutoFocus={(e) => e.preventDefault()}
-          className="max-h-[85vh] overflow-y-auto overflow-x-hidden rounded-t-2xl bg-surface-container-low border-outline-variant/20 p-0"
+          className="max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-t-2xl bg-surface-container-low border-outline-variant/20 p-0"
         >
           <div className="px-4 pt-4 pb-2 border-b border-outline-variant/10">
             <SheetTitle className="flex items-center gap-2 text-sm font-headline font-bold text-foreground">

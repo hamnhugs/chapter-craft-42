@@ -695,11 +695,14 @@ describe("src/hooks/useVisualViewportVars.ts", () => {
 describe("index.html stays frozen", () => {
   const html = read("index.html");
 
-  it("still has viewport-fit=cover and still has no interactive-widget", () => {
-    // interactive-widget is Chrome/Firefox-only (WebKit bug 259770): adding it
-    // would change composer behaviour on two engines for zero iOS benefit,
-    // and the JS path is needed on iOS regardless.
+  it("keeps viewport-fit=cover and lets the Android keyboard resize the page", () => {
+    // interactive-widget is Chrome/Firefox-only (WebKit bug 259770), so iOS
+    // still needs the visual-viewport JS path. It was once left out for that
+    // reason, but in an Android split-screen half (~350px tall) the default
+    // "keyboard only shrinks the visual viewport" left the dock under the keys
+    // and scrolled the header off. resizes-content makes 100svh (.h-app)
+    // shrink with the keyboard on Chrome/Firefox and is a no-op on Safari.
     expect(html).toContain("viewport-fit=cover");
-    expect(html).not.toContain("interactive-widget");
+    expect(html).toContain("interactive-widget=resizes-content");
   });
 });

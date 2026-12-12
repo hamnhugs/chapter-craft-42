@@ -3259,6 +3259,16 @@ html[data-ra-handsfree] [data-mobile-nav] {
   .cc-rail .cc-rail-split { margin-top: 0.25rem; margin-bottom: 0.25rem; }
   .cc-app-bar.cc-app-bar { padding-top: 0.25rem; padding-bottom: 0.25rem; }
 }
+/* Compact height (< 480 — Android split screen, phone landscape): the bar
+   keeps every button (Settings lives here) but drops to ~36px — smaller
+   wordmark, tighter buttons. Measured 47px before at 740x360. */
+@media (max-height: 479.98px) {
+  .cc-app-bar.cc-app-bar { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+  .cc-app-bar [data-wordmark],
+  .cc-app-bar .material-symbols-outlined.text-2xl { font-size: 1.25rem; line-height: 1.75rem; }
+  .cc-app-bar button { padding: 0.3125rem; }
+  .cc-app-bar .material-symbols-outlined.text-\[22px\] { font-size: 20px; }
+}
 
 /* Settings search: the row a result jumps to glows once so the eye lands on it. */
 @keyframes cc-set-flash {
@@ -3292,4 +3302,17 @@ html[data-ra-handsfree] [data-mobile-nav] {
   .cc-counsel-log.cc-counsel-log { padding-top: 0.75rem; padding-bottom: 0.75rem; }
   .cc-counsel-composer.cc-counsel-composer { padding-bottom: 0.5rem; }
   .cc-counsel-context.cc-counsel-context { padding-top: 0.375rem; }
+}
+/* Compact height (< 480 — Android split screen, phone landscape): the
+   composer card loses its outer gutter and the empty box shows one line of
+   placeholder (ChatPanel's autogrow leaves it at min height when empty). */
+@media (max-height: 479.98px) {
+  .cc-counsel-log.cc-counsel-log { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  .cc-counsel-composer.cc-counsel-composer { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+  .cc-counsel-composer > div.backdrop-blur-xl { padding: 0.375rem; gap: 0.25rem; }
+  .cc-counsel-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc-counsel-context.cc-counsel-context { padding-top: 0.25rem; }
+}
+@media (max-width: 339.98px) {
+  .cc-counsel-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }

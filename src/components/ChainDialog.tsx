@@ -209,7 +209,7 @@ const ChainDialog: React.FC = () => {
             <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant mb-2 block">
               Notebooks ({selectedIds.length}/{MAX_ACTIVE_NEURONS} — click to add in order)
             </label>
-            <div className="max-h-[36vh] overflow-auto -mx-1 px-1 py-1 space-y-1">
+            <div className="max-h-[36dvh] overflow-auto -mx-1 px-1 py-1 space-y-1">
               {sortedWikis.map((wiki) => {
                 const idx = selectedIds.indexOf(wiki.id);
                 const isSel = idx >= 0;

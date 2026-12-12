@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useViewport } from "@/hooks/useViewport";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { copyText, markdownToPlain } from "@/lib/plainText";
@@ -26,14 +27,11 @@ const CopyTextSheet: React.FC<{
   const plain = useMemo(() => (text ? markdownToPlain(text) : ""), [text]);
   const area = useRef<HTMLTextAreaElement>(null);
   const [picked, setPicked] = useState("");
-  // A bottom sheet where the screen is narrow (full width for the text, under
-  // the thumb); a side panel where there is room for one.
-  const side = useMemo(
-    () => (typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches ? "right" : "bottom"),
-    // Re-read each time it opens: the phone may have been turned since.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [text],
-  );
+  // A bottom sheet where the window is narrow (full width for the text, under
+  // the thumb); a side panel where there is room for one. Live, not read once:
+  // an Android split-screen divider can cross 640px while the sheet is open.
+  const { width } = useViewport();
+  const side = width >= 640 ? "right" : "bottom";
 
   const readPicked = useCallback(() => {
     const el = area.current;
