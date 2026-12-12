@@ -684,6 +684,26 @@ export function useChatSettings() {
     return true;
   }, [user]);
 
+  /** Save the Inworld key straight to the server and wait for it. The
+   *  inworld-tts edge function reads the key from user_settings, so anything
+   *  that calls it right after a save (loading voices) must not race the
+   *  debounced full-row save — it would read the old or empty key and fail. */
+  const saveInworldKey = useCallback(async (key: string): Promise<boolean> => {
+    const uid = user?.id;
+    if (!uid) { toast.error("Sign in first"); return false; }
+    const trimmed = key.trim();
+    const { error } = await supabase
+      .from("user_settings")
+      .upsert({ user_id: uid, inworld_api_key: trimmed } as any, { onConflict: "user_id" });
+    if (error) {
+      toast.error(`Couldn't save the Inworld key: ${error.message}`);
+      return false;
+    }
+    publish({ settings: { ...snapshot.settings, inworldApiKey: trimmed } });
+    settingsChannel?.postMessage("settings-updated");
+    return true;
+  }, [user]);
+
   /** Save the Program Foundry VPS runner connection. The signing key is
    *  write-only (delta-written: sent ONLY when the user typed a new one, so an
    *  unrelated save can't wipe it — the DB keep-trigger preserves it too), the
@@ -778,6 +798,7 @@ export function useChatSettings() {
     programRunnerConfigured: !!settings.programRunnerUrl,
     saveApiKey,
     saveNvidiaKey,
+    saveInworldKey,
     saveProgramRunner,
     setLeanMode,
     setGeminiApiKey: (k: string) => update({ geminiApiKey: k.trim() }),
