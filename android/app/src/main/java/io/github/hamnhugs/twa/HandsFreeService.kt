@@ -1,0 +1,297 @@
+package io.github.hamnhugs.twa
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+
+/**
+ * The microphone, owned by the app instead of the browser.
+ *
+ * A foreground service of type "microphone", started while the app is on
+ * screen. Android keeps giving it real audio after the screen turns off — the
+ * thing Chrome can't do for a web page on a phone (its background capture
+ * service is desktop-Android only; a hidden tab's recognizer is aborted).
+ *
+ * One audio thread reads 100 ms frames at 16 kHz and routes them:
+ *   - a recognizer is open (hands-free turn / dictation) → VAD → Moonshine
+ *     → "final" to the page; one-shot recognizers end after the first words
+ *   - otherwise, wake phrase on and app in front → keyword spotter → "wake"
+ *   - otherwise → dropped (mic stays open only while a session is live, so
+ *     the next turn starts instantly without re-acquiring it in background)
+ *
+ * While a hands-free session is live a partial wake lock keeps the CPU up with
+ * the screen off; the page ends idle sessions after five quiet minutes.
+ */
+class HandsFreeService : Service() {
+    companion object {
+        private const val TAG = "HandsFree"
+        private const val CHANNEL = "handsfree"
+        private const val NOTIFICATION_ID = 42
+        const val ACTION_STOP = "io.github.hamnhugs.twa.STOP_LISTENING"
+
+        @Volatile var instance: HandsFreeService? = null
+            private set
+    }
+
+    @Volatile private var alive = false
+    private var thread: Thread? = null
+    private var cpuLock: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        VoiceHub.appContext = applicationContext
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.channel_description)
+                setShowBadge(false)
+            },
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
+        } catch (e: Exception) {
+            // Mic permission revoked, or Android refused a start from background.
+            Log.w(TAG, "startForeground refused", e)
+            VoiceHub.emit("notice", "text" to "BookWorm couldn't open the microphone.", "error" to true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_STOP) {
+            onStopTapped()
+            return START_NOT_STICKY
+        }
+        if (!alive) {
+            alive = true
+            thread = Thread(::audioLoop, "handsfree-audio").also { it.start() }
+        }
+        refreshNotification()
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        alive = false
+        thread?.interrupt()
+        thread = null
+        releaseCpu()
+        instance = null
+        super.onDestroy()
+    }
+
+    /** The notification's Stop: ends a session, or turns the wake phrase off. */
+    private fun onStopTapped() {
+        if (VoiceHub.handsFree) {
+            VoiceHub.handsFree = false
+            VoiceHub.emit("handsfree-stop")
+        } else if (VoiceHub.wakeEnabled) {
+            VoiceHub.wakeEnabled = false
+            VoiceHub.emit("wake-disabled")
+        }
+        VoiceHub.sync(this)
+    }
+
+    fun refreshNotification() {
+        if (VoiceHub.handsFree) holdCpu() else releaseCpu()
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun buildNotification(): Notification {
+        val text = when {
+            VoiceHub.handsFree -> when (VoiceHub.handsFreeState) {
+                "thinking" -> "Hands-free — thinking…"
+                "speaking" -> "Hands-free — speaking"
+                else -> "Hands-free — listening"
+            }
+            VoiceHub.openListen != null -> "Listening…"
+            else -> "Listening for “activate hands free mode”"
+        }
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stop = PendingIntent.getService(
+            this, 1,
+            Intent(this, HandsFreeService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification_icon)
+            .setContentTitle("BookWorm")
+            .setContentText(text)
+            .setContentIntent(open)
+            .addAction(0, "Stop", stop)
+            .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    private fun holdCpu() {
+        if (cpuLock?.isHeld == true) return
+        val pm = getSystemService(PowerManager::class.java)
+        cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BookWorm:handsfree").apply {
+            setReferenceCounted(false)
+            acquire(60 * 60 * 1000L) // safety cap; the page ends quiet sessions at 5 min
+        }
+    }
+
+    private fun releaseCpu() {
+        cpuLock?.let { if (it.isHeld) it.release() }
+        cpuLock = null
+    }
+
+    @SuppressLint("MissingPermission") // checked by VoiceHub.sync before start
+    private fun audioLoop() {
+        val engine = try {
+            VoiceEngine.get(applicationContext)
+        } catch (e: Throwable) {
+            Log.e(TAG, "speech engine failed to load", e)
+            VoiceHub.emit("notice", "text" to "Voice engine failed to load: ${e.message}", "error" to true)
+            failOpenListen()
+            stopSelf()
+            return
+        }
+
+        val rate = VoiceEngine.SAMPLE_RATE
+        val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        // Two seconds of slack: a transcription (~0.5 s on a phone) blocks
+        // reading, and a short buffer would drop the start of the next words.
+        val rec = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuf, rate * 2 * 2),
+        )
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            VoiceHub.emit("notice", "text" to "The microphone is busy in another app.", "error" to true)
+            rec.release()
+            failOpenListen()
+            stopSelf()
+            return
+        }
+        rec.startRecording()
+
+        val frame = ShortArray(rate / 10)
+        var kwsStream = engine.kws.createStream()
+        var spotting = false
+        var lastWake = 0L
+        var listenId: String? = null
+        var continuous = false
+        var speaking = false
+
+        fun endListen() {
+            val id = listenId ?: return
+            listenId = null
+            speaking = false
+            engine.vad.reset()
+            VoiceHub.emit("listen-end", "id" to id)
+        }
+
+        fun drainTurns() {
+            while (!engine.vad.empty()) {
+                val seg = engine.vad.front()
+                engine.vad.pop()
+                val id = listenId ?: continue
+                val text = engine.transcribe(seg.samples)
+                if (text.isEmpty()) continue
+                VoiceHub.emit("final", "id" to id, "text" to text)
+                if (!continuous) { endListen(); return }
+            }
+        }
+
+        try {
+            while (alive) {
+                while (true) {
+                    when (val c = VoiceHub.commands.poll() ?: break) {
+                        is VoiceHub.Command.Listen -> {
+                            endListen() // one recognizer at a time, like the browser
+                            listenId = c.id
+                            continuous = c.continuous
+                            speaking = false
+                            engine.vad.reset()
+                            VoiceHub.emit("listen-start", "id" to c.id)
+                        }
+                        is VoiceHub.Command.StopListen -> if (c.id == listenId) {
+                            if (c.flush) { engine.vad.flush(); drainTurns() }
+                            endListen()
+                        }
+                    }
+                }
+
+                val n = rec.read(frame, 0, frame.size)
+                if (n <= 0) {
+                    if (n < 0) { Log.w(TAG, "AudioRecord.read=$n"); SystemClock.sleep(50) }
+                    continue
+                }
+                val samples = FloatArray(n) { frame[it] / 32768f }
+
+                if (listenId != null) {
+                    spotting = false
+                    engine.vad.acceptWaveform(samples)
+                    val now = engine.vad.isSpeechDetected()
+                    if (now && !speaking) VoiceHub.emit("speech-start", "id" to listenId)
+                    speaking = now
+                    drainTurns()
+                } else if (VoiceHub.wakeEnabled && VoiceHub.appForeground && !VoiceHub.handsFree) {
+                    if (!spotting) {
+                        // Fresh stream: no half-heard phrase from before.
+                        kwsStream.release()
+                        kwsStream = engine.kws.createStream()
+                        spotting = true
+                    }
+                    kwsStream.acceptWaveform(samples, rate)
+                    while (engine.kws.isReady(kwsStream)) {
+                        engine.kws.decode(kwsStream)
+                        if (engine.kws.getResult(kwsStream).keyword.isNotEmpty()) {
+                            engine.kws.reset(kwsStream)
+                            val t = SystemClock.elapsedRealtime()
+                            if (t - lastWake > 3000) {
+                                lastWake = t
+                                VoiceHub.emit("wake")
+                            }
+                        }
+                    }
+                } else {
+                    spotting = false
+                }
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "audio loop failed", e)
+            VoiceHub.emit("notice", "text" to "Hands-free hit an error: ${e.message}", "error" to true)
+        } finally {
+            endListen()
+            try { rec.stop() } catch (_: Exception) {}
+            rec.release()
+            kwsStream.release()
+        }
+    }
+
+    /** Tell an open recognizer it will never hear anything. */
+    private fun failOpenListen() {
+        val id = VoiceHub.openListen ?: return
+        VoiceHub.emit("listen-error", "id" to id, "error" to "audio-capture")
+        VoiceHub.emit("listen-end", "id" to id)
+    }
+}

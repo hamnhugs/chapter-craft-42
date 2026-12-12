@@ -1,3 +1,6 @@
+// FIRST: inside the BookWorm Android app this installs the app-backed
+// SpeechRecognition / speechSynthesis before any module captures them.
+import "./lib/nativeShell";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
@@ -99,7 +102,14 @@ if (/^#eq=/.test(rawHash)) {
   const body = rawHash.slice(1);
   const params = new URLSearchParams(body);
 
-  if (params.get("access_token") && params.get("refresh_token")) {
+  let nativeSignin: string | null = null;
+  try { nativeSignin = sessionStorage.getItem("cc-native-signin"); } catch { /* no storage */ }
+  if (nativeSignin) {
+    // This tab is the Android app's Google sign-in (public/native-signin.html
+    // started it). The tokens belong to the app, not to this browser: hand
+    // the whole fragment, errors included, back to that page untouched.
+    window.location.replace(`${window.location.pathname.replace(/[^/]*$/, "")}native-signin.html${rawHash}`);
+  } else if (params.get("access_token") && params.get("refresh_token")) {
     // Implicit-flow token return (e.g. Google sign-in landing on the custom
     // domain). Hand tokens to Supabase, then clean the URL to #/ so the app
     // renders the authenticated landing page instead of 404.

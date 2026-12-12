@@ -19,6 +19,17 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Cache speech engine and models
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/libs
+            android/app/src/main/assets/voice
+          key: voice-assets-${{ hashFiles('android/fetch-voice-assets.sh') }}
+
+      - name: Download speech engine and models
+        run: android/fetch-voice-assets.sh
+
       - name: Generate signing keystore
         run: |
           keytool -genkeypair -v \
@@ -66,7 +77,8 @@ jobs:
             3. If asked, allow "Install from unknown sources"
             4. Install and enjoy BookWorm!
 
-            > Requires Android 5.0+ and Google Chrome
+            > Requires Android 8.0+ (64-bit). Hands-free keeps listening with the
+            > screen off; speech is recognised on the phone.
           files: android/app/build/outputs/apk/release/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

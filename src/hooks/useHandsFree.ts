@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SpeakEndReason } from "@/hooks/useReadAloud";
 import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
+import { isNativeShell, nativeHandsFree, onNative } from "@/lib/nativeShell";
 
 // Hands-free voice conversation, modeled as an explicit finite-state machine.
 //
@@ -40,6 +41,15 @@ import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeSt
 // (detect → verify → recover, per the barge-in literature — never restart).
 // The VAD mic stream requests Chrome 141's echoCancellationMode "all" so the
 // assistant's own speaker output stops self-triggering it.
+//
+// INSIDE THE ANDROID APP (lib/nativeShell.ts) the same machine runs, but the
+// recognizer is the app's (window.SpeechRecognition is swapped for it before
+// this module loads) and the app's microphone service is told when a session
+// starts and ends. That service is what keeps hands-free alive with the
+// screen OFF, so there the session neither holds a wake lock nor closes the
+// mic when the page is hidden — both exist only because Chrome kills
+// recognition in a hidden tab. Barge-in stays off in the app: its VAD needs a
+// second getUserMedia stream on a mic the app already owns.
 
 const SR: any =
   typeof window !== "undefined"
@@ -132,7 +142,7 @@ export interface HandsFreeController {
 }
 
 export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
-  const { bargeIn = false } = opts;
+  const bargeIn = !!opts.bargeIn && !isNativeShell;
   const supported = !!SR;
   const [active, setActive] = useState(false);
   const [state, setState] = useState<HandsFreeState>("idle");
@@ -179,6 +189,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
 
   const setFsm = useCallback((s: HandsFreeState) => {
     stateRef.current = s;
+    if (isNativeShell && activeRef.current) nativeHandsFree.state(s); // the app's notification line
     if (s !== "listening" && s !== "idle") lastActivityRef.current = Date.now();
     setState(s);
   }, []);
@@ -505,6 +516,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     setFsm("idle");
     setActive(false);
     if (silenceTimerRef.current) { window.clearInterval(silenceTimerRef.current); silenceTimerRef.current = null; }
+    if (isNativeShell) nativeHandsFree.stop(); // releases the app's mic service
     try { wakeLockRef.current?.release?.(); } catch { /* no-op */ }
     wakeLockRef.current = null;
   }, [teardownRecognition, destroyVad, setFsm]);
@@ -544,8 +556,14 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         try { speakFn?.("Hands-free is off after five minutes of quiet. Tap the mic when you need me."); } catch { /* no-op */ }
       }
     }, 30000);
-    void probeLocalAsr();
-    try { wakeLockRef.current = await (navigator as any).wakeLock?.request("screen"); } catch { /* optional */ }
+    if (isNativeShell) {
+      // The app's foreground service holds the mic from here on, screen on or
+      // off — so no wake lock: the screen may sleep like any other app's.
+      nativeHandsFree.start();
+    } else {
+      void probeLocalAsr();
+      try { wakeLockRef.current = await (navigator as any).wakeLock?.request("screen"); } catch { /* optional */ }
+    }
     if (bargeInRef.current) void initVad();
     // Respect the audio gate from the very first listen (e.g. hands-free
     // re-enabled while the previous reply is still being spoken).
@@ -560,6 +578,9 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   // Pause while the tab is hidden; resume on return (through the same gate —
   // returning to the tab mid-playback must not open the mic over audio).
   useEffect(() => {
+    // In the app, hidden is normal (screen off) and the mic is the app's —
+    // nothing to tear down or re-acquire.
+    if (isNativeShell) return;
     const onVis = () => {
       if (!activeRef.current) return;
       if (document.hidden) {
@@ -582,6 +603,11 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [teardownRecognition]);
+
+  // The Stop button on the app's notification.
+  useEffect(() => onNative("handsfree-stop", () => {
+    if (activeRef.current) stopAllRef.current();
+  }), []);
 
   // Cleanup on unmount.
   useEffect(() => () => { stopAllRef.current(); }, []);
