@@ -1,0 +1,7 @@
+# Downloaded by fetch-voice-assets.sh (large binaries, not committed)
+app/libs/
+app/src/main/assets/voice/
+.gradle/
+build/
+app/build/
+local.properties

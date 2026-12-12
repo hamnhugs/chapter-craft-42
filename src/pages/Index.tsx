@@ -22,6 +22,7 @@ import { useVisitTracker } from "@/hooks/useVisitTracker";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
 import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
+import { isNativeShell, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 
 // Chat is home, so it ships in the startup script. The other three tabs are
 // each their own download: together they were a quarter of that script (the
@@ -159,6 +160,14 @@ const Index: React.FC = () => {
   const { themeId } = useTheme();
   const isFruitStripe = themeId === "fruit-stripe";
   useVisitTracker();
+  // "Activate hands free mode", heard on any tab (Android app only): hands-free
+  // lives in Chat, so go there — Chat starts the session when it mounts.
+  useEffect(() => {
+    if (!isNativeShell) return;
+    const onWake = () => setActiveTab("chat");
+    window.addEventListener(WAKE_PHRASE_EVENT, onWake);
+    return () => window.removeEventListener(WAKE_PHRASE_EVENT, onWake);
+  }, [setActiveTab]);
   // Android keyboard up → the dock steps aside (styles/arena.css).
   useKeyboardOpen();
   useEffect(() => warmTabs(), []);

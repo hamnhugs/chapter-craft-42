@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isNativeShell, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -125,6 +126,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Voice expressiveness", anchor: "voice-delivery", k: "tts steady expressive stable creative delivery" },
   { s: "voice", label: "Voice engine", anchor: "voice-engine", k: "tts model flash fast cheap inworld" },
   { s: "voice", label: "Hands-free speech speed", anchor: "hf-rate", k: "rate" },
+  { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
   { s: "research", label: "Web search", anchor: "web-search", k: "tavily burplexity internet" },
@@ -420,6 +422,7 @@ const SettingsPanel: React.FC = () => {
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
   const [bargeInEnabled, setBargeInEnabled] = useState(() => localStorage.getItem(BARGE_IN_KEY) === "true");
   const [pocketScreen, setPocketScreen] = useState(() => localStorage.getItem(POCKET_SCREEN_KEY) !== "false");
+  const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_KEY, String(voiceQuickSearch)); }, [voiceQuickSearch]);
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_MODEL_KEY, voiceQuickSearchModel); }, [voiceQuickSearchModel]);
   useEffect(() => { localStorage.setItem(BARGE_IN_KEY, String(bargeInEnabled)); }, [bargeInEnabled]);
@@ -1241,6 +1244,21 @@ const SettingsPanel: React.FC = () => {
                   more="Hands-free holds the screen awake for the mic, which leaves a bright, touch-live display in your pocket. After 12 seconds untouched this covers it with a near-black layer that swallows stray taps — the BookWorm keeps you company on it."
                 >
                   <Switch checked={pocketScreen} onCheckedChange={setPocketScreen} aria-label="Pocket screen" />
+                </Row>
+                <Row
+                  id="wake-phrase"
+                  label="Wake phrase"
+                  description={isNativeShell
+                    ? (wakePhrase ? "Say “activate hands free mode” while the app is open." : "Off — start hands-free from the mic button.")
+                    : "Needs the BookWorm Android app."}
+                  more="While the app is on screen, the phone listens for “activate hands free mode” and starts hands-free from any tab. The phrase is recognised on the phone itself — no audio leaves it — but the microphone stays open whenever the app is showing, so Android shows its mic indicator. In the app, hands-free keeps going with the screen off."
+                >
+                  <Switch
+                    checked={isNativeShell && wakePhrase}
+                    disabled={!isNativeShell}
+                    onCheckedChange={(on) => { setWakePhrase(on); setWakePhraseEnabled(on); }}
+                    aria-label="Wake phrase"
+                  />
                 </Row>
               </Group>
             </>

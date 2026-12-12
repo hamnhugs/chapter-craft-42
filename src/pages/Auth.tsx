@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { isNativeShell, nativeSignInWithGoogle } from "@/lib/nativeShell";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useToast } from "@/hooks/use-toast";
@@ -93,6 +94,12 @@ const Auth: React.FC = () => {
   };
 
   const handleGoogleSignIn = async () => {
+    if (isNativeShell) {
+      // Google refuses sign-in inside an app WebView: the BookWorm app runs it
+      // in a Chrome Custom Tab and hands the session back (lib/nativeShell.ts).
+      nativeSignInWithGoogle();
+      return;
+    }
     setGoogleLoading(true);
     // Clear any stale OpenRouter PKCE verifier so it can't hijack a return code.
     localStorage.removeItem("or_oauth_verifier");

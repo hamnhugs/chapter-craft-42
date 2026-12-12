@@ -22,6 +22,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { openPricing } from "@/components/PricingDialog";
 import { useReadAloud } from "@/hooks/useReadAloud";
 import { useHandsFree } from "@/hooks/useHandsFree";
+import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { isEmbeddingModel } from "@/lib/utils";
 import { describeModel } from "@/lib/providers/registry";
 import { useDictation } from "@/hooks/useDictation";
@@ -108,6 +109,28 @@ const ChatPanel: React.FC = () => {
     isAudioActive,
     bargeIn: bargeInEnabled,
   });
+
+  // Wake phrase (Android app): "activate hands free mode" was heard. Index
+  // has switched to this tab; the request waits in nativeShell until here.
+  // The confirmation is spoken BEFORE start() so the session's first listen
+  // waits behind it (the mic gate) instead of hearing it.
+  const handsFreeRef = useRef(handsFree);
+  handsFreeRef.current = handsFree;
+  const speakRef = useRef(speak);
+  speakRef.current = speak;
+  useEffect(() => {
+    if (!isNativeShell) return;
+    const startFromWake = () => {
+      if (!takePendingWake()) return;
+      const hf = handsFreeRef.current;
+      if (hf.active) return;
+      try { speakRef.current("Hands-free is on.", { rate: handsFreeTtsRate || undefined }); } catch { /* still start */ }
+      hf.start();
+    };
+    startFromWake(); // heard on another tab, before this panel mounted
+    window.addEventListener(WAKE_PHRASE_EVENT, startFromWake);
+    return () => window.removeEventListener(WAKE_PHRASE_EVENT, startFromWake);
+  }, [handsFreeTtsRate]);
 
   // Draft survives tab switches (e.g. a trip to Settings unmounts this panel —
   // the old in-place settings sheet never did, so losing the draft here would

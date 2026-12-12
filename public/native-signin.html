@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>BookWorm sign-in</title>
+<!--
+  Google sign-in for the BookWorm Android app (android/, src/lib/nativeShell.ts).
+
+  Google refuses to sign in inside an app's WebView, so the app opens this page
+  in a Chrome Custom Tab:
+    1. ?start=1 → remember a random state for this tab, go to Lovable's OAuth
+       broker with redirect_uri = the site root (the address the broker
+       already accepts).
+    2. Google → broker → site root with #access_token…&refresh_token….
+       main.tsx sees this tab's state and forwards the fragment HERE instead
+       of signing Chrome in with it.
+    3. This page offers one button: an intent addressed to the app's package,
+       carrying the tokens. Only that app can receive it.
+  The tokens are a NEW session, never Chrome's own: Supabase refresh tokens are
+  single-use, and two holders of one session sign each other out.
+-->
+<style>
+  :root { color-scheme: dark; --bg: #0f172a; --fg: #e2e8f0; --muted: #94a3b8; --accent: #f59e0b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+         background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 420px; text-align: center; }
+  h1 { font-size: 1.35rem; margin: 0 0 8px; }
+  p { color: var(--muted); margin: 0 0 24px; }
+  a.btn { display: block; padding: 14px 18px; border-radius: 14px; background: var(--accent); color: #111827;
+          font-weight: 700; text-decoration: none; }
+  a.btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Signing in…</h1>
+  <p id="msg">One moment.</p>
+  <a id="back" class="btn" hidden>Return to the BookWorm app</a>
+</main>
+<script>
+(function () {
+  var KEY = "cc-native-signin";
+  var PKG = "io.github.hamnhugs.twa";
+  var PROJECT = "lovp_7838ra1s2j8h7rnfha4x1ryt5h";
+  var here = location.pathname;
+  var query = new URLSearchParams(location.search);
+  var frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+
+  function show(title, msg) {
+    document.getElementById("title").textContent = title;
+    document.getElementById("msg").textContent = msg;
+  }
+
+  if (query.get("start")) {
+    var bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    var state = Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    try { sessionStorage.setItem(KEY, state); } catch (e) { /* the state check below is skipped */ }
+    var params = new URLSearchParams({
+      project_id: PROJECT,
+      provider: "google",
+      redirect_uri: location.origin,
+      state: state
+    });
+    show("Opening Google…", "Choose your account, then come back to the app.");
+    location.replace("https://oauth.lovable.app/initiate?" + params.toString());
+    return;
+  }
+
+  var access = frag.get("access_token");
+  var refresh = frag.get("refresh_token");
+  var error = frag.get("error_description") || frag.get("error");
+  var expected = null;
+  try { expected = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (e) { /* no-op */ }
+  // Tokens out of the address bar and this tab's history.
+  history.replaceState(null, "", here);
+
+  if (error) { show("Sign-in didn't work", error + " — go back to the app and try again."); return; }
+  if (!access || !refresh) { show("Nothing to hand back", "Start Google sign-in from the BookWorm app."); return; }
+  var returned = frag.get("state");
+  if (returned && expected && returned !== expected) {
+    show("Sign-in didn't match", "Go back to the app and start Google sign-in again.");
+    return;
+  }
+
+  var link = document.getElementById("back");
+  link.href = "intent://signin#Intent;scheme=bookworm;package=" + PKG +
+    ";S.access_token=" + encodeURIComponent(access) +
+    ";S.refresh_token=" + encodeURIComponent(refresh) + ";end";
+  link.hidden = false;
+  show("Signed in", "Tap below to finish in the BookWorm app.");
+  link.focus();
+})();
+</script>
+</body>
+</html>
