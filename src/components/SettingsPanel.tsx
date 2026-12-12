@@ -283,7 +283,7 @@ const SettingsPanel: React.FC = () => {
     imageExtractionModel, autoCatalogOnUpload, autoExtractFigures, setAutoExtractFigures,
     saveApiKey, saveNvidiaKey, setGeminiApiKey, setTavilyApiKey, setLeanMode, addModel, removeModel, setSelectedModel, setDeepResearchModel,
     setVoiceModel, setVisionModel, setTtsRate, setHandsFreeTtsRate, setMaxReplySentences, setAutoReadReplies, setWikiModel,
-    setCustomSystemPrompt, setBurplexityApiToken, setInworldApiKey,
+    setCustomSystemPrompt, setBurplexityApiToken, saveInworldKey: storeInworldKey,
     setInworldEnabled, setInworldVoiceId, setAccessAllNeurons,
     setImageExtractionModel, setAutoCatalogOnUpload,
   } = useChatSettings();
@@ -471,10 +471,27 @@ const SettingsPanel: React.FC = () => {
     }
   }, [inworldApiKey, loadInworldVoices]);
 
-  const saveInworldKey = (key: string) => {
-    setInworldApiKey(key.trim());
-    if (key.trim()) { inworldVoiceLoadedRef.current = true; loadInworldVoices(); }
-    else { setInworldEnabled(false); setInworldVoices([]); }
+  // Waits for the key to reach the server before asking for voices: the
+  // voices call reads the key from there, so asking first used the old one.
+  const saveInworldKey = async (key: string) => {
+    const trimmed = key.trim();
+    if (!(await storeInworldKey(trimmed))) return;
+    if (!trimmed) { setInworldEnabled(false); setInworldVoices([]); toast.success("Inworld key removed"); return; }
+    inworldVoiceLoadedRef.current = true;
+    setLoadingVoices(true);
+    try {
+      const voices = await fetchInworldVoices();
+      setInworldVoices(voices);
+      if (!inworldVoiceId) setInworldVoiceId(voices[0]?.voice_id || "Ashley");
+      toast.success(`Inworld key saved — ${voices.length} voices loaded`);
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      toast.error(/^40[13]\b/.test(msg) && msg.includes("Inworld voices error")
+        ? "Inworld turned this key down. Copy the Basic (Base64) key from Inworld's portal → API Keys."
+        : `Key saved, but voices didn't load: ${msg}`, { duration: 12000 });
+    } finally {
+      setLoadingVoices(false);
+    }
   };
 
   // Direction: "" / "auto" / a preset sentence select themselves; anything
