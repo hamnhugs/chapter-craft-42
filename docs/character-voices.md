@@ -24,6 +24,23 @@ what the casting is doing or why it failed, and lets you change any voice.
 It spends one background-model call per page of dialogue and makes more,
 shorter voice requests.
 
+## Character colours (2026-12-16)
+
+While Listen is on, the word highlight takes the colour of whoever is
+speaking: the pill, its glow and the soft tint over the sentence change when
+the speaker changes and fade across (220 ms; they switch at once with reduced
+motion). The narrator keeps the theme's colour. Colours are the Okabe–Ito set
+(`SPEAKER_COLOURS` in `ReadAlong.tsx`), which people with any kind of colour
+blindness can tell apart, given in the order the characters first appear, so a
+character keeps their colour on every page. The player shows a dot and the
+speaker's name next to the speed, so colour is never the only cue (WCAG 1.4.1).
+In HTML books the word's own text is recoloured too, darkened toward black when
+the page text is dark so yellow never ends up on white paper (`legibleOn`).
+⋯ → **Colour each character** switches it off (`bw_cast_colours_<user>`);
+Hands-free always colours. Forced-colours mode keeps the system Highlight
+outline. Built with CSS Custom Highlight API + the existing pill, no DOM
+mutation. Never seen live with a real cast or on a phone.
+
 ## How it works
 
 Worked out just ahead of the voice, not as a batch over the whole book.
