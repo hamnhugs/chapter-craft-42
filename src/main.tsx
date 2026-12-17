@@ -3,6 +3,7 @@
 import "./lib/nativeShell";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { reloadIfNewBuild } from "./lib/lazyFresh";
 import "./index.css";
 // Workspace stylesheets. These are NOT cosmetic and each one fails silently if
 // it is missing — no console error, no build error, just a broken layout:
@@ -88,6 +89,14 @@ if ("serviceWorker" in navigator) {
     caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
   }
 }
+
+// Vite's own signal that a code file this build expects is gone (a deploy
+// happened while the page was open). Same answer as lib/lazyFresh.ts: move
+// onto the new build — never in the middle of an upload (holdReloads), and the
+// open tab comes back (lib/tabMemory.ts). The error itself still surfaces.
+window.addEventListener("vite:preloadError", () => {
+  void reloadIfNewBuild();
+});
 
 // Supabase OAuth can return either tokens or errors in the URL fragment.
 // HashRouter would interpret those fragments as routes and render 404,

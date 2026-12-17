@@ -18,6 +18,7 @@ import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
     }
 
     private lateinit var web: WebView
+    private var webGone = false
     private lateinit var tts: PhoneTts
     private var proxy: JavaScriptReplyProxy? = null
     private var pendingSession: JSONObject? = null
@@ -126,7 +128,9 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        // A view whose renderer is gone has nothing worth saving; the fresh
+        // one loads the start page.
+        if (!webGone) web.saveState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -158,7 +162,7 @@ class MainActivity : Activity() {
             HandsFreeService.instance?.stopSelf()
         }
         tts.shutdown()
-        web.destroy()
+        if (!webGone) web.destroy()
         super.onDestroy()
     }
 
@@ -306,6 +310,25 @@ class MainActivity : Activity() {
             val uri = request.url
             if (isSite(uri)) return false
             if (uri.scheme == "http" || uri.scheme == "https") openInTab(uri) else openExternal(uri)
+            return true
+        }
+
+        /**
+         * Android killed the page's renderer to free memory (likeliest while
+         * the file picker or camera is in front with a big book open), or it
+         * crashed. Unhandled, that takes the whole app down. Instead: drop the
+         * dead view, answer any open file picker so it is not left hanging,
+         * and start the page fresh; the site brings back the tab the person
+         * was on (src/lib/tabMemory.ts).
+         */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (view !== web) { (view.parent as? ViewGroup)?.removeView(view); view.destroy(); return true }
+            webGone = true
+            filesCallback?.onReceiveValue(null)
+            filesCallback = null
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+            recreate()
             return true
         }
     }

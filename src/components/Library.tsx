@@ -1,4 +1,4 @@
-import { lazyFresh } from "@/lib/lazyFresh";
+import { holdReloads, lazyFresh } from "@/lib/lazyFresh";
 import { paperSession } from "@/lib/paperSession";
 import VaultDropzone, { VaultDropOverlay, dragCarriesBooks } from "@/components/VaultDropzone";
 import React, { useRef, useState, useMemo, useEffect, useCallback, Suspense } from "react";
@@ -773,15 +773,21 @@ const Library: React.FC = () => {
     let nextIndex = 0;
     const workerCount = Math.min(MAX_CONCURRENT_UPLOADS, queue.length);
 
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (nextIndex < queue.length) {
-          const item = queue[nextIndex];
-          nextIndex += 1;
-          await processQueueItem(item);
-        }
-      }),
-    );
+    // A reload onto a new build would drop the picked files; it waits.
+    const releaseReloads = holdReloads();
+    try {
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextIndex < queue.length) {
+            const item = queue[nextIndex];
+            nextIndex += 1;
+            await processQueueItem(item);
+          }
+        }),
+      );
+    } finally {
+      releaseReloads();
+    }
 
     setIsUploading(false);
     setJustAdded(addedIds);

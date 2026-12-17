@@ -24,7 +24,40 @@ export async function newBuildIsOut(): Promise<boolean> {
   }
 }
 
-/** Reloads for the newer build. False when there is none, or we only just reloaded. */
+// Work a reload would destroy (a book upload: the picked file cannot survive
+// a reload). While any is running, a reload for a new build waits for it.
+let holds = 0;
+let reloadWaiting = false;
+
+function reloadNow() {
+  try {
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch { /* storage blocked */ }
+  window.location.reload();
+}
+
+/**
+ * Hold off reloading onto a new build until the returned release is called.
+ * Release is idempotent; the last release runs a reload that was waiting.
+ */
+export function holdReloads(): () => void {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (holds === 0 && reloadWaiting) {
+      reloadWaiting = false;
+      reloadNow();
+    }
+  };
+}
+
+/**
+ * Reloads for the newer build — at once, or as soon as held work finishes.
+ * False when there is none, or we only just reloaded.
+ */
 export async function reloadIfNewBuild(): Promise<boolean> {
   let last = 0;
   try {
@@ -32,11 +65,35 @@ export async function reloadIfNewBuild(): Promise<boolean> {
   } catch { /* storage blocked */ }
   if (Date.now() - last < RELOAD_GAP_MS) return false;
   if (!(await newBuildIsOut())) return false;
-  try {
-    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
-  } catch { /* storage blocked */ }
-  window.location.reload();
+  if (holds > 0) reloadWaiting = true;
+  else reloadNow();
   return true;
+}
+
+// How long the app must have been out of sight before coming back checks for
+// a new build. Short trips (a file picker, a glance at another app) skip it.
+const AWAY_MS = 10 * 60_000;
+
+/**
+ * Move onto a new build when the person comes back to the app, before they
+ * start anything — not later, when the first screen or library they open
+ * turns out to be missing (the old build's files are gone after a deploy)
+ * and the reload lands in the middle of what they were doing. The open tab
+ * survives the reload (lib/tabMemory.ts). Returns the cleanup.
+ */
+export function refreshOnReturn(): () => void {
+  let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (away >= AWAY_MS && holds === 0) void reloadIfNewBuild();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  return () => document.removeEventListener("visibilitychange", onVisibility);
 }
 
 /** React.lazy that survives a deploy: a failed chunk load reloads onto the new build. */

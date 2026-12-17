@@ -1,4 +1,4 @@
-import { loadPdfjs } from "@/lib/pdfjsLazy";
+import { loadPdfjs, openPdfBlob } from "@/lib/pdfjsLazy";
 /**
  * Book intake: what the app works out for itself the moment a file lands, so
  * the reader never has to.
@@ -223,11 +223,10 @@ export async function probePdf(source: File | Blob | string): Promise<PdfProbe> 
   try {
     // Loaded on demand (the title logic above stays importable without
     // pdf.js), with the worker built with the app.
-    const pdfjsLib = await loadPdfjs();
-    const task = typeof source === "string"
-      ? pdfjsLib.getDocument(source)
-      : pdfjsLib.getDocument({ data: await source.arrayBuffer() });
-    pdf = (await task.promise) as unknown as PdfDoc;
+    // A big picked file is read in ranges, not copied whole (pdfjsLazy.ts).
+    pdf = (typeof source === "string"
+      ? await (await loadPdfjs()).getDocument(source).promise
+      : await openPdfBlob(source)) as unknown as PdfDoc;
     const probe: PdfProbe = { ...empty, pageCount: pdf.numPages };
     try {
       const meta = await pdf.getMetadata();
