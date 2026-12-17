@@ -98,6 +98,30 @@ export function tokenizeWords(text: string): SourceWord[] {
   return out;
 }
 
+// Hyphen-minus and its Unicode look-alikes (hyphen, non-breaking hyphen).
+const HY = "\\-\\u2010\\u2011";
+// "in -es and -is": a hyphen opening a word (an affix, a list marker glued to
+// its word). Not before a digit — "-5" is "minus five".
+const LEADING_HYPHEN = new RegExp(`(^|[\\s(\\[{"'“‘/])[${HY}](?=\\p{L})`, "gu");
+// "pre- and post-war", or a line-break hyphen left by a PDF ("some-\\nthing").
+const TRAILING_HYPHEN = new RegExp(`(?<=\\p{L})[${HY}](?=[\\s)\\]}"'”’,;:.]|$)`, "gu");
+// A dash standing alone between spaces, or "--" / "---" as a typed em dash.
+const LONE_DASHES = new RegExp(`(^|\\s)[${HY}–—]+(?=\\s|$)|[${HY}]{2,}`, "gu");
+
+/**
+ * The text a voice is given for a slice of the page. Device voices take no
+ * SSML (Chrome reads the tags aloud) and say "dash" for a hyphen that isn't
+ * joining two words, so stray hyphens are blanked here. Every change keeps
+ * the length — a hyphen becomes a space or a comma — so boundary charIndex,
+ * word offsets and highlighting line up with the source exactly.
+ */
+export function speakableText(s: string): string {
+  return s
+    .replace(LONE_DASHES, (m, lead: string | undefined) => (lead ?? "") + "," + " ".repeat(m.length - (lead ?? "").length - 1))
+    .replace(LEADING_HYPHEN, (_m, lead: string) => lead + " ")
+    .replace(TRAILING_HYPHEN, " ");
+}
+
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/;
 
 /**
@@ -112,7 +136,7 @@ export function buildReadChunks(text: string, words: SourceWord[], from = 0, max
   const push = (lastExclusive: number) => {
     if (lastExclusive <= first) return;
     const offset = words[first].start;
-    chunks.push({ first, last: lastExclusive, text: text.slice(offset, words[lastExclusive - 1].end), offset });
+    chunks.push({ first, last: lastExclusive, text: speakableText(text.slice(offset, words[lastExclusive - 1].end)), offset });
     first = lastExclusive;
   };
   let clauseBreak = -1;
