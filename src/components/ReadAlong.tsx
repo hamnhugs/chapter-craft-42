@@ -102,11 +102,30 @@ const SLEEP_OPTIONS: Array<{ value: string; label: string }> = [
 type SleepTimer = { kind: "page" } | { kind: "time"; minutes: string; endsAt: number } | null;
 
 /**
- * Hands-free highlight colours, one per character in the order the book
- * introduced them. The Okabe–Ito set: told apart with any colour vision, and
- * all bright enough to read on a dimmed page. The narrator keeps the theme's.
+ * Speaker highlight colours, one per character in the order the book
+ * introduced them. The Okabe–Ito set: told apart with any colour vision, all
+ * bright enough to light a dimmed page and, multiplied over paper, dark
+ * enough to show on a white one. The narrator keeps the theme's colour.
  */
 const SPEAKER_COLOURS = ["#56B4E9", "#E69F00", "#CC79A7", "#009E73", "#F0E442", "#D55E00"];
+
+/**
+ * A speaker colour as text colour for the word in an HTML book: bright on a
+ * dark page, darkened toward black on a light one (yellow text on white paper
+ * would vanish). The page's own text colour says which it is.
+ */
+function legibleOn(range: Range, colour: string): string {
+  const node = range.startContainer;
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  const view = el?.ownerDocument.defaultView;
+  const css = el && view ? view.getComputedStyle(el).color : "";
+  // Browsers report rgb()/rgba(); anything else, leave the colour as it is.
+  const rgb = css.startsWith("rgb") ? css.match(/[\d.]+/g) : null;
+  if (!rgb || rgb.length < 3) return colour;
+  const [r, g, b] = rgb.slice(0, 3).map(Number);
+  const darkText = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+  return darkText ? `color-mix(in oklab, ${colour} 55%, black)` : colour;
+}
 
 const prefersReducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -250,7 +269,8 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
             : "Character voices: no other voices are available for the cast.");
         }
       },
-      ask: () => askOnRef.current,
+      // Hands-free means nobody is there to answer: the cast is chosen for them.
+      ask: () => askOnRef.current && !handsFreeRef.current,
       choose: (member, line) => {
         void voiceCatalog();
         return new Promise((done) => {
@@ -305,6 +325,14 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
   const [speaker, setSpeaker] = useState<string | null>(null);
   const speakerRef = useRef<string | null>(null);
   const castRef = useRef<CastMember[]>([]);
+  // Each character's words lit in their own colour, in Listen and hands-free.
+  const coloursPrefKey = `bw_cast_colours_${user?.id ?? "anon"}`;
+  const [coloursOn, setColoursOn] = useState(true);
+  useEffect(() => {
+    try { setColoursOn(localStorage.getItem(coloursPrefKey) !== "0"); } catch { /* private mode */ }
+  }, [coloursPrefKey]);
+  const coloursOnRef = useRef(coloursOn);
+  coloursOnRef.current = coloursOn;
   const speakerColour = useCallback((name: string | null): string | null => {
     if (!name) return null;
     const i = castRef.current.findIndex((m) => m.name === name);
@@ -360,13 +388,15 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     if (!src || !pill || !w) return;
     const range = src.map.rangeFor(w.start, w.end);
     const primary = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim();
-    // Hands-free: the highlight is the speaker's colour, the narrator's the theme's.
-    const lit = handsFreeRef.current ? speakerColour(speakerRef.current) : null;
+    // A character's words are lit in their colour; the narrator's in the theme's.
+    const lit = coloursOnRef.current || handsFreeRef.current ? speakerColour(speakerRef.current) : null;
     pill.tint(lit);
     const s0 = sentenceStartOf(src.words, index);
     const s1 = nextSentenceStart(src.words, index);
     const sentence = src.map.rangeFor(src.words[s0].start, src.words[s1 < 0 ? src.words.length - 1 : s1 - 1].end);
-    const tint = primary ? `hsl(${primary} / 0.14)` : "rgba(128,128,128,0.16)";
+    const tint = lit
+      ? `color-mix(in oklab, ${lit} 18%, transparent)`
+      : primary ? `hsl(${primary} / 0.14)` : "rgba(128,128,128,0.16)";
     if (propsRef.current.mode === "html") {
       const iframe = propsRef.current.iframeRef.current;
       if (!iframe) return;
@@ -374,7 +404,7 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
       const rect = pill.place(range, { x: f.left, y: f.top });
       if (iframe.contentDocument) {
         // Theme's primary, read live so a theme switch recolours mid-read.
-        paintWordText(iframe.contentDocument, range, lit ?? (primary ? `hsl(${primary})` : "Highlight"));
+        paintWordText(iframe.contentDocument, range, lit ? legibleOn(range, lit) : (primary ? `hsl(${primary})` : "Highlight"));
         paintSentence(iframe.contentDocument, sentence, tint);
       }
       const win = iframe.contentWindow;
@@ -735,7 +765,14 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     if (status === "idle") { setHandsFree(false); setSource(null); speakerRef.current = null; setSpeaker(null); }
   }, [status]);
   const dimmed = handsFree && active;
-  useWakeLock(dimmed);
+  useWakeLock(dimmed, (why) => {
+    toast.info(
+      why === "denied"
+        ? "Your phone wouldn't let me keep the screen on. Battery Saver blocks it — turn it off, or plug in, and the screen will stay awake."
+        : "This browser can't keep the screen on. Set a longer screen timeout in your phone's Display settings.",
+      { duration: 9000 },
+    );
+  });
   useEffect(() => {
     if (!dimmed) return;
     const root = document.documentElement;
@@ -754,10 +791,11 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     // textVersion: a re-rendered page is a new host to dim.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dimmed, textVersion, mode]);
-  // The speaker changed: recolour the word already lit.
+  // The speaker changed (or the colours were switched): recolour the word already lit.
   useEffect(() => {
-    if (dimmed && currentWordRef.current >= 0) placeWord(currentWordRef.current, false);
-  }, [dimmed, speaker, placeWord]);
+    if (active && currentWordRef.current >= 0) placeWord(currentWordRef.current, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dimmed, speaker, coloursOn, placeWord]);
 
   const changeVoice = (next: ReadAlongVoice) => {
     setVoiceOverride(next.engine === counselVoice.engine && next.inworldVoiceId === counselVoice.inworldVoiceId ? null : next);
@@ -784,6 +822,12 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     setAskOn(on);
     askOnRef.current = on;
     try { localStorage.setItem(askPrefKey, on ? "1" : "0"); } catch { /* private mode */ }
+  };
+
+  const toggleColours = (on: boolean) => {
+    setColoursOn(on);
+    coloursOnRef.current = on;
+    try { localStorage.setItem(coloursPrefKey, on ? "1" : "0"); } catch { /* private mode */ }
   };
 
   const toggleCast = (on: boolean) => {
@@ -973,7 +1017,13 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
         >
           {rate}×
         </button>
-        {!compact && (
+        {/* Who is speaking, in words as well as colour (never colour alone). */}
+        {speaker && coloursOn && !dimmed ? (
+          <span className="ml-2 flex items-center gap-1.5 min-w-0 text-xs text-on-surface-variant" title={`${speaker} is speaking`}>
+            <span className="ra-speaker-dot" style={{ background: speakerColour(speaker) ?? undefined }} aria-hidden />
+            <span className="truncate">{speaker}</span>
+          </span>
+        ) : !compact && (
           <span className="ml-2 truncate text-xs text-on-surface-variant">
             {mode === "pdf" ? `Listening · page ${page}` : "Listening"}
           </span>
@@ -1063,6 +1113,15 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
                 >
                   <span className="flex-1">Character voices</span>
                 </DropdownMenuCheckboxItem>
+                {castOn && (
+                  <DropdownMenuCheckboxItem
+                    checked={coloursOn}
+                    onCheckedChange={(v) => toggleColours(v === true)}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    <span className="flex-1">Colour each character</span>
+                  </DropdownMenuCheckboxItem>
+                )}
                 {castOn && (
                   <DropdownMenuCheckboxItem
                     checked={askOn}
