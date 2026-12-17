@@ -6,6 +6,10 @@ on:
     tags:
       - 'apk-*'
 
+# Publishing the release needs write access; the repo's default token is read-only.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
