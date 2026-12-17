@@ -1,4 +1,4 @@
-import { lazyFresh, lazyFreshPreload, whenIdle } from "@/lib/lazyFresh";
+import { lazyFresh, lazyFreshPreload, refreshOnReturn, whenIdle } from "@/lib/lazyFresh";
 import React, { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
 import ChatPanel from "@/components/ChatPanel";
@@ -171,6 +171,9 @@ const Index: React.FC = () => {
   // Android keyboard up → the dock steps aside (styles/arena.css).
   useKeyboardOpen();
   useEffect(() => warmTabs(), []);
+  // Back after a while away (overnight, say): if a new build went out
+  // meanwhile, move onto it now, before the first upload trips over it.
+  useEffect(() => refreshOnReturn(), []);
 
   const barButton =
     "text-primary hover:bg-primary/10 transition-all duration-200 p-2 rounded-lg active:scale-95 flex items-center";

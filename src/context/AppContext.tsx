@@ -1,4 +1,5 @@
 import { cameraTrip, paperSession } from "@/lib/paperSession";
+import { recallTab, rememberTab } from "@/lib/tabMemory";
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -340,9 +341,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Home is the middle of the dock: Chat. It works from the first second
   // (no book, no notebook and no API key required), which the Library — empty
   // for a new account — does not.
-  // One exception: a reload forced by a trip to the phone's camera app puts
-  // the reader back on the Read tab, where they were (lib/paperSession.ts).
-  const [activeTab, setActiveTab] = useState<TabId>(() => (cameraTrip.recover() ? "viewer" : "chat"));
+  // Exceptions: a reload forced by a trip to the phone's camera app puts the
+  // reader back on the Read tab, where they were (lib/paperSession.ts); any
+  // other reload goes back to the tab the person was on (lib/tabMemory.ts).
+  const [activeTab, setActiveTab] = useState<TabId>(() => (cameraTrip.recover() ? "viewer" : recallTab() ?? "chat"));
+  useEffect(() => rememberTab(activeTab), [activeTab]);
   const [wikis, setWikis] = useState<Wiki[]>([]);
   const [activeWikiId, setActiveWikiId] = useState<string | null>(null);
   // Full ordered loaded set — invariant: activeWikiIds[0] === activeWikiId.
