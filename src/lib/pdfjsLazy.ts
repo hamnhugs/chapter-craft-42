@@ -29,3 +29,43 @@ export function loadPdfjs(): Promise<PdfJs> {
   }
   return loading;
 }
+
+/** Files above this are read in ranges instead of copied into memory whole. */
+export const RANGE_READ_MIN_BYTES = 6 * 1024 * 1024;
+
+/**
+ * Open a PDF from a picked file without holding a copy of all of it.
+ *
+ * `getDocument({ data: await file.arrayBuffer() })` puts the whole book in
+ * the page's memory (and once more in the worker). On a phone, a big book
+ * held like that while the file picker or another app is in front is what
+ * gets the page killed and reloaded. A File is backed by the disk, so for big
+ * files pdf.js asks for the byte ranges it needs (the cross-reference table,
+ * page one) and only those are read.
+ * https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib.html
+ *
+ * Only reading for the title, cover and page count goes through here; the
+ * whole file is still what gets uploaded and split into chapters.
+ */
+export async function openPdfBlob(file: Blob) {
+  const lib = await loadPdfjs();
+  if (file.size <= RANGE_READ_MIN_BYTES) {
+    return lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  }
+  const first = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+  class BlobRange extends lib.PDFDataRangeTransport {
+    requestDataRange(begin: number, end: number) {
+      file.slice(begin, end).arrayBuffer().then(
+        (buf) => this.onDataRange(begin, new Uint8Array(buf)),
+        () => this.abort(),
+      );
+    }
+  }
+  const range = new BlobRange(file.size, first);
+  try {
+    return await lib.getDocument({ range, disableAutoFetch: true, disableStream: true }).promise;
+  } catch {
+    // An odd file the range reader cannot make sense of: the old way.
+    return lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  }
+}

@@ -1,5 +1,6 @@
 import { cameraTrip, paperSession } from "@/lib/paperSession";
 import { recallTab, rememberTab } from "@/lib/tabMemory";
+import { RESUMABLE_MIN_BYTES, uploadResumable } from "@/lib/resumableUpload";
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -1061,11 +1062,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? "application/pdf"
         : "application/octet-stream");
 
-      const { error: uploadError } = await supabase.storage
-        .from("book-pdfs")
-        .upload(uploadPath, blob, { contentType: uploadContentType, upsert: true });
+      // Big books go up in resumable 6 MB pieces (lib/resumableUpload.ts);
+      // if that route fails for any reason, the one-shot upload still runs.
+      let sent = false;
+      if (blob.size > RESUMABLE_MIN_BYTES) {
+        try {
+          await uploadResumable(blob, { bucket: "book-pdfs", path: uploadPath, contentType: uploadContentType, upsert: true });
+          sent = true;
+        } catch (err) {
+          console.warn("Resumable upload failed; sending in one piece", err);
+        }
+      }
+      if (!sent) {
+        const { error: uploadError } = await supabase.storage
+          .from("book-pdfs")
+          .upload(uploadPath, blob, { contentType: uploadContentType, upsert: true });
 
-      if (uploadError) throw uploadError;
+        if (uploadError) throw uploadError;
+      }
 
       if (existingRow?.file_name) {
         const stalePaths = getStoragePathsForBook(user.id, finalBookId, existingRow.file_name)
