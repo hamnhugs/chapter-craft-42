@@ -481,8 +481,12 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Covered app is linked and that `covered` reads and changes it, at once and
   // with Covered's own numbers (+552). The default build carries every tool,
   // so it carries this line; a real turn carries it only while Covered is linked.
-  const BASELINE_LENGTH = 26090;
-  const BASELINE_DIGEST = "d221ff42";
+  // Re-captured 2026-12-10 (later the same day): the Covered line now also says a
+  // question about the user's own money is answered from `covered` first, not by
+  // searching notebooks, goals, files or books (+268). Measured live: "what do I
+  // pay a month" was researched through notebooks with the tool offered and unused.
+  const BASELINE_LENGTH = 26358;
+  const BASELINE_DIGEST = "986489d5";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

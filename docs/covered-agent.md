@@ -109,3 +109,18 @@ its place. To try the link in a real browser, run Covered on another port.
 - A real phone, and voice (hands-free) turns.
 - Any Covered other than the local one: not a published one, not one with a real database behind
   Lovable Cloud.
+
+## Getting the model to reach for it
+
+First live turn (2026-12-10, signed in, Deep Research on): "what do I pay a month" was answered
+by searching notebooks, goals and workspace files; `covered` was offered and never called. Two
+changes followed, both in the prompt:
+
+- The Covered line (`buildChatSystemPrompt.ts`) says a question about the user's own money is
+  answered from `covered`, called first, and that notebooks, goals, files and books are not where
+  it lives.
+- Deep Research (`deepResearchPrompt.ts`, `linkedApps`) says, only while a linked app's tool
+  rides the turn, that a question about the user's own records in that app is not a research
+  question: ask the app first and answer in a sentence or two.
+
+Not yet confirmed with a real model after the change.
