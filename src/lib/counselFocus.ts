@@ -47,7 +47,9 @@ export type NeuronChoice =
   | { kind: "chain"; ids: string[] };
 
 export type LoadAction =
-  | { kind: "shelf"; shelfId: string; neurons: NeuronChoice }
+  /** `excludedIds`: shelf books left out — what the Library's book picker
+   *  sends when only some of a shelf's books were chosen. */
+  | { kind: "shelf"; shelfId: string; neurons: NeuronChoice; excludedIds?: string[] }
   | { kind: "books"; bookIds: string[]; neurons: NeuronChoice }
   /** A book from the Vault. `alongside` keeps the loaded books and only
    *  opens the reader; otherwise the selection is replaced (cleared — the
@@ -111,7 +113,11 @@ export function applyLoad(prev: FocusState, action: LoadAction): LoadOutcome {
 
   switch (action.kind) {
     case "shelf":
-      selection = withMode({ shelfId: action.shelfId, bookIds: [], excludedIds: [] }, prev.selection);
+      selection = withMode({
+        shelfId: action.shelfId,
+        bookIds: [],
+        excludedIds: Array.from(new Set(action.excludedIds ?? [])).filter(Boolean).sort(),
+      }, prev.selection);
       wikiIds = nextWikis(prev.wikiIds, action.neurons);
       break;
     case "books": {
