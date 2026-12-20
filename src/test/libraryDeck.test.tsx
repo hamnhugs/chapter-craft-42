@@ -14,8 +14,8 @@ import type { BookFolder } from "@/lib/bookFolders";
  * together — books, shelves, the notebook — because each of these was a way
  * the old layout confused people:
  *   - looking at a shelf must not load it;
- *   - "Ask Chat" loads exactly the open shelf and KEEPS the notebook (no
- *     dialog in between);
+ *   - "Ask Chat" lets you choose which of the open shelf's books go (on the
+ *     shelf itself, no dialog), then loads that shelf and KEEPS the notebook;
  *   - a shelf's contents are the truth, whatever is typed in the search box;
  *   - opening a book to read leaves what Chat has loaded alone.
  */
@@ -91,6 +91,15 @@ const openShelf = async (name: string) => {
 };
 const button = (name: string) => Array.from(host.querySelectorAll("button")).find((b) => b.textContent!.includes(name))!;
 const slots = () => host.querySelector("[data-deck-body]")!;
+const pickTiles = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".cc-pick"));
+/** Press the confirm button and let the lift-off finish. */
+const confirm = async () => {
+  vi.useFakeTimers();
+  try {
+    await act(async () => { host.querySelector<HTMLButtonElement>(".cc-pick-go")!.click(); });
+    await act(async () => { vi.advanceTimersByTime(400); });
+  } finally { vi.useRealTimers(); }
+};
 
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -158,10 +167,14 @@ describe("one shelf is open at a time", () => {
 });
 
 describe("Ask Chat takes the open shelf and keeps the notebook", () => {
-  it("loads the shelf with the notebook untouched — nothing is asked on the way", async () => {
+  it("loads the shelf with the notebook untouched once the books are confirmed", async () => {
     await mount();
     await openShelf("Stoics");
     await act(async () => { button("Ask Chat").click(); });
+    // Choosing comes first: nothing is loaded yet.
+    expect(app.loadFocus).not.toHaveBeenCalled();
+    expect(pickTiles().map((t) => t.getAttribute("aria-pressed"))).toEqual(["true", "true"]);
+    await confirm();
     expect(app.loadFocus).toHaveBeenCalledWith({ kind: "shelf", shelfId: "s1", neurons: { kind: "keep" } });
   });
 
@@ -277,5 +290,74 @@ describe("the Library page around the deck", () => {
 
   it("gives the deck the whole library as well as the search results", () => {
     expect(LIBRARY).toContain("allBooks={sortedBooks}");
+  });
+});
+
+describe("choosing which of a shelf's books go to Chat", () => {
+  const BIG = Array.from({ length: 10 }, (_, i) => book(`k${i + 1}`, ["s9"]));
+  const BIG_SHELVES = [...SHELVES, shelf("s9", "Big")];
+
+  it("sends only the books left picked — the rest ride as left out", async () => {
+    await mount();
+    await openShelf("Stoics");
+    await act(async () => { button("Ask Chat").click(); });
+    await act(async () => { pickTiles()[1].click(); });
+    expect(pickTiles()[1].getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector(".cc-pick-count")!.textContent).toBe("1");
+    await confirm();
+    expect(app.loadFocus).toHaveBeenCalledWith({
+      kind: "shelf", shelfId: "s1", neurons: { kind: "keep" }, excludedIds: ["b2"],
+    });
+  });
+
+  it("cannot send nothing, and Cancel puts the shelf back without loading", async () => {
+    await mount();
+    await openShelf("Stoics");
+    await act(async () => { button("Ask Chat").click(); });
+    await act(async () => { button("None").click(); });
+    expect(host.querySelector<HTMLButtonElement>(".cc-pick-go")!.disabled).toBe(true);
+    await act(async () => { button("Cancel").click(); });
+    expect(pickTiles()).toHaveLength(0);
+    expect(host.querySelector("[data-deck-card]")).toBeTruthy();
+    expect(app.loadFocus).not.toHaveBeenCalled();
+  });
+
+  it("Escape leaves the choice", async () => {
+    await mount();
+    await openShelf("Stoics");
+    await act(async () => { button("Ask Chat").click(); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(pickTiles()).toHaveLength(0);
+  });
+
+  it("holds at eight on a bigger shelf and refuses a ninth", async () => {
+    await mount({ books: [...BOOKS, ...BIG], allBooks: [...BOOKS, ...BIG], shelves: BIG_SHELVES });
+    await openShelf("Big");
+    await act(async () => { button("Ask Chat").click(); });
+    const pressed = () => pickTiles().filter((t) => t.getAttribute("aria-pressed") === "true").length;
+    expect(pickTiles()).toHaveLength(10);
+    expect(pressed()).toBe(8);
+    const out = pickTiles().find((t) => t.getAttribute("aria-pressed") === "false")!;
+    await act(async () => { out.click(); });
+    expect(pressed()).toBe(8);
+    expect(out.hasAttribute("data-refused")).toBe(true);
+    expect(host.querySelector(".cc-pick-line")!.textContent).toContain("8 at a time");
+  });
+
+  it("starts from what Chat already has of the shelf", async () => {
+    app.loaded = { shelfId: "s1", bookIds: [], excludedIds: ["b1"] };
+    await mount();
+    await act(async () => { button("Open Chat").click(); });
+    expect(pickTiles().map((t) => t.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    // Unchanged, the button still just opens the chat.
+    expect(host.querySelector(".cc-pick-go")!.textContent).toContain("Open Chat");
+  });
+
+  it("goes straight to Chat when the shelf has one book — nothing to choose", async () => {
+    await mount();
+    await openShelf("Design");
+    await act(async () => { button("Ask Chat").click(); });
+    expect(pickTiles()).toHaveLength(0);
+    expect(app.loadFocus).toHaveBeenCalledWith({ kind: "shelf", shelfId: "s2", neurons: { kind: "keep" } });
   });
 });

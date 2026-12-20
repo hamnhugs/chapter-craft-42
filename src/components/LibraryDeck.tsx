@@ -266,6 +266,55 @@ const BookCardTile: React.FC<{
 });
 BookCardTile.displayName = "BookCardTile";
 
+/**
+ * A shelf card while books are being chosen for Chat: one tap toggles it in
+ * or out. It is a toggle button (aria-pressed), not a checkbox in a form —
+ * the whole card is the target, so a thumb never has to find a small box.
+ * `--i` staggers the deal-in; `data-burst` replays the pick flourish.
+ */
+const PickTile: React.FC<{
+  card: CardEntry;
+  index: number;
+  picked: boolean;
+  /** Set for a moment when a pick was refused (the shelf is full). */
+  refused: boolean;
+  onToggle: (id: string) => void;
+}> = React.memo(({ card, index, picked, refused, onToggle }) => {
+  const { book, tier } = card;
+  return (
+    <button
+      type="button"
+      className="cc-card cc-pick w-full"
+      data-tier={tier.id}
+      data-compact
+      data-picked={picked || undefined}
+      data-refused={refused || undefined}
+      aria-pressed={picked}
+      aria-label={`${book.title}${picked ? " — going to Chat" : " — left out"}`}
+      style={{ "--i": index } as React.CSSProperties}
+      onClick={() => onToggle(book.id)}
+    >
+      <span className="cc-pick-badge" aria-hidden>
+        <span className="material-symbols-outlined">check</span>
+      </span>
+      <span className="cc-card-face">
+        <span className="cc-card-art"><CardArt book={book} /></span>
+        <span className="cc-card-name">{book.title}</span>
+      </span>
+    </button>
+  );
+});
+PickTile.displayName = "PickTile";
+
+/** A short buzz under the thumb where the device has one (Android); a no-op
+ *  everywhere else, and never when motion is turned down. */
+function tick(ms = 8) {
+  try {
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    navigator.vibrate?.(ms);
+  } catch { /* not allowed here */ }
+}
+
 /** Downscale a picked image to a cover-sized JPEG. */
 async function imageToCover(file: File): Promise<Blob | null> {
   try {
@@ -766,9 +815,79 @@ const LibraryDeck: React.FC<{
     toast.success(`Summarizing ${missing.length} book${missing.length === 1 ? "" : "s"} — one at a time; progress shows on each card.`);
   };
 
-  const askCounsel = () => {
-    if (shelf) void loadFocus({ kind: "shelf", shelfId: shelf.id, neurons: { kind: "keep" } });
+  // ── Choosing which of the shelf's books go to Chat ───────────────────
+  // "Ask Chat" opens the choice on the shelf itself: the books stay where
+  // they are and become toggles, and the button becomes "Ask Chat · n".
+  // Nothing loads until that is pressed. A one-book shelf has nothing to
+  // choose, so it goes straight.
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [refusedId, setRefusedId] = useState<string | null>(null);
+  const [launching, setLaunching] = useState(false);
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
+  const deckIds = useMemo(() => deckCards.map((c) => c.book.id), [deckCards]);
+  const pickLimit = Math.min(SLOTS, deckIds.length);
+  // Leaving the shelf (or searching) ends the choice — it belonged to that shelf.
+  useEffect(() => { setPicking(false); setLaunching(false); }, [deckId, filtered]);
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPicking(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
+  useEffect(() => {
+    if (!refusedId) return;
+    const t = window.setTimeout(() => setRefusedId(null), 420);
+    return () => window.clearTimeout(t);
+  }, [refusedId]);
+
+  const send = (ids: string[]) => {
+    if (!shelf) return;
+    const keep = new Set(ids);
+    const excludedIds = deckIds.filter((id) => !keep.has(id));
+    void loadFocus(excludedIds.length > 0
+      ? { kind: "shelf", shelfId: shelf.id, neurons: { kind: "keep" }, excludedIds }
+      : { kind: "shelf", shelfId: shelf.id, neurons: { kind: "keep" } });
   };
+  const askCounsel = () => {
+    if (!shelf) return;
+    if (deckIds.length <= 1) { send(deckIds); return; }
+    // Start from what Chat already has of this shelf; otherwise the first
+    // eight, which is every book on most shelves.
+    const excluded = new Set(loaded.excludedIds);
+    const start = inCounsel ? deckIds.filter((id) => !excluded.has(id)) : deckIds;
+    setPicked(start.slice(0, SLOTS));
+    setLaunching(false);
+    setPicking(true);
+    tick(6);
+  };
+  const togglePick = (id: string) => {
+    if (launching) return;
+    if (pickedSet.has(id)) { setPicked((p) => p.filter((x) => x !== id)); tick(); return; }
+    if (picked.length >= SLOTS) { setRefusedId(id); tick(24); return; }
+    setPicked((p) => [...p, id]);
+    tick();
+  };
+  const allPicked = picked.length >= pickLimit;
+  const pickAll = () => { setPicked(allPicked ? [] : deckIds.slice(0, SLOTS)); tick(); };
+  const confirmPick = () => {
+    if (picked.length === 0 || launching) return;
+    const ids = picked;
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // The picked cards lift off the shelf, then Chat opens. Short enough to
+    // feel like one gesture, long enough to see where the books went.
+    if (reduce || typeof window === "undefined") { setPicking(false); send(ids); return; }
+    setLaunching(true);
+    tick(12);
+    window.setTimeout(() => { setPicking(false); setLaunching(false); send(ids); }, 260);
+  };
+  const pickedChanged = inCounsel
+    ? (() => {
+        const excluded = new Set(loaded.excludedIds);
+        const now = deckIds.filter((id) => !excluded.has(id));
+        return now.length !== picked.length || now.some((id) => !pickedSet.has(id));
+      })()
+    : true;
   const toCollection = () => collectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // Empty slots fill the row out to eight. A phone shows four to a row, so
@@ -850,13 +969,19 @@ const LibraryDeck: React.FC<{
                       className="w-full max-w-xs rounded-lg bg-surface-container-high border border-outline-variant/40 px-2 py-1 text-sm font-bold text-foreground"
                     />
                   </form>
+                ) : picking ? (
+                  <p className="cc-pick-line flex-1 min-w-0 truncate text-xs font-bold text-foreground" data-refused={refusedId ? true : undefined} aria-live="polite">
+                    {refusedId
+                      ? `Chat reads ${SLOTS} at a time — take one out first.`
+                      : `Tap books to choose · ${picked.length} of ${pickLimit}`}
+                  </p>
                 ) : (
                   <p className="flex-1 min-w-0 truncate text-xs text-on-surface-variant">
                     {shelf
                       ? deckCards.length === 0
                         ? "Empty shelf. Tap a book below, then “Add to " + shelf.name + "”."
                         : deckCards.length > SLOTS
-                          ? `${deckCards.length} books. Chat reads ${SLOTS} at a time — pick which in the chat.`
+                          ? `${deckCards.length} books. Chat reads ${SLOTS} at a time — Ask Chat lets you pick which.`
                           : `${deckCards.length} of ${SLOTS} — the books Chat reads together.`
                       : deckId === UNFINISHED_ID
                         ? "Paper books you are still scanning."
@@ -865,7 +990,13 @@ const LibraryDeck: React.FC<{
                         : "Filled in for you: the books you are part-way through."}
                   </p>
                 )}
-                {shelf && !renaming && (
+                {picking && (
+                  <button type="button" className="cc-btn3d shrink-0" data-tone="quiet" data-size="sm" onClick={pickAll}>
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden>{allPicked ? "remove_done" : "done_all"}</span>
+                    {allPicked ? "None" : deckIds.length > SLOTS ? `First ${SLOTS}` : "All"}
+                  </button>
+                )}
+                {shelf && !renaming && !picking && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button type="button" className="cc-tap-44 shrink-0 w-9 h-9 grid place-items-center rounded-lg text-on-surface-variant hover:text-foreground hover:bg-surface-container-highest" aria-label={`More for shelf ${shelf.name}`} title="Shelf options">
@@ -891,14 +1022,22 @@ const LibraryDeck: React.FC<{
                 )}
               </div>
               {(deckCards.length > 0 || empties > 0) && (
-                <div className="cc-shelf-rows grid grid-cols-4 sm:grid-cols-8 gap-x-2.5 pt-1.5 pl-1.5">
+                <div
+                  className="cc-shelf-rows grid grid-cols-4 sm:grid-cols-8 gap-x-2.5 pt-1.5 pl-1.5"
+                  data-picking={picking || undefined}
+                  data-launching={launching || undefined}
+                  role={picking ? "group" : undefined}
+                  aria-label={picking ? `Books on ${shelf?.name} — tap to choose which go to Chat` : undefined}
+                >
                   {Array.from({ length: phoneRows }, (_, i) => (
                     <span key={`plank-${i}`} className="cc-plank" style={{ gridRow: `${i + 1} / ${i + 2}` }} data-phone-only={i >= wideRows || undefined} aria-hidden />
                   ))}
-                  {deckCards.map((c) => (
+                  {deckCards.map((c, i) => (picking ? (
+                    <PickTile key={c.book.id} card={c} index={i} picked={pickedSet.has(c.book.id)} refused={refusedId === c.book.id} onToggle={togglePick} />
+                  ) : (
                     <BookCardTile key={c.book.id} card={c} compact busy={busyByBook.get(c.book.id)} shelf={openShelf} actions={actions} />
-                  ))}
-                  {Array.from({ length: empties }, (_, i) => (
+                  )))}
+                  {!picking && Array.from({ length: empties }, (_, i) => (
                     <button
                       key={`empty-${i}`}
                       type="button"
@@ -917,7 +1056,28 @@ const LibraryDeck: React.FC<{
             {/* The one button that takes these books to Chat; the line under it names the notebook that goes along.
                 A shelf only: "Reading now" is a view of what's in progress, not
                 something to hand to Chat. */}
-            {shelf && (
+            {shelf && picking && (
+            <div className="cc-deck-go" data-picking>
+              <button
+                type="button"
+                className="cc-btn3d cc-pick-go w-full"
+                data-tone="accent"
+                data-size="lg"
+                disabled={picked.length === 0 || launching}
+                onClick={confirmPick}
+                aria-label={`Ask Chat about ${picked.length} book${picked.length === 1 ? "" : "s"}`}
+              >
+                <span className="material-symbols-outlined" aria-hidden>psychology</span>
+                {inCounsel && !pickedChanged ? "Open Chat" : "Ask Chat"}
+                {/* Keyed by the count so every change replays the bump. */}
+                <span key={picked.length} className="cc-pick-count" aria-hidden>{picked.length}</span>
+              </button>
+              <button type="button" className="cc-btn3d w-full" data-tone="quiet" data-size="sm" disabled={launching} onClick={() => setPicking(false)}>
+                Cancel
+              </button>
+            </div>
+            )}
+            {shelf && !picking && (
             <div className="cc-deck-go">
               <button type="button" className="cc-btn3d w-full" data-tone="accent" data-size="lg" disabled={deckCards.length === 0} onClick={askCounsel}>
                 <span className="material-symbols-outlined" aria-hidden>psychology</span>
