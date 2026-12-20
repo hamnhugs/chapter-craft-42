@@ -87,3 +87,13 @@ listening for after the redeploy:
 - **Other providers** (ElevenLabs v3, Cartesia Sonic, Hume Octave). None is a
   clear step up from Inworld TTS-2 for this use, and each costs more or would
   need a second key.
+
+## The same voice in Equilibrium (2026-12-10)
+
+Settings → Voice → **Use in Equilibrium** (shown once an Inworld key and voice are set) copies a
+code: `eqvoice1.` + base64url JSON `{k: key, v: voice, m: model, d: delivery, r: direction}`,
+made by `equilibriumVoiceCode` in `src/lib/inworldTts.ts`. Pasted in Equilibrium (Settings → The
+coach's voice), its coach reads replies in this voice. Equilibrium calls Inworld straight from the
+browser (Inworld allows it) and keeps the code on that device only; nothing on this side's server
+changes. Equilibrium's reader is `src/coach/inworld.ts` (`parseVoiceLink`) in
+`~/Work/program-launchpad`: change both together.
