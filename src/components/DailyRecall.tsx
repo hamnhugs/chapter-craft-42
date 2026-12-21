@@ -136,7 +136,7 @@ const DailyRecall: React.FC<{
                       </span>
                       {bookId && (
                         <button
-                          onClick={() => { onClose(); openPassage(app, bookId, firstLoc.page); }}
+                          onClick={() => { onClose(); openPassage(app, bookId, firstLoc.page, firstLoc.quote); }}
                           className="text-primary font-semibold hover:underline"
                         >
                           Open page

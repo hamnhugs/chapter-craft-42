@@ -199,6 +199,9 @@ function figureCandidateFields(
   };
 }
 
+/** Notes create_wiki saves in one call (a list turned into a notebook). */
+export const CREATE_WIKI_NOTES_MAX = 40;
+
 /** How long detect_chapters waits before answering "still running". */
 export const DETECT_CHAPTERS_WAIT_MS = 90_000;
 
@@ -1027,7 +1030,7 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "create_wiki",
-      description: "Create a new notebook — at the top level, or inside another notebook when parent_id is given (notebooks nest three levels deep at most). Optionally make it the active notebook immediately.",
+      description: "Create a new notebook — at the top level, or inside another notebook when parent_id is given (notebooks nest three levels deep at most). Optionally make it the active notebook immediately. To turn a list drawn from the books into a notebook in ONE call (\"list the X in this book and save them to a notebook called Y, then open it\"), pass notes — one note per list item, each anchored with a locator so the notebook shows a link beside every item that jumps to that exact passage in the book — and open:true to show it when done.",
       parameters: {
         type: "object",
         properties: {
@@ -1036,6 +1039,30 @@ export const CHAT_TOOL_DEFINITIONS = [
           parent_id: { type: "string", description: "Id of the notebook to create this one INSIDE (from list_wikis). Omit for a top-level notebook." },
           color: { type: "string", description: "Cover color: violet, blue, sky, green, amber, red, pink or purple — or a #rrggbb hex. Omit for violet." },
           activate: { type: "boolean", description: "If true, set this as active after creation. Default true." },
+          notes: {
+            type: "array",
+            description: `Optional, up to ${CREATE_WIKI_NOTES_MAX}: notes to save into the new notebook straight away, in the order they appear in the book. Each is one note: {title, summary, content, locators:[{chapter_id, quote}]} — quote = 8-160 chars of the passage's exact wording, found with search_book_text or get_chapter_text. Needs activate (the default).`,
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                summary: { type: "string" },
+                content: { type: "string" },
+                tags: { type: "array", items: { type: "string" } },
+                locators: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { chapter_id: { type: "string" }, quote: { type: "string" } },
+                    required: ["chapter_id", "quote"],
+                  },
+                },
+                unanchored: { type: "boolean" },
+              },
+              required: ["title", "content"],
+            },
+          },
+          open: { type: "boolean", description: "Show the new notebook on screen when done (same as open_view). Use when the user asks to see or open it." },
         },
         required: ["name"],
       },
@@ -4638,9 +4665,49 @@ export async function executeChatTool(
         } else if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("wiki-active-changed"));
         }
+        const newId = String((data as any).id);
+        // A list straight into the new notebook: each note goes through
+        // create_memory_entry itself (its permission, Off the record, locator
+        // verification), newest-first display order means saving the LAST
+        // item first so the notebook reads in book order.
+        const rawNotes = Array.isArray(args.notes) ? args.notes.filter((n: unknown) => n && typeof n === "object") : [];
+        const saved: Array<{ title: string; entry_id: string; anchored?: false }> = [];
+        const failed: Array<{ title: string; error: string }> = [];
+        let notesNote: string | undefined;
+        if (rawNotes.length > 0 && !activate) {
+          notesNote = "Notes were not saved: they need the new notebook to be active (leave activate on).";
+        } else if (rawNotes.length > 0) {
+          const list = rawNotes.slice(0, CREATE_WIKI_NOTES_MAX);
+          if (rawNotes.length > list.length) notesNote = `Only the first ${CREATE_WIKI_NOTES_MAX} notes were saved.`;
+          for (const n of [...list].reverse()) {
+            const title = String((n as any).title || "").slice(0, 200);
+            const r = await executeChatTool("create_memory_entry", JSON.stringify(n), deps);
+            const res = r.result as any;
+            if (res?.ok && res.entry_id) {
+              saved.unshift({ title, entry_id: String(res.entry_id), ...(res.locators_saved === 0 ? { anchored: false } : {}) });
+            } else if (res?.already_exists && res.entry_id) {
+              saved.unshift({ title, entry_id: String(res.entry_id) });
+            } else {
+              failed.unshift({ title, error: String(res?.error || res?.note || "not saved").slice(0, 300) });
+              // Off the record or permission off: every other note would fail the same way.
+              if (/Off the record|AI permissions|disabled/i.test(String(res?.error || ""))) break;
+            }
+          }
+        }
+        let opened = false;
+        if (args.open === true) {
+          const r = await executeChatTool("open_view", JSON.stringify({ view: "notebook", notebook_id: newId }), deps);
+          opened = !!(r.result as any)?.ok;
+        }
+        const notesPart = rawNotes.length > 0 ? `, ${saved.length} note${saved.length === 1 ? "" : "s"} saved${failed.length ? `, ${failed.length} failed` : ""}` : "";
         return {
-          result: { ok: true, id: (data as any).id, name: wname, activated: activate, ...(insidePath ? { inside: insidePath } : {}) },
-          event: { name, summary: `Created notebook "${wname}"${insidePath ? ` inside "${insidePath}"` : ""}${activate ? " (active)" : ""}`, ok: true },
+          result: {
+            ok: true, id: newId, name: wname, activated: activate, ...(insidePath ? { inside: insidePath } : {}),
+            ...(rawNotes.length > 0 ? { notes_saved: saved, ...(failed.length ? { notes_failed: failed } : {}) } : {}),
+            ...(notesNote ? { notes_note: notesNote } : {}),
+            ...(args.open === true ? { opened } : {}),
+          },
+          event: { name, summary: `Created notebook "${wname}"${insidePath ? ` inside "${insidePath}"` : ""}${activate ? " (active)" : ""}${notesPart}${opened ? ", opened it" : ""}`, ok: true },
         };
       }
       case "set_active_neurons": {
