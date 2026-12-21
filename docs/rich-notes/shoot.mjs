@@ -84,6 +84,15 @@ for (const v of VIEWS) {
       await sleep(600);
     }
   }
+  // Undo Chat's last change (lab saved a snapshot for the math note)
+  await ev(`${noteRow("Compound interest in Seneca")}?.click()`); await sleep(1500);
+  const undoBar = await ev(`document.querySelector('[role="status"]')?.textContent || ""`);
+  await ev(`[...document.querySelectorAll('[role="status"] button')].find(b => b.textContent.trim() === 'Undo')?.click()`); await sleep(600);
+  const afterUndo = await ev(`document.querySelector('.cc-rich')?.textContent || ""`);
+  const codeColoured = await ev(`document.querySelectorAll('.cc-code code span[style*="--shiki"]').length`);
+  checks[`${v.n}-undo`] = { undoBar, afterUndo, barGone: !(await ev(`!!document.querySelector('[role="status"] button')`)) };
+  await ev(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Meditations') && b.querySelector('.material-symbols-outlined'))?.click()`);
+  await sleep(600);
   // Ticking a box saves the note
   await ev(`${noteRow("The three Stoics compared")}?.click()`); await sleep(1500);
   const before = await ev(`[...document.querySelectorAll('.cc-task-box')].map(b => b.checked).join(',')`);
@@ -109,6 +118,25 @@ for (const v of VIEWS) {
   await sleep(800);
   const left = await ev(`[...document.querySelectorAll('li button')].filter(b => b.querySelector('.truncate')).map(b => b.querySelector('.truncate').textContent)`);
   checks[`${v.n}-select`] = { holdOpenedNote: opened, picked, dialog, left };
+
+  // Rich Chat replies, incl. one still streaming
+  await send("Page.navigate", { url: "about:blank" });
+  await send("Page.navigate", { url: ORIGIN + "/#/arena-lab?richchat" + (v.touch ? "&tab=Chat" : "") });
+  await sleep(6000);
+  await ev(`document.querySelector('[aria-label="Close tip"]')?.click()`);
+  await ev(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Got it')?.click()`);
+  await sleep(2500);
+  checks[`${v.n}-chat`] = JSON.parse(await ev(`JSON.stringify({
+    callout: !!document.querySelector('.cc-rich-chat .cc-callout'),
+    diagram: !!document.querySelector('.cc-rich-chat .cc-diagram-art svg'),
+    math: document.querySelectorAll('.cc-rich-chat .katex').length,
+    colouredTokens: document.querySelectorAll('.cc-rich-chat .cc-code code span[style*="--shiki"]').length,
+    waitingDiagram: [...document.querySelectorAll('.cc-block-bar span')].some(s => s.textContent.includes('drawing when the reply finishes')),
+    pageX: document.documentElement.scrollWidth > innerWidth,
+  })`));
+  await ev(`document.querySelector('.cc-rich-chat')?.scrollIntoView()`);
+  await sleep(300);
+  await shot(`${v.n}-chat`);
 }
 checks.errors = errors;
 fs.writeFileSync(`${OUT}/checks.json`, JSON.stringify(checks, null, 2));

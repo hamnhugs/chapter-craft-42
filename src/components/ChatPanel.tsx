@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
-import { SafeMarkdown } from "@/lib/markdownSafety";
+import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
 import { resolvePocketCaption } from "@/lib/sprite/pocketCaption";

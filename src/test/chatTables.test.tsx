@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SafeMarkdown } from "@/lib/markdownSafety";
+import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import { DataTable } from "@/lib/responsiveTable";
 
 const md = `Here you go:

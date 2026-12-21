@@ -1,10 +1,11 @@
-import React, { Suspense, createContext, useContext, useMemo, useState } from "react";
+import React, { Suspense, createContext, useContext, useEffect, useMemo, useState } from "react";
+import type { Token } from "./highlight";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
 import { rehypeResponsiveTables, MarkdownTable } from "@/lib/responsiveTable";
-import { remarkCallouts, remarkMoneyIsNotMath, rehypeTaskLines, type CalloutType } from "@/lib/richMarkdownPlugins";
+import { remarkCallouts, remarkMoneyIsNotMath, rehypeTaskLines, rehypeOpenFences, type CalloutType } from "@/lib/richMarkdownPlugins";
 
 // Notes the way Chat writes them: GitHub-flavoured Markdown plus callouts,
 // math and diagrams, drawn to fit a phone, a half-screen tile or a desktop.
@@ -33,9 +34,34 @@ const CALLOUT_ICON: Record<CalloutType, string> = {
   note: "info", tip: "lightbulb", important: "priority_high", warning: "warning", caution: "report",
 };
 
-const CodeBlock: React.FC<{ code: string; lang: string }> = ({ code, lang }) => {
+let highlightMod: Promise<typeof import("./highlight")> | null = null;
+const loadHighlight = () => (highlightMod ||= import("./highlight"));
+
+/** Colours a known language once Shiki has loaded; plain text until then (and on any failure). */
+function useTokens(code: string, lang: string, live: boolean): Token[][] | null {
+  const [tokens, setTokens] = useState<Token[][] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setTokens(null);
+    if (!live || !lang) return;
+    loadHighlight()
+      .then(async (m) => {
+        const name = m.langOf(lang);
+        if (!name || code.length > m.MAX_HIGHLIGHT) return;
+        const t = await m.tokenize(code, name);
+        if (alive) setTokens(t);
+      })
+      .catch(() => { /* stay plain */ });
+    return () => { alive = false; };
+  }, [code, lang, live]);
+  return tokens;
+}
+
+const CodeBlock: React.FC<{ code: string; lang: string; streaming?: boolean }> = ({ code, lang, streaming = false }) => {
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState(false);
+  const body = code.replace(/\n$/, "");
+  const tokens = useTokens(body, lang, !streaming);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -57,7 +83,27 @@ const CodeBlock: React.FC<{ code: string; lang: string }> = ({ code, lang }) => 
         role="region"
         aria-label={`${lang || "Code"} block`}
       >
-        <code>{code.replace(/\n$/, "")}</code>
+        <code>
+          {tokens
+            ? tokens.map((line, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && "\n"}
+                  {line.map((t, j) => (
+                    <span
+                      key={j}
+                      style={{
+                        color: t.color,
+                        fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined,
+                        fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined,
+                      }}
+                    >
+                      {t.content}
+                    </span>
+                  ))}
+                </React.Fragment>
+              ))
+            : body}
+        </code>
       </pre>
     </div>
   );
@@ -108,15 +154,19 @@ const components: Components = {
     const code = (node as HNode | undefined)?.children?.find((c) => c.type === "element" && c.tagName === "code");
     const cls = classesOf(code);
     const text = textOf(code);
+    // still streaming in: show the source until the block closes
+    const open = (node as HNode | undefined)?.properties?.dataOpen === "true";
     if (cls.includes("math-display")) {
+      if (open) return <pre className="cc-math-src">{text}</pre>;
       return <Suspense fallback={<pre className="cc-math-src">{text}</pre>}><MathView tex={text} display /></Suspense>;
     }
     const lang = (cls.find((c) => c.startsWith("language-")) || "").slice(9);
+    if (lang === "mermaid" && open) return <CodeBlock code={text} lang="mermaid · drawing when the reply finishes" streaming />;
     if (lang === "mermaid") {
       return <Suspense fallback={<div className="cc-diagram cc-diagram-loading">Drawing diagram…</div>}><MermaidView source={text.trim()} /></Suspense>;
     }
     if (!code) return <pre>{children}</pre>;
-    return <CodeBlock code={text} lang={lang} />;
+    return <CodeBlock code={text} lang={lang} streaming={open} />;
   },
   code: ({ node, children, className }) => {
     if (classesOf(node as HNode).includes("math-inline")) {
@@ -153,7 +203,17 @@ const components: Components = {
 };
 
 const REMARK = [remarkGfm, remarkMath, remarkMoneyIsNotMath, remarkCallouts];
-const REHYPE = [rehypeTaskLines, rehypeResponsiveTables];
+const REHYPE = [rehypeOpenFences, rehypeTaskLines, rehypeResponsiveTables];
+
+/**
+ * Chat's markdown: the same renderer as notes, in a compact size that
+ * inherits the bubble's text. No size container on the root (a contained box
+ * inside a shrink-to-fit bubble collapses — docs/chat-tables.md); tables
+ * carry their own.
+ */
+export const ChatMarkdown = React.memo(function ChatMarkdown({ children }: { children: string }) {
+  return <RichMarkdown className="cc-rich-chat">{children}</RichMarkdown>;
+});
 
 export interface RichMarkdownProps {
   children: string;

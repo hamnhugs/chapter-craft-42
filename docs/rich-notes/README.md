@@ -26,7 +26,7 @@ survives export. Notion's agent API (2026-12) and Tiptap's AI bridge chose the s
 | `\| a \| b \|` tables | a table when wide; one card per row under 34rem (reuses `TableBox`) |
 | `- [ ]` / `- [x]` | real checkboxes; **ticking one saves the note** |
 | `> [!NOTE]` … `[!CAUTION]` (+ Obsidian names) | a labelled callout box |
-| ```` ```py ```` | code with a header row: language, Wrap, Copy (outside the scroller) |
+| ```` ```py ```` | code with a header row (language, Wrap, Copy, outside the scroller) and theme-matched colours |
 | `$x$`, `$$…$$` | KaTeX; "costs $5 and $10" stays text (Pandoc rule) |
 | ```` ```mermaid ```` | a diagram that fits the width; Expand opens a zoomable full screen view |
 | `[^1]` | footnotes; the link scrolls within the note (a bare `#` would change the hash route) |
@@ -46,6 +46,21 @@ note has, not the screen. Typography and colours come from the theme tokens (`in
 - Every write is repaired first (blank lines round tables/fences/callouts, ragged table rows,
   an unclosed fence) and the result reports `format_fixed`, `chars` and the note's `outline`
   rather than echoing the body. Notes cap at 60,000 chars.
+
+**Chat replies** use the same renderer (`ChatMarkdown`, compact, sized to the bubble). A
+reply still streaming in never draws half a diagram or formula: `rehypeOpenFences` marks a
+```` ``` ```` / `$$` block whose closing fence has not arrived, and it shows as source until it
+closes ("drawing when the reply finishes").
+
+**Undo Chat's change:** before `update_memory_entry` changes a note's text, the old text is kept
+on this device (last version per note, 30 notes, 14 days; `saveNoteSnapshot`). The note shows
+"Chat changed this note · Undo" while it still reads exactly as Chat left it. No migration;
+it does not follow you to another device.
+
+**Code colours:** Shiki 4.6.1 core + JavaScript regex engine (no WASM), one grammar per
+language loaded on first use (python, js/ts/tsx/jsx, json, bash, sql, html, css, yaml,
+markdown). Its CSS-variables theme maps to each app theme (`.cc-code` in index.css). Tokens
+render as React text; no highlighter HTML reaches the page. Not used mid-stream or over 20k chars.
 
 **Editor:** stays a textarea, now with Write / Preview tabs. The research tested Tiptap, Milkdown,
 Lexical and BlockNote: every one rewrote GFM on save (Tiptap escaped the callouts and footnotes),
@@ -71,14 +86,18 @@ so a rich note's preview line is words, not syntax.
 
 ## Try it
 
+`#/arena-lab?richchat` (`&tab=Chat` on a phone) shows rich Chat replies, one still streaming.
+
 `#/arena-lab?richnotes` opens the Meditations notebook with sample notes (in memory, no sign-in):
 a table, callouts, a checklist, footnotes, math, code, a diagram, a broken diagram, and blocked
 HTML and images. Press and hold a note to pick it.
 
 `PORT=5199 node docs/rich-notes/shoot.mjs` (with `vite --port 5199` running) shoots 360 / 476 /
 956 / 1280 widths in Bookworm and Scriptorium-day, and checks: no sideways page scroll, nothing
-sticking out of the note, ticking saves, and hold → tap → Forget deletes two notes. Results from
-2026-12-21: all passed, no console errors (`shots/checks.json`, sample shots in `shots/`).
+sticking out of the note, ticking saves, Undo restores Chat's edit, hold → tap → Forget deletes
+two notes, and Chat shows callouts, a drawn diagram, math, coloured code and a waiting diagram for
+the streaming reply. Results from 2026-12-21: all passed, no console errors (`shots/checks.json`,
+sample shots in `shots/`).
 
 Tests: `src/test/noteMarkdown.test.ts`.
 
@@ -86,7 +105,6 @@ Tests: `src/test/noteMarkdown.test.ts`.
 
 - Never run signed in against the real database, and never with a real model writing notes.
 - Never on a real phone: the hold timing and haptics are from emulated touch only.
-- Chat bubbles still use the lighter `SafeMarkdown` (tables yes, math/callouts/diagrams no).
-  Streaming half-written diagrams is the reason; Streamdown's approach is the reference if wanted.
-- No syntax colours in code (Shiki is ~50 KB + languages; notes are about books).
-- No snapshot before an AI rewrite; `supersede_memory_entry` remains the history-keeping path.
+- Undo lives on the device that ran the chat; `supersede_memory_entry` is still the
+  cross-device, history-keeping path.
+- Shiki 4.7.0 came out the day this was built; 4.6.1 is pinned until it settles.

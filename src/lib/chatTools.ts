@@ -31,7 +31,7 @@ import {
 } from "@/lib/imageGen";
 import { getRecallStates } from "@/lib/memoryLens";
 import { resolveNoteRef, cleanHook } from "@/lib/notesIndex";
-import { NOTE_FORMAT_GUIDE, NOTE_MAX_CHARS, type NoteEdit, applyNoteEdits, lazyRewriteReason, noteOutline, repairNoteMarkdown } from "@/lib/noteMarkdown";
+import { NOTE_FORMAT_GUIDE, NOTE_MAX_CHARS, type NoteEdit, applyNoteEdits, lazyRewriteReason, noteOutline, repairNoteMarkdown, saveNoteSnapshot } from "@/lib/noteMarkdown";
 import { buildFenceNonce as fenceNonce, fenced, sanitizeInline, sanitizeBlock, stripRunToolSignature, stripRunProgramSignature } from "@/lib/buildChatSystemPrompt";
 import { focusBookId, type LoadAction, type NeuronChoice } from "@/lib/counselFocus";
 import type { AddBookOptions, RemoveBookResult, LoadReport, TrashedBook } from "@/context/AppContext";
@@ -8425,6 +8425,7 @@ export async function executeChatTool(
           const appendText = typeof args.append === "string" && args.append.trim() ? args.append : null;
           let newBody: string | undefined;
           let bodyFixes: string[] = [];
+          let bodyBefore: string | undefined;
           if (args.content !== undefined || bodyEdits.length > 0 || appendText) {
             if (args.content !== undefined && (bodyEdits.length > 0 || appendText)) {
               return { result: { error: "Pass content (the whole new body) OR edits/append — not both. Nothing was changed." }, event: { name, summary: "Conflicting note edits", ok: false } };
@@ -8454,6 +8455,7 @@ export async function executeChatTool(
             const repaired = repairNoteMarkdown(next);
             newBody = repaired.text;
             bodyFixes = repaired.fixes;
+            bodyBefore = before;
           }
           const hasFieldEdit =
             args.title !== undefined || newBody !== undefined || args.entry_type !== undefined ||
@@ -8487,6 +8489,8 @@ export async function executeChatTool(
             });
             if (error) throw error;
             entryId = (data as unknown as string) || entryId;
+            // One-step undo in the notebook (src/lib/noteMarkdown.ts).
+            if (newBody !== undefined && bodyBefore !== undefined) saveNoteSnapshot(entryId, bodyBefore, newBody);
             try { embedEntriesSoon([entryId]); } catch { /* best-effort re-embed */ }
           }
           let locatorNote: Record<string, unknown> = {};
@@ -8543,6 +8547,7 @@ export async function executeChatTool(
               ...locatorNote,
               ...(newBody !== undefined ? { chars: newBody.length, ...(noteOutline(newBody).length > 0 ? { outline: noteOutline(newBody) } : {}) } : {}),
               ...(bodyFixes.length > 0 ? { format_fixed: bodyFixes } : {}),
+              ...(bodyBefore !== undefined ? { undo: "The user can undo this text change from the note (Undo) on this device." } : {}),
             },
             event: {
               name,

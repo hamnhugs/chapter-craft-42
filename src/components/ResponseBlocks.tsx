@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { SafeMarkdown } from "@/lib/markdownSafety";
+import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, AreaChart, Area,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
