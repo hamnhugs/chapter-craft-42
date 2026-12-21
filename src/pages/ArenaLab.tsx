@@ -314,6 +314,39 @@ const WidgetsLab: React.FC = () => {
   return <Index />;
 };
 
+/**
+ * `?tables` — tables in Chat at any width: a 4-column table (cards on a phone,
+ * a table when wide), a wide 6-column one, and a 2-column one that always
+ * stays a table. Open Chat (`&tab=Chat` on a phone) to see them.
+ */
+const TablesLab: React.FC = () => {
+  const { injectDisplayMessage } = useChat();
+  useEffect(() => {
+    injectDisplayMessage(`Here's how the three books compare:
+
+| Book | Author | Pages | Best for |
+|---|---|---|---|
+| Meditations | Marcus Aurelius | 254 | Short daily reflections before work |
+| Letters from a Stoic | Seneca | 254 | Practical advice on time, money and friendship |
+| The Obstacle Is the Way | Ryan Holiday | 224 | Turning setbacks into a plan |`);
+    setTimeout(() => injectDisplayMessage(`Chapter by chapter:
+
+| Ch. | Title | Main idea | Key quote | Pages | Read time |
+|---|---|---|---|---|---|
+| 1 | Debts and Lessons | Gratitude to the people who shaped him | "From my grandfather Verus I learned good morals" | 12 | 9 min |
+| 2 | On the River Gran | Act now, life is short | "Do every act of your life as if it were your last" | 10 | 7 min |
+| 5 | Rising Early | Getting out of bed to do your work | "At dawn, when you have trouble getting out of bed…" | 14 | 11 min |`), 40);
+    setTimeout(() => injectDisplayMessage(`Quick key:
+
+| Word | Meaning |
+|---|---|
+| Logos | The reason that orders the world |
+| Apatheia | Freedom from destructive passions |`), 80);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Index />;
+};
+
 const NB = (id: string, name: string, color: string, notes: number, parent?: string, due = 0): WikiWithStats => ({
   id, user_id: "lab", name, description: "", cover_color: color, tags: parent ? [`in:${parent}`] : [],
   is_default: false, is_meta: false, last_loaded_at: null, created_at: "", updated_at: "",
@@ -404,6 +437,7 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?reader")) return <ReaderLab html={hash.includes("html")} />;
   if (hash.includes("?chat")) return <ChatLab />;
   if (hash.includes("?widgets")) return <WidgetsLab />;
+  if (hash.includes("?tables")) return <TablesLab />;
   if (hash.includes("?notebooks")) return <NotebooksLab variant={hash.includes("empty") ? "empty" : hash.includes("flat") ? "flat" : "tree"} />;
   if (hash.includes("?onboarding")) return <OnboardingLab />;
   return hash.includes("?deck") ? <DeckLab /> : <Index />;
