@@ -3456,3 +3456,217 @@ html[data-ra-handsfree] [data-mobile-nav] {
   }
   .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:empty::after { content: "—"; opacity: 0.5; }
 }
+
+/* ───────── Rich notes (src/components/rich/RichMarkdown.tsx) ─────────
+   One size container per note: tables, code, formulas and diagrams fit the
+   space the note has (phone, 476px half-tile, side panel, desktop). Prose
+   colours come from the theme tokens, so every theme — light or dark — reads
+   right without prose-invert. docs/rich-notes/README.md. */
+.cc-rich {
+  container-type: inline-size;
+  container-name: note;
+  width: 100%;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: hsl(var(--foreground) / 0.92);
+  overflow-wrap: anywhere;
+}
+/* Tailwind's preflight zeroes margins, list markers and heading sizes and the
+   typography plugin is not registered (see workspace-typography.css), so the
+   structure is restored here, scoped to notes. */
+.cc-rich > * + *, .cc-callout-body > * + *, .cc-rich li > * + * { margin-top: 0.85em; }
+.cc-rich > :first-child { margin-top: 0; }
+.cc-rich :where(h1, h2, h3, h4, h5, h6) {
+  color: hsl(var(--foreground));
+  font-weight: 700; line-height: 1.25;
+  margin-top: 1.5em; margin-bottom: 0.45em;
+  text-wrap: balance; overflow-wrap: break-word; scroll-margin-top: 4rem;
+}
+.cc-rich > :where(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.cc-rich h1 { font-size: 1.45em; }
+.cc-rich h2 { font-size: 1.25em; }
+.cc-rich h3 { font-size: 1.1em; }
+.cc-rich :where(h4, h5, h6) { font-size: 1em; }
+.cc-rich :where(h1, h2, h3, h4, h5, h6) + * { margin-top: 0; }
+.cc-rich strong { color: hsl(var(--foreground)); font-weight: 700; }
+.cc-rich em { font-style: italic; }
+.cc-rich del { opacity: 0.7; }
+.cc-rich a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
+.cc-rich :where(ul) { list-style: disc; padding-inline-start: 1.35em; }
+.cc-rich :where(ol) { list-style: decimal; padding-inline-start: 1.35em; }
+.cc-rich :where(ul ul) { list-style: circle; }
+.cc-rich li::marker { color: hsl(var(--on-surface-variant) / 0.75); }
+.cc-rich li + li { margin-top: 0.3em; }
+.cc-rich :where(li > ul, li > ol) { margin-top: 0.3em; }
+.cc-rich blockquote {
+  border-left: 3px solid hsl(var(--outline-variant) / 0.7);
+  padding-left: 0.9em;
+  color: hsl(var(--foreground) / 0.85);
+  font-style: italic;
+}
+.cc-rich hr { border: 0; border-top: 1px solid hsl(var(--outline-variant) / 0.4); margin: 1.5em 0; }
+.cc-rich :where(pre):not(.cc-code pre):not(.cc-math-src) {
+  overflow-x: auto; padding: 0.75rem; border-radius: 0.6rem;
+  background: hsl(var(--surface-container-high) / 0.5);
+}
+.cc-rich > :last-child { margin-bottom: 0; }
+.cc-rich :where(code):not(pre code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+  padding: 0.1em 0.35em;
+  border-radius: 0.35rem;
+  background: hsl(var(--surface-container-high) / 0.7);
+  font-weight: 500;
+}
+.cc-rich img { max-width: 100%; height: auto; }
+
+/* shared header row for code + diagrams: label left, buttons right — the
+   buttons sit OUTSIDE the scroller so they never cover the text */
+.cc-block-bar {
+  display: flex; align-items: center; gap: 0.25rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  font-size: 0.75rem; line-height: 1.2;
+  color: hsl(var(--on-surface-variant));
+  background: hsl(var(--surface-container-high) / 0.8);
+  border-bottom: 1px solid hsl(var(--outline-variant) / 0.3);
+}
+.cc-block-bar > span:first-child { flex: 1; min-width: 0; text-transform: lowercase; font-family: ui-monospace, monospace; }
+.cc-block-bar button {
+  min-height: 2rem; padding: 0 0.6rem; border-radius: 0.4rem;
+  font-weight: 600; color: hsl(var(--foreground) / 0.85);
+}
+.cc-block-bar button:hover { background: hsl(var(--surface-container-highest, var(--surface-container-high))); }
+.cc-block-bar button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+
+.cc-code {
+  margin: 1em 0;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.cc-code pre {
+  margin: 0; padding: 0.75rem 0.9rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-x: auto; overscroll-behavior-x: contain;
+  background: hsl(var(--surface-container-high) / 0.45);
+  color: hsl(var(--foreground));
+  font-size: 0.8125rem; line-height: 1.55;
+  white-space: pre; overflow-wrap: normal; tab-size: 2;
+  border-radius: 0;
+}
+.cc-code pre.cc-code-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-code pre:focus-visible, .cc-math-display:focus-visible, .cc-diagram-full:focus-visible {
+  outline: 2px solid hsl(var(--ring)); outline-offset: -2px;
+}
+
+/* display math scrolls sideways inside its own box (KaTeX's own advice:
+   overflow auto/hidden, no stray vertical bar) */
+.cc-math-display { overflow: auto hidden; padding: 0.25rem 0; margin: 1em 0; overscroll-behavior-x: contain; }
+.cc-math-display .katex-display { margin: 0; }
+.cc-math-src { white-space: pre-wrap; font-size: 0.85rem; }
+.cc-rich .katex { font-size: 1.08em; }
+
+/* callouts: GitHub's five kinds. Title colour leans toward the text colour
+   so it keeps contrast on light and dark themes alike. */
+.cc-callout {
+  --k: #4493f8;
+  margin: 1em 0; padding: 0.6rem 0.9rem;
+  border-left: 0.25rem solid var(--k);
+  border-radius: 0 0.6rem 0.6rem 0;
+  background: color-mix(in srgb, var(--k) 9%, transparent);
+}
+.cc-callout[data-callout="tip"] { --k: #3fb950; }
+.cc-callout[data-callout="important"] { --k: #ab7df8; }
+.cc-callout[data-callout="warning"] { --k: #d29922; }
+.cc-callout[data-callout="caution"] { --k: #f85149; }
+.cc-rich .cc-callout-title {
+  display: flex; align-items: center; gap: 0.4rem;
+  margin: 0 0 0.25rem; font-weight: 700; font-size: 0.875em;
+  color: color-mix(in srgb, var(--k) 65%, hsl(var(--foreground)));
+}
+.cc-callout-title .material-symbols-outlined { font-size: 1.15em; }
+.cc-callout-body > :first-child { margin-top: 0; }
+.cc-callout-body > :last-child { margin-bottom: 0; }
+
+/* task lists */
+.cc-rich ul.contains-task-list { padding-inline-start: 0.1rem; list-style: none; }
+.cc-rich li.task-list-item { padding-left: 0; display: block; }
+.cc-rich li.task-list-item > p { display: inline; }
+/* drawn by hand: native boxes followed the theme's colour-scheme and came
+   out as dark squares on the light Scriptorium page */
+.cc-task-box {
+  appearance: none; -webkit-appearance: none;
+  display: inline-grid; place-content: center;
+  width: 1.15rem; height: 1.15rem; margin: 0 0.55rem 0 0 !important;
+  vertical-align: -0.2em; cursor: pointer;
+  /* !important: themes force every input's background/border (bookworm-studio) */
+  border: 2px solid hsl(var(--foreground) / 0.55) !important;
+  border-radius: 0.3rem !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.cc-task-box::after {
+  content: ""; width: 0.6rem; height: 0.6rem;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  background: hsl(var(--primary-foreground, var(--background)));
+  transform: scale(0); transition: transform 120ms ease-out;
+}
+.cc-task-box.cc-task-box:checked { background: hsl(var(--primary)) !important; border-color: hsl(var(--primary)) !important; }
+.cc-task-box:checked::after { transform: scale(1); }
+.cc-task-box:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.cc-task-box:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .cc-task-box::after { transition: none; } }
+.cc-rich li.task-list-item:has(> .cc-task-box:checked) { color: hsl(var(--on-surface-variant)); text-decoration: line-through; text-decoration-color: hsl(var(--on-surface-variant) / 0.5); }
+
+/* diagrams: fit the width; Expand opens a zoomable full-screen view */
+.cc-diagram {
+  margin: 1em 0;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  display: flex; flex-direction: column-reverse;
+}
+.cc-diagram-art { padding: 0.75rem; display: flex; justify-content: center; background: hsl(var(--background) / 0.4); }
+.cc-diagram-art svg { max-width: 100%; height: auto; }
+.cc-diagram-loading { padding: 1.5rem; text-align: center; font-size: 0.8rem; color: hsl(var(--on-surface-variant)); display: block; }
+.cc-diagram-failed { display: block; padding: 0.5rem 0.75rem; }
+.cc-diagram-note { font-size: 0.8rem; color: hsl(var(--on-surface-variant)); margin: 0 0 0.4rem !important; }
+.cc-diagram-failed pre { margin: 0; overflow-x: auto; font-size: 0.8rem; }
+.cc-diagram-full {
+  flex: 1; min-height: 0; overflow: auto;
+  touch-action: pan-x pan-y pinch-zoom;
+  background: hsl(var(--background));
+  border-radius: 0.5rem;
+}
+.cc-diagram-full svg { width: 100% !important; max-width: none !important; height: auto; }
+.cc-zoom-btn {
+  width: 2.5rem; height: 2.5rem; border-radius: 0.5rem; font-size: 1.2rem; font-weight: 700;
+  background: hsl(var(--surface-container-high)); color: hsl(var(--foreground));
+}
+
+/* footnotes */
+.cc-rich section[data-footnotes] {
+  margin-top: 2em; padding-top: 0.75em;
+  border-top: 1px solid hsl(var(--outline-variant) / 0.35);
+  font-size: 0.875em; color: hsl(var(--on-surface-variant));
+}
+.cc-rich section[data-footnotes] > h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 0.5em; }
+.cc-rich sup a[data-footnote-ref] { padding: 0 0.15em; text-decoration: none; font-weight: 700; }
+.cc-flash { animation: cc-flash 1.2s ease-out; border-radius: 0.3rem; }
+@keyframes cc-flash { from { background: hsl(var(--primary) / 0.3); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .cc-flash { animation: none; } }
+
+/* narrow note: a little tighter, so a 360px phone keeps a readable line */
+@container note (max-width: 30rem) {
+  .cc-rich :where(ul, ol) { padding-inline-start: 1.15em; }
+  .cc-callout { padding: 0.5rem 0.7rem; }
+  .cc-code pre { font-size: 0.78rem; padding: 0.6rem 0.7rem; }
+}
+/* tables in a note fill the note (the chat bubble's 48rem ask is not needed) */
+.cc-rich .cc-table-wrap { width: 100%; }
+
+@media print {
+  .cc-block-bar button { display: none; }
+  .cc-code pre, .cc-math-display { overflow: visible; white-space: pre-wrap; }
+  .cc-code, .cc-callout, .cc-diagram, .cc-table-wrap tr { break-inside: avoid; }
+}

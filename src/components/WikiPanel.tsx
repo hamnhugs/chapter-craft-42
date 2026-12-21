@@ -21,12 +21,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
-import ReactMarkdown from "react-markdown";
-import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
+import RichMarkdown from "@/components/rich/RichMarkdown";
+import { toggleTaskAtLine } from "@/lib/richMarkdownPlugins";
 import {
   KnowledgeEntry, MemoryGraphEdge, KnowledgeConflict, MemoryMode,
   fetchKnowledgeEntries, fetchMemoryGraph,
-  deleteKnowledgeEntry, updateKnowledgeEntry,
+  deleteKnowledgeEntry, deleteKnowledgeEntries, updateKnowledgeEntry,
   fetchConflicts, updateConflictStatus,
   getMemoryMode, fetchDueReviews,
   ENTRY_LIST_COLUMNS,
@@ -35,7 +35,8 @@ import { parseLocators, type CardLocator } from "@/lib/cardLocators";
 import { fallbackHook } from "@/lib/notesIndex";
 import { openPassage, OPEN_NOTE_EVENT, OPEN_NOTE_PENDING_KEY } from "@/lib/openPassage";
 import { supabase } from "@/integrations/supabase/client";
-import { Loader2, MoreHorizontal, Search, X, ChevronDown } from "lucide-react";
+import { Loader2, MoreHorizontal, Search, X, ChevronDown, Check } from "lucide-react";
+import { useLongPress } from "@/lib/useLongPress";
 import { Link } from "react-router-dom";
 import GeneratedImage from "@/components/GeneratedImage";
 import EntryLocatorPanel from "@/components/EntryLocatorPanel";
@@ -120,6 +121,7 @@ const WikiPanel: React.FC = () => {
   const [editContent, setEditContent] = useState("");
   const [editTags, setEditTags] = useState("");
   const [editHook, setEditHook] = useState("");
+  const [editMode, setEditMode] = useState<"write" | "preview">("write");
   const [entryImages, setEntryImages] = useState<ImageAttachmentRow[]>([]);
   const [memoryMode, setMemoryModeState] = useState<MemoryMode>("recording");
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
@@ -330,6 +332,59 @@ const WikiPanel: React.FC = () => {
     );
   }, [entries, searchQuery]);
 
+  // ── Press and hold a note to pick it; then tap to pick more ─────────────
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const selecting = selectedIds.size > 0;
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const holdProps = useLongPress<string>((id) => {
+    setSelectedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  });
+  // A different notebook, screen or search starts with nothing picked.
+  useEffect(() => { clearSelection(); }, [wikiId, view, listTab, clearSelection]);
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const shown = new Set(filteredEntries.map((e) => e.id));
+      const kept = [...prev].filter((id) => shown.has(id));
+      return kept.length === prev.size ? prev : new Set(kept);
+    });
+  }, [filteredEntries]);
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") clearSelection(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting, clearSelection]);
+  const allShownSelected = selecting && filteredEntries.every((e) => selectedIds.has(e.id));
+
+  const requestDeleteSelected = () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    const one = ids.length === 1 ? entries.find((e) => e.id === ids[0]) : null;
+    setConfirmRequest({
+      title: one ? `Forget "${one.title}"?` : `Forget ${ids.length} notes?`,
+      description: `Chat will no longer have ${one ? "this note" : "these notes"}. This can't be undone.`,
+      confirmLabel: one ? "Forget note" : `Forget ${ids.length} notes`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          const n = await deleteKnowledgeEntries(ids);
+          const gone = new Set(ids);
+          setEntries((prev) => prev.filter((e) => !gone.has(e.id)));
+          clearSelection();
+          toast.success(n === 1 ? "Note forgotten" : `${n} notes forgotten`);
+        } catch (err: any) { toast.error(err.message); }
+      },
+    });
+  };
+
   const getRelatedEntries = (entryId: string) => {
     const related: { entry: KnowledgeEntry; relationship: string }[] = [];
     const seen = new Set<string>();
@@ -397,6 +452,23 @@ const WikiPanel: React.FC = () => {
     } catch (err: any) { toast.error(err.message); }
   };
 
+  // A tick in a note's checklist saves straight away ("- [ ]" ↔ "- [x]").
+  const toggleTask = useCallback(async (line: number) => {
+    const entry = selectedEntry;
+    if (!entry) return;
+    const next = toggleTaskAtLine(entry.content, line);
+    if (next === null) return;
+    setSelectedEntry((prev) => (prev && prev.id === entry.id ? { ...prev, content: next } : prev));
+    setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, content: next } : e)));
+    try {
+      await updateKnowledgeEntry(entry.id, { content: next });
+    } catch (err: any) {
+      setSelectedEntry((prev) => (prev && prev.id === entry.id ? { ...prev, content: entry.content } : prev));
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, content: entry.content } : e)));
+      toast.error(err?.message || "Couldn't save the tick");
+    }
+  }, [selectedEntry]);
+
   // Conflicts: keep one note (the other is forgotten), or say both are fine.
   const resolveConflict = async (conflict: KnowledgeConflict, removeEntryId: string | null) => {
     try {
@@ -442,6 +514,7 @@ const WikiPanel: React.FC = () => {
     if (!selectedEntry) return;
     setEditTitle(selectedEntry.title);
     setEditContent(selectedEntry.content);
+    setEditMode("write");
     setEditTags(selectedEntry.tags.join(", "));
     setEditHook(selectedEntry.hook || "");
     setEditing(true);
@@ -654,25 +727,77 @@ const WikiPanel: React.FC = () => {
                 </p>
               )
             ) : (
+              <>
+              {selecting ? (
+                <div
+                  role="toolbar"
+                  aria-label="Picked notes"
+                  className="sticky top-0 z-10 mb-2 flex items-center gap-1 rounded-xl border border-primary-container/40 bg-surface-container-high px-1.5 py-1 shadow-sm"
+                >
+                  <button
+                    onClick={clearSelection}
+                    aria-label="Stop picking notes"
+                    className="h-9 w-9 shrink-0 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-highest"
+                  >
+                    <X className="w-5 h-5" aria-hidden />
+                  </button>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" aria-live="polite">
+                    {selectedIds.size} picked
+                  </span>
+                  <button
+                    onClick={() => (allShownSelected ? clearSelection() : setSelectedIds(new Set(filteredEntries.map((e) => e.id))))}
+                    className="h-9 px-3 shrink-0 rounded-lg text-sm font-semibold text-primary hover:bg-surface-container-highest"
+                  >
+                    {allShownSelected ? "None" : "All"}
+                  </button>
+                  <button
+                    onClick={requestDeleteSelected}
+                    className="h-9 px-3 shrink-0 rounded-lg text-sm font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  >
+                    Forget
+                  </button>
+                </div>
+              ) : filteredEntries.length > 1 ? (
+                <p className="mb-2 text-xs text-on-surface-variant/80">Press and hold a note to pick it.</p>
+              ) : null}
               <ul
                 aria-busy={loading}
+                aria-multiselectable={selecting || undefined}
                 className="divide-y divide-outline-variant/10 rounded-xl border border-outline-variant/15 bg-surface-container-low overflow-hidden"
               >
                 {filteredEntries.map((entry) => {
                   const pageLoc = parseLocators(entry.locators)[0];
                   const pageBookId = pageLoc ? locatorBookId(pageLoc, books) : null;
+                  const picked = selectedIds.has(entry.id);
                   return (
-                    <li key={entry.id} className="flex items-center hover:bg-surface-container-high transition-colors">
+                    <li
+                      key={entry.id}
+                      className={`flex items-center transition-colors ${picked ? "bg-primary-container/15" : "hover:bg-surface-container-high"}`}
+                    >
                       <button
-                        onClick={() => openDetail(entry)}
-                        className="flex-1 min-w-0 text-left px-4 py-2.5 focus-visible:outline-none focus-visible:bg-surface-container-high"
+                        {...holdProps(entry.id)}
+                        onClick={() => (selecting ? toggleSelected(entry.id) : openDetail(entry))}
+                        aria-pressed={selecting ? picked : undefined}
+                        className="flex flex-1 min-w-0 items-center gap-3 text-left px-4 py-2.5 select-none [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:bg-surface-container-high"
                       >
-                        <span className="block truncate text-sm font-semibold text-foreground">{entry.title}</span>
-                        <span className="block truncate text-xs text-on-surface-variant">
-                          {entry.hook || fallbackHook(entry.content)}
+                        {selecting && (
+                          <span
+                            aria-hidden
+                            className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition-colors ${
+                              picked ? "border-primary bg-primary text-primary-foreground" : "border-outline-variant"
+                            }`}
+                          >
+                            {picked && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-foreground">{entry.title}</span>
+                          <span className="block truncate text-xs text-on-surface-variant">
+                            {entry.hook || fallbackHook(entry.content)}
+                          </span>
                         </span>
                       </button>
-                      {pageLoc && pageBookId && (
+                      {!selecting && pageLoc && pageBookId && (
                         <button
                           onClick={() => openPage(pageLoc)}
                           title={`Go to the passage in ${pageLoc.book_title ? `“${pageLoc.book_title}”` : "the book"}, page ${pageLoc.page}`}
@@ -685,6 +810,7 @@ const WikiPanel: React.FC = () => {
                   );
                 })}
               </ul>
+              </>
             )}
 
             {/* Workspace files filed in this notebook */}
@@ -747,7 +873,30 @@ const WikiPanel: React.FC = () => {
                   <label htmlFor="note-edit-hook" className="text-xs font-semibold text-on-surface-variant">One-line summary (what Chat sees first)</label>
                   <Input id="note-edit-hook" value={editHook} maxLength={160} onChange={(e) => setEditHook(e.target.value)} placeholder="Leave empty and the nightly tidy-up writes one" className="text-sm bg-surface-container-high border-none" />
                 </div>
-                <Textarea id="note-edit-content" value={editContent} onChange={(e) => setEditContent(e.target.value)} rows={10} aria-label="Note text" className="text-sm font-mono bg-surface-container-high border-none" />
+                <div role="tablist" aria-label="Write or preview" className="flex items-center gap-1.5">
+                  {(["write", "preview"] as const).map((m) => (
+                    <button
+                      key={m}
+                      role="tab"
+                      aria-selected={editMode === m}
+                      onClick={() => setEditMode(m)}
+                      className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
+                        editMode === m
+                          ? "bg-primary-container/20 text-primary border-primary-container/40"
+                          : "text-on-surface-variant border-outline-variant/20 hover:bg-surface-container-high"
+                      }`}
+                    >
+                      {m === "write" ? "Write" : "Preview"}
+                    </button>
+                  ))}
+                </div>
+                {editMode === "write" ? (
+                  <Textarea id="note-edit-content" value={editContent} onChange={(e) => setEditContent(e.target.value)} rows={14} aria-label="Note text" className="text-sm font-mono bg-surface-container-high border-none min-h-[40dvh]" />
+                ) : (
+                  <div className="rounded-lg bg-surface-container-high/40 border border-outline-variant/15 p-3 min-h-[40dvh]">
+                    {editContent.trim() ? <RichMarkdown>{editContent}</RichMarkdown> : <p className="text-sm text-on-surface-variant">Nothing written yet.</p>}
+                  </div>
+                )}
                 <Input id="note-edit-tags" value={editTags} onChange={(e) => setEditTags(e.target.value)} placeholder="Tags, comma-separated" aria-label="Note tags" className="text-sm bg-surface-container-high border-none" />
                 <div className="flex gap-2">
                   <Button size="sm" onClick={handleSaveEdit}>Save</Button>
@@ -780,9 +929,7 @@ const WikiPanel: React.FC = () => {
                     )}
                   </header>
 
-                  <div className="prose prose-invert max-w-none">
-                    <ReactMarkdown urlTransform={safeUrlTransform} components={safeMarkdownComponents}>{selectedEntry.content}</ReactMarkdown>
-                  </div>
+                  <RichMarkdown onToggleTask={toggleTask}>{selectedEntry.content}</RichMarkdown>
 
                   <section className="border-t border-outline-variant/10 pt-3">
                     <button
