@@ -237,3 +237,32 @@ export function clearNoteSnapshot(id: string): void {
   delete all[id];
   writeSnaps(all);
 }
+
+/** The note kinds the database accepts (knowledge_entries_entry_type_check).
+ *  "tool" and "program" exist too but are minted by their own flows, never by
+ *  a plain save. */
+export const NOTE_ENTRY_TYPES = ["fact", "concept", "entity", "synthesis", "comparison", "summary"] as const;
+
+const ENTRY_TYPE_ALIASES: Record<string, (typeof NOTE_ENTRY_TYPES)[number]> = {
+  person: "entity", people: "entity", place: "entity", character: "entity", organization: "entity",
+  author: "entity", book: "entity", thing: "entity",
+  event: "fact", date: "fact", pointer: "fact", "document pointer": "fact", quote: "fact", note: "fact",
+  list: "summary", table: "summary", catalog: "summary", overview: "summary",
+  idea: "concept", theme: "concept", definition: "concept", term: "concept",
+  analysis: "synthesis", insight: "synthesis", compare: "comparison", contrast: "comparison",
+};
+
+/** Map whatever kind a model names onto one the database accepts, so a save
+ *  never fails on the label alone (2026-12-21: "Document Pointer" bounced a
+ *  save on a real phone). Unknown kinds become "fact". */
+export function normalizeEntryType(raw: unknown): string {
+  const t = String(raw ?? "").trim().toLowerCase().replace(/[_-]+/g, " ");
+  if (!t) return "fact";
+  if ((NOTE_ENTRY_TYPES as readonly string[]).includes(t)) return t;
+  if (ENTRY_TYPE_ALIASES[t]) return ENTRY_TYPE_ALIASES[t];
+  for (const word of t.split(/\s+/).reverse()) {
+    if ((NOTE_ENTRY_TYPES as readonly string[]).includes(word)) return word;
+    if (ENTRY_TYPE_ALIASES[word]) return ENTRY_TYPE_ALIASES[word];
+  }
+  return "fact";
+}

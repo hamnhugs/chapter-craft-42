@@ -31,7 +31,7 @@ import {
 } from "@/lib/imageGen";
 import { getRecallStates } from "@/lib/memoryLens";
 import { resolveNoteRef, cleanHook } from "@/lib/notesIndex";
-import { NOTE_FORMAT_GUIDE, NOTE_MAX_CHARS, type NoteEdit, applyNoteEdits, lazyRewriteReason, noteOutline, repairNoteMarkdown, saveNoteSnapshot } from "@/lib/noteMarkdown";
+import { NOTE_ENTRY_TYPES, NOTE_FORMAT_GUIDE, NOTE_MAX_CHARS, normalizeEntryType, type NoteEdit, applyNoteEdits, lazyRewriteReason, noteOutline, repairNoteMarkdown, saveNoteSnapshot } from "@/lib/noteMarkdown";
 import { buildFenceNonce as fenceNonce, fenced, sanitizeInline, sanitizeBlock, stripRunToolSignature, stripRunProgramSignature } from "@/lib/buildChatSystemPrompt";
 import { focusBookId, type LoadAction, type NeuronChoice } from "@/lib/counselFocus";
 import type { AddBookOptions, RemoveBookResult, LoadReport, TrashedBook } from "@/context/AppContext";
@@ -2076,7 +2076,7 @@ export const CHAT_TOOL_DEFINITIONS = [
           title: { type: "string", description: "Short title for the note." },
           summary: { type: "string", description: "One line, under 120 characters, written like a search snippet: the note's specific claim and why it matters to the user. It is what you will see of this note in later conversations, so make it specific." },
           content: { type: "string", description: `Body of the note in ${NOTE_FORMAT_GUIDE} Use structure when it helps the user (a table to compare, a checklist for steps, headings for a long note); a short fact stays a sentence or two. For a note with locators, keep it a short gloss — the passage itself lives in the book.` },
-          entry_type: { type: "string", description: "e.g. fact, person, place, concept, event.", default: "fact" },
+          entry_type: { type: "string", enum: [...NOTE_ENTRY_TYPES], description: "fact (default), concept, entity (a person, place or thing), synthesis, comparison or summary.", default: "fact" },
           tags: { type: "array", items: { type: "string" }, description: "Optional tags." },
           confidence: { type: "number", description: "0.0–1.0, default 0.8." },
           locators: {
@@ -8349,7 +8349,7 @@ export async function executeChatTool(
             _wiki_id: activeWikiId,
             _title: title,
             _content: body.text,
-            _entry_type: String(args.entry_type || "fact"),
+            _entry_type: normalizeEntryType(args.entry_type),
             _tags: Array.isArray(args.tags) ? args.tags : [],
             _confidence: typeof args.confidence === "number" ? args.confidence : 0.8,
           });
@@ -8483,7 +8483,7 @@ export async function executeChatTool(
               _wiki_id: null,
               _title: args.title ?? null,
               _content: newBody ?? null,
-              _entry_type: args.entry_type ?? null,
+              _entry_type: args.entry_type == null ? null : normalizeEntryType(args.entry_type),
               _tags: Array.isArray(args.tags) ? args.tags : null,
               _confidence: typeof args.confidence === "number" ? args.confidence : null,
             });
