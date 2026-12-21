@@ -38,6 +38,8 @@ import VideoBubble from "@/components/VideoBubble";
 import SplatBubble from "@/components/SplatBubble";
 import MediaReveal from "@/components/MediaReveal";
 import { openNote, openPassage } from "@/lib/openPassage";
+import { viewToolEvents } from "@/lib/toolEventView";
+import { SavedNoteCard, ReplyDetails, hasReplyDetails } from "@/components/SavedNoteCard";
 import BookFigureInline from "@/components/BookFigureInline";
 import { splitFigureMarkers, stripFigureMarkers } from "@/lib/bookFigures";
 import WorkspaceShell from "@/components/WorkspaceShell";
@@ -79,7 +81,7 @@ const SEARCH_INTENT_RE =
   /\b(search|look up|look for|find|google|what is|what are|who is|who are|tell me about|research|check online|latest|current|news about)\b/i;
 
 const ChatPanel: React.FC = () => {
-  const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves } = useApp();
+  const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook } = useApp();
   const { user } = useAuth();
   const {
     apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, voiceModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
@@ -1404,114 +1406,19 @@ const ChatPanel: React.FC = () => {
               </span>
               {msg.role === "user" && <span className="material-symbols-outlined text-primary text-lg">person</span>}
             </div>
-            {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-2 ml-4">
-                {msg.toolEvents.map((ev, idx) => ev.widget ? null : (
-                  <span key={idx} className={`text-[11px] px-2 py-1 rounded-md ${ev.ok ? "bg-secondary-container/40 text-on-secondary-container" : "bg-destructive/15 text-destructive"}`}>
-                    <span className="material-symbols-outlined text-xs align-middle mr-1">{ev.ok ? "build" : "error"}</span>{ev.summary}
-                  </span>
-                ))}
-              </div>
-            )}
-            {msg.role === "assistant" && msg.usedMemories && msg.usedMemories.length > 0 && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">menu_book</span>
-                  Used {msg.usedMemories.length} {msg.usedMemories.length === 1 ? "note" : "notes"}
-                </summary>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {msg.usedMemories.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => openNote({ setActiveTab }, m.id)}
-                      title="Open this note"
-                      className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20 hover:text-primary hover:border-primary/40 transition-colors"
-                    >
-                      {m.title}
-                    </button>
+            {msg.role === "assistant" && (() => {
+              const v = viewToolEvents(msg.toolEvents);
+              return v.failures.length > 0 ? (
+                <div role="status" className="mb-2 ml-4 flex flex-col gap-1">
+                  {v.failures.map((f) => (
+                    <p key={f} className="flex items-start gap-1.5 text-sm text-on-surface-variant">
+                      <span className="material-symbols-outlined text-base text-tertiary" aria-hidden>info</span>
+                      <span>{f}</span>
+                    </p>
                   ))}
                 </div>
-              </details>
-            )}
-            {msg.role === "assistant" && msg.usedFocus && msg.usedFocus.some((f) => f.state !== "omitted") && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">push_pin</span>
-                  {(() => { const n = msg.usedFocus.filter((f) => f.state !== "omitted").length; return `Focused on ${n} ${n === 1 ? "file" : "files"}`; })()}
-                </summary>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {msg.usedFocus.map((f) => (
-                    <span key={f.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
-                      {f.title}
-                      {f.state === "excerpt" ? " · excerpt" : f.state === "omitted" ? " · not sent (budget full)" : ""}
-                    </span>
-                  ))}
-                </div>
-              </details>
-            )}
-            {/* Prompt receipt. Only rendered when a saved prompt was in play at
-                all, so ordinary turns stay uncluttered — but when one WAS in
-                play it always shows, including the cases where it did not
-                apply. "Editor is on" while the request carried nothing is the
-                exact failure this row exists to make visible. */}
-            {msg.role === "assistant" && msg.usedPrompt && (msg.usedPrompt.id || msg.usedPrompt.source === "manual") && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">psychology</span>
-                  {msg.usedPrompt.name
-                    ? `Prompt: ${msg.usedPrompt.name}${msg.usedPrompt.source === "manual" ? "" : " · default"}`
-                    : "Prompt: none"}
-                </summary>
-                <p className="mt-1.5 text-[11px] text-on-surface-variant px-2">{msg.usedPrompt.why}</p>
-                {/* An automatic switch must always be one tap away from being
-                    undone, and the undo must also TELL the router it was
-                    wrong — otherwise it makes the same call tomorrow. */}
-                {msg.usedPrompt.source === "auto" && (
-                  <button
-                    onClick={() => {
-                      const back = msg.usedPrompt?.replacedId;
-                      turnPromptStore.set(back ? { mode: "pinned", presetId: back } : { mode: "plain" });
-                      void markLastPromptRouteCorrected();
-                      toast.success(back ? "Switched back — the AI won't change it again this conversation." : "Prompt turned off for this conversation.");
-                    }}
-                    className="mt-1 ml-2 text-[11px] text-primary hover:underline"
-                  >
-                    Not this one — put it back
-                  </button>
-                )}
-              </details>
-            )}
-            {msg.role === "assistant" && msg.usedBooks && msg.usedBooks.length > 0 && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">auto_stories</span>
-                  {(() => {
-                    const n = msg.usedBooks.filter((b) => b.state !== "omitted").length;
-                    // All-omitted is a receipt too — an invisible omission
-                    // would let the chips claim books the model never saw.
-                    return n > 0 ? `${n} book${n === 1 ? "" : "s"} in context` : "Books not sent";
-                  })()}
-                </summary>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {msg.usedBooks.map((b) => (
-                    <span key={b.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
-                      {b.title}
-                      {b.state === "full"
-                        ? " · full text"
-                        : b.state === "catalog"
-                          ? ` · catalog · ${b.chaptersSent}/${b.chaptersTotal} chapters mapped`
-                          : b.state === "excerpt"
-                            ? ` · ${b.chaptersSent}/${b.chaptersTotal} chapters`
-                            : b.state === "outline"
-                              ? " · chapter map only"
-                              : b.note
-                                ? ` · not sent (${b.note})`
-                                : " · not sent"}
-                    </span>
-                  ))}
-                </div>
-              </details>
-            )}
+              ) : null;
+            })()}
             <div
               className={`relative group max-w-full min-w-0 [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto ${msg.role === "user" ? "message-bubble-user bg-primary-container text-on-primary-container" : "message-bubble-ai bg-surface-container-high text-foreground border-l-2 border-primary-container/20"} p-5 shadow-sm leading-relaxed select-text`}
               style={{ WebkitTouchCallout: "none" } as React.CSSProperties}
@@ -1700,6 +1607,122 @@ const ChatPanel: React.FC = () => {
             {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (
               <WidgetCard key={`w${idx}`} record={ev.widget} live={liveWidgetKey === `${i}:${idx}`} hostFor={widgetHostFor} />
             ) : null)}
+            {msg.role === "assistant" && (() => {
+              const saved = viewToolEvents(msg.toolEvents).saved;
+              return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => openNotebook(id)} /> : null;
+            })()}
+            {msg.role === "assistant" && hasReplyDetails(msg) && (
+              <ReplyDetails>
+            {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {viewToolEvents(msg.toolEvents).details.map((ev, idx) => (
+                  <span key={idx} className={`text-[11px] px-2 py-1 rounded-md ${ev.ok || ev.recovered || ev.hidden ? "bg-secondary-container/40 text-on-secondary-container" : "bg-destructive/15 text-destructive"}`}>
+                    <span className="material-symbols-outlined text-xs align-middle mr-1">{ev.ok ? "build" : ev.recovered ? "replay" : ev.hidden ? "block" : "error"}</span>{ev.summary}{ev.recovered ? " · retried" : ""}
+                  </span>
+                ))}
+              </div>
+            )}
+            {msg.role === "assistant" && msg.usedMemories && msg.usedMemories.length > 0 && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">menu_book</span>
+                  Used {msg.usedMemories.length} {msg.usedMemories.length === 1 ? "note" : "notes"}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {msg.usedMemories.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => openNote({ setActiveTab }, m.id)}
+                      title="Open this note"
+                      className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20 hover:text-primary hover:border-primary/40 transition-colors"
+                    >
+                      {m.title}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
+            {msg.role === "assistant" && msg.usedFocus && msg.usedFocus.some((f) => f.state !== "omitted") && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">push_pin</span>
+                  {(() => { const n = msg.usedFocus.filter((f) => f.state !== "omitted").length; return `Focused on ${n} ${n === 1 ? "file" : "files"}`; })()}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {msg.usedFocus.map((f) => (
+                    <span key={f.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
+                      {f.title}
+                      {f.state === "excerpt" ? " · excerpt" : f.state === "omitted" ? " · not sent (budget full)" : ""}
+                    </span>
+                  ))}
+                </div>
+              </details>
+            )}
+            {/* Prompt receipt. Only rendered when a saved prompt was in play at
+                all, so ordinary turns stay uncluttered — but when one WAS in
+                play it always shows, including the cases where it did not
+                apply. "Editor is on" while the request carried nothing is the
+                exact failure this row exists to make visible. */}
+            {msg.role === "assistant" && msg.usedPrompt && (msg.usedPrompt.id || msg.usedPrompt.source === "manual") && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">psychology</span>
+                  {msg.usedPrompt.name
+                    ? `Prompt: ${msg.usedPrompt.name}${msg.usedPrompt.source === "manual" ? "" : " · default"}`
+                    : "Prompt: none"}
+                </summary>
+                <p className="mt-1.5 text-[11px] text-on-surface-variant px-2">{msg.usedPrompt.why}</p>
+                {/* An automatic switch must always be one tap away from being
+                    undone, and the undo must also TELL the router it was
+                    wrong — otherwise it makes the same call tomorrow. */}
+                {msg.usedPrompt.source === "auto" && (
+                  <button
+                    onClick={() => {
+                      const back = msg.usedPrompt?.replacedId;
+                      turnPromptStore.set(back ? { mode: "pinned", presetId: back } : { mode: "plain" });
+                      void markLastPromptRouteCorrected();
+                      toast.success(back ? "Switched back — the AI won't change it again this conversation." : "Prompt turned off for this conversation.");
+                    }}
+                    className="mt-1 ml-2 text-[11px] text-primary hover:underline"
+                  >
+                    Not this one — put it back
+                  </button>
+                )}
+              </details>
+            )}
+            {msg.role === "assistant" && msg.usedBooks && msg.usedBooks.length > 0 && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">auto_stories</span>
+                  {(() => {
+                    const n = msg.usedBooks.filter((b) => b.state !== "omitted").length;
+                    // All-omitted is a receipt too — an invisible omission
+                    // would let the chips claim books the model never saw.
+                    return n > 0 ? `${n} book${n === 1 ? "" : "s"} in context` : "Books not sent";
+                  })()}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {msg.usedBooks.map((b) => (
+                    <span key={b.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
+                      {b.title}
+                      {b.state === "full"
+                        ? " · full text"
+                        : b.state === "catalog"
+                          ? ` · catalog · ${b.chaptersSent}/${b.chaptersTotal} chapters mapped`
+                          : b.state === "excerpt"
+                            ? ` · ${b.chaptersSent}/${b.chaptersTotal} chapters`
+                            : b.state === "outline"
+                              ? " · chapter map only"
+                              : b.note
+                                ? ` · not sent (${b.note})`
+                                : " · not sent"}
+                    </span>
+                  ))}
+                </div>
+              </details>
+            )}
+              </ReplyDetails>
+            )}
           </div>
         ))}
 

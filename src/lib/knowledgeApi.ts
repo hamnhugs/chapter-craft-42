@@ -120,6 +120,8 @@ const isMissingColumn = (err: unknown) => (err as any)?.code === "42703";
  *  database, so the notebook can be tried without signing in. */
 let labNotes: KnowledgeEntry[] | null = null;
 export function setLabNotes(entries: KnowledgeEntry[] | null): void { labNotes = entries; }
+/** The lab's copy of one note (dev labs only; null outside a lab). */
+export function labNoteById(id: string): KnowledgeEntry | null { return labNotes?.find((e) => e.id === id) ?? null; }
 
 export async function fetchKnowledgeEntries(wikiId?: string | null): Promise<KnowledgeEntry[]> {
   if (labNotes) return labNotes.filter((e) => !wikiId || (e as { wiki_id?: string }).wiki_id === wikiId);

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { askedToSave } from "@/lib/saveIntent";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useApp } from "@/context/AppContext";
@@ -2205,6 +2206,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return last ? last.content : null;
             };
             const toolDeps = {
+              // A plain question only gets an answer (lib/saveIntent.ts).
+              saveRequested: askedToSave(trimmed, getReplyText("last")),
               books,
               activeBookId,
               setActiveBookId: setActiveBookSilent,
