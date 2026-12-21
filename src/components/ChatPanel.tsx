@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
 import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
+import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
 import { resolvePocketCaption } from "@/lib/sprite/pocketCaption";
@@ -852,6 +853,17 @@ const ChatPanel: React.FC = () => {
   };
 
   const bubbleId = (msg: { id?: string }, i: number) => `chat-${msg.id || i}`;
+  // Which book a "p. 29" in a reply opens (lib/pageLinks.ts): the books that
+  // rode with that reply; for history (no receipt), the books loaded now.
+  // Nothing hand-picked → Chat is discussing the open book ("Now discussing").
+  const contextBookIds = useMemo(
+    () => (contextBooks.length > 0 ? contextBooks.map((b) => b.id) : activeBookId ? [activeBookId] : []),
+    [contextBooks, activeBookId],
+  );
+  const replyBookIds = (msg: { usedBooks?: { id: string; state: string }[] }): string[] => {
+    const sent = (msg.usedBooks || []).filter((b) => b.state !== "omitted").map((b) => b.id);
+    return sent.length > 0 ? sent : contextBookIds;
+  };
   // Book figures placed in a reply: provenance + the jump to their page.
   const booksRefForFigures = useRef(books);
   booksRefForFigures.current = books;
@@ -1584,6 +1596,7 @@ const ChatPanel: React.FC = () => {
                       <div className="mt-1 text-xs text-on-surface-variant/80 whitespace-pre-wrap max-h-56 overflow-y-auto">{msg.reasoning}</div>
                     </details>
                   )}
+                  <PageLinkScope bookIds={replyBookIds(msg)}>
                   {msg.content && (
                     <div className="prose prose-sm prose-invert max-w-none">
                       {/* Book figures sit where the reply placed them — next
@@ -1604,6 +1617,7 @@ const ChatPanel: React.FC = () => {
                       <ResponseBlocks blocks={msg.blocks} />
                     </React.Suspense>
                   )}
+                  </PageLinkScope>
                   {msg.artifact && (
                     <button
                       onClick={() => openArtifactInWorkspace(msg)}

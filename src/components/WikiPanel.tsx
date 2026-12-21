@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
 import RichMarkdown from "@/components/rich/RichMarkdown";
+import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { toggleTaskAtLine } from "@/lib/richMarkdownPlugins";
 import { noteSnapshotFor, clearNoteSnapshot, type NoteSnapshot } from "@/lib/noteMarkdown";
 import {
@@ -961,7 +962,9 @@ const WikiPanel: React.FC = () => {
                       <button onClick={() => { clearNoteSnapshot(selectedEntry.id); setUndoSnap(null); }} aria-label="Keep Chat's change" className="h-8 w-8 shrink-0 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-highest"><X className="w-4 h-4" aria-hidden /></button>
                     </div>
                   )}
-                  <RichMarkdown onToggleTask={toggleTask}>{selectedEntry.content}</RichMarkdown>
+                  <PageLinkScope bookIds={parseLocators(selectedEntry.locators).map((l) => locatorBookId(l, books))}>
+                    <RichMarkdown onToggleTask={toggleTask}>{selectedEntry.content}</RichMarkdown>
+                  </PageLinkScope>
 
                   <section className="border-t border-outline-variant/10 pt-3">
                     <button

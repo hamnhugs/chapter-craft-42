@@ -6,6 +6,8 @@ import remarkMath from "remark-math";
 import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
 import { rehypeResponsiveTables, MarkdownTable } from "@/lib/responsiveTable";
 import { remarkCallouts, remarkMoneyIsNotMath, rehypeTaskLines, rehypeOpenFences, type CalloutType } from "@/lib/richMarkdownPlugins";
+import { PageLinkContext, parsePageHref, remarkPageMentions, resolvePageBooks } from "@/lib/pageLinks";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 // Notes the way Chat writes them: GitHub-flavoured Markdown plus callouts,
 // math and diagrams, drawn to fit a phone, a half-screen tile or a desktop.
@@ -141,10 +143,56 @@ function scrollToFragment(e: React.MouseEvent, href: string) {
   }
 }
 
+/**
+ * "p. 29" that opens the book there (lib/pageLinks.ts). The link's quoted
+ * words ride along so the reader can find the exact spot. No book known →
+ * plain text; several possible → a small menu asks which.
+ */
+const PageLink: React.FC<{ href: string; title?: string | null; children: React.ReactNode }> = ({ href, title, children }) => {
+  const ctx = useContext(PageLinkContext);
+  const target = parsePageHref(href);
+  if (!target || !ctx) return <>{children}</>;
+  const books = resolvePageBooks(target, ctx);
+  if (books.length === 0) return <>{children}</>;
+  const quote = title && title.trim() ? title.trim() : null;
+  const go = (bookId: string) => ctx.open(bookId, target.page, quote);
+  const icon = <span className="material-symbols-outlined cc-page-link-icon" aria-hidden>menu_book</span>;
+  if (books.length === 1) {
+    const b = books[0];
+    return (
+      <button
+        type="button"
+        className="cc-page-link"
+        onClick={() => go(b.id)}
+        title={quote ? `Open “${b.title}” here: “${quote}”` : `Open “${b.title}” at page ${target.page}`}
+        aria-label={`${typeof children === "string" ? children : `Page ${target.page}`} — open “${b.title}” there`}
+      >
+        {icon}{children}
+      </button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="cc-page-link" aria-label={`Page ${target.page} — choose the book`}>
+          {icon}{children}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-[min(20rem,90vw)]">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Page {target.page} of which book?</DropdownMenuLabel>
+        {books.slice(0, 12).map((b) => (
+          <DropdownMenuItem key={b.id} onSelect={() => go(b.id)} className="truncate">{b.title}</DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 const components: Components = {
   ...safeMarkdownComponents,
   table: MarkdownTable,
   a: ({ href, children, title, node: _n, ...rest }) => {
+    if (href && parsePageHref(href)) return <PageLink href={href} title={title}>{children}</PageLink>;
     if (href && href.startsWith("#")) {
       return <a href={href} title={title || undefined} {...rest} onClick={(e) => scrollToFragment(e, href)}>{children}</a>;
     }
@@ -202,7 +250,7 @@ const components: Components = {
     type === "checkbox" ? <TaskBox checked={!!checked} /> : null,
 };
 
-const REMARK = [remarkGfm, remarkMath, remarkMoneyIsNotMath, remarkCallouts];
+const REMARK = [remarkGfm, remarkMath, remarkMoneyIsNotMath, remarkCallouts, remarkPageMentions];
 const REHYPE = [rehypeOpenFences, rehypeTaskLines, rehypeResponsiveTables];
 
 /**

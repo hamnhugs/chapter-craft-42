@@ -36,6 +36,9 @@ export function isTrustedMediaUrl(url: string): boolean {
  * click → scheme sanitization only, which defaultUrlTransform provides).
  */
 export function safeUrlTransform(url: string, key: string): string {
+  // In-app page links ("page:29", lib/pageLinks.ts): never fetched or
+  // navigated to — the renderer turns them into a button that opens the reader.
+  if (key === "href" && /^\s*(?:page|pg|p)\s*:\s*[0-9a-f:/ -]*\d\s*$/i.test(url)) return url.trim();
   const std = defaultUrlTransform(url);
   if (!std) return "";
   if (key === "src") return isTrustedMediaUrl(std) ? std : "";
@@ -54,7 +57,9 @@ export const safeMarkdownComponents: Components = {
     }
     return <img src={String(src)} alt={alt || ""} title={title || undefined} loading="lazy" className="max-w-full rounded-lg" />;
   },
-  a: ({ href, children, title }) => (
+  // A page link ("page:29") outside the rich renderer has no reader to open:
+  // keep its words, drop the link.
+  a: ({ href, children, title }) => /^\s*(?:page|pg|p)\s*:/i.test(String(href || "")) ? <>{children}</> : (
     <a href={href} title={title || undefined} target="_blank" rel="noopener noreferrer nofollow">
       {children}
     </a>
