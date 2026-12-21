@@ -116,7 +116,13 @@ export async function fetchAllPages<T>(
 
 const isMissingColumn = (err: unknown) => (err as any)?.code === "42703";
 
+/** Lab only (#/arena-lab?richnotes): notes held in memory instead of the
+ *  database, so the notebook can be tried without signing in. */
+let labNotes: KnowledgeEntry[] | null = null;
+export function setLabNotes(entries: KnowledgeEntry[] | null): void { labNotes = entries; }
+
 export async function fetchKnowledgeEntries(wikiId?: string | null): Promise<KnowledgeEntry[]> {
+  if (labNotes) return labNotes.filter((e) => !wikiId || (e as { wiki_id?: string }).wiki_id === wikiId);
   // When a wiki is selected we want both native entries AND bridged-in entries.
   // The entries_for_wiki RPC handles the union and keeps RLS clean.
   if (wikiId) {
@@ -217,7 +223,18 @@ export async function deleteKnowledgeEntry(id: string): Promise<void> {
   if (error) throw error;
 }
 
+/** Forget several notes in one request. Returns how many were removed. */
+export async function deleteKnowledgeEntries(ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  if (labNotes) { const n = labNotes.length; labNotes = labNotes.filter((e) => !ids.includes(e.id)); return n - labNotes.length; }
+  const { data, error } = await supabase.from("knowledge_entries").delete().in("id", ids).select("id");
+  if (error) throw error;
+  try { window.dispatchEvent(new Event("knowledge-entries-changed")); } catch { /* no window */ }
+  return data?.length ?? 0;
+}
+
 export async function updateKnowledgeEntry(id: string, updates: { title?: string; content?: string; tags?: string[]; confidence?: number; hook?: string | null }): Promise<void> {
+  if (labNotes) { labNotes = labNotes.map((e) => (e.id === id ? { ...e, ...updates } : e)); return; }
   const { error } = await supabase.from("knowledge_entries").update(updates).eq("id", id);
   if (error) throw error;
   // A text edit clears the stale vectors (embedding_staleness trigger) — re-embed.

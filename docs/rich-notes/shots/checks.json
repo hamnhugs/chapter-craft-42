@@ -1,0 +1,155 @@
+{
+  "phone-360-bookworm-studio-The three Stoics compared": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-bookworm-studio-Compound interest in Seneca": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-bookworm-studio-How a Stoic judges an event": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-bookworm-studio-A diagram that will not draw": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-scriptorium-day-The three Stoics compared": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-scriptorium-day-Compound interest in Seneca": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-scriptorium-day-How a Stoic judges an event": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-scriptorium-day-A diagram that will not draw": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "phone-360-tick": {
+    "before": "true,false,false",
+    "after": "true,true,false"
+  },
+  "phone-360-select": {
+    "holdOpenedNote": false,
+    "picked": "2 pickedAllForget",
+    "dialog": "Forget 2 notes?Chat will no longer have these notes. This can't be undone.CancelForget 2 notes",
+    "left": [
+      "The three Stoics compared",
+      "Compound interest in Seneca's terms",
+      "How a Stoic judges an event"
+    ]
+  },
+  "tile-476-bookworm-studio-The three Stoics compared": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "tile-476-bookworm-studio-Compound interest in Seneca": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "tile-476-bookworm-studio-How a Stoic judges an event": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "tile-476-bookworm-studio-A diagram that will not draw": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "tile-476-tick": {
+    "before": "true,false,false",
+    "after": "true,true,false"
+  },
+  "tile-476-select": {
+    "holdOpenedNote": false,
+    "picked": "2 pickedAllForget",
+    "dialog": "Forget 2 notes?Chat will no longer have these notes. This can't be undone.CancelForget 2 notes",
+    "left": [
+      "The three Stoics compared",
+      "Compound interest in Seneca's terms",
+      "How a Stoic judges an event"
+    ]
+  },
+  "desk-956-bookworm-studio-The three Stoics compared": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-956-bookworm-studio-Compound interest in Seneca": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-956-bookworm-studio-How a Stoic judges an event": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-956-bookworm-studio-A diagram that will not draw": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-956-tick": {
+    "before": "true,false,false",
+    "after": "true,true,false"
+  },
+  "desk-956-select": {
+    "holdOpenedNote": false,
+    "picked": "2 pickedAllForget",
+    "dialog": "Forget 2 notes?Chat will no longer have these notes. This can't be undone.CancelForget 2 notes",
+    "left": [
+      "The three Stoics compared",
+      "Compound interest in Seneca's terms",
+      "How a Stoic judges an event"
+    ]
+  },
+  "desk-1280-bookworm-studio-The three Stoics compared": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-bookworm-studio-Compound interest in Seneca": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-bookworm-studio-How a Stoic judges an event": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-bookworm-studio-A diagram that will not draw": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-scriptorium-day-The three Stoics compared": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-scriptorium-day-Compound interest in Seneca": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-scriptorium-day-How a Stoic judges an event": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-scriptorium-day-A diagram that will not draw": {
+    "pageX": false,
+    "sticksOut": []
+  },
+  "desk-1280-tick": {
+    "before": "true,false,false",
+    "after": "true,true,false"
+  },
+  "desk-1280-select": {
+    "holdOpenedNote": false,
+    "picked": "2 pickedAllForget",
+    "dialog": "Forget 2 notes?Chat will no longer have these notes. This can't be undone.CancelForget 2 notes",
+    "left": [
+      "The three Stoics compared",
+      "Compound interest in Seneca's terms",
+      "How a Stoic judges an event"
+    ]
+  },
+  "errors": []
+}

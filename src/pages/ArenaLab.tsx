@@ -14,6 +14,7 @@ import WormCoach from "@/components/onboarding/WormCoach";
 import { openSetupWizard } from "@/components/SetupWizard";
 import { beginOnboarding, replayOnboarding } from "@/lib/onboarding";
 import type { NotebookStore, WikiWithStats } from "@/lib/wikisApi";
+import { setLabNotes, type KnowledgeEntry } from "@/lib/knowledgeApi";
 
 /**
  * ARENA LAB — dev-only. Route: #/arena-lab  (and #/arena-lab?deck)
@@ -315,6 +316,10 @@ const WidgetsLab: React.FC = () => {
 };
 
 /**
+ * `?richnotes` — the Meditations notebook with notes Chat might write: a
+ * table, callouts, a checklist (tick it), footnotes, math, code, a diagram,
+ * a broken diagram and blocked HTML/images. Press and hold a note to pick it.
+ *
  * `?tables` — tables in Chat at any width: a 4-column table (cards on a phone,
  * a table when wide), a wide 6-column one, and a 2-column one that always
  * stays a table. Open Chat (`&tab=Chat` on a phone) to see them.
@@ -365,8 +370,67 @@ const LAB_NOTEBOOKS: WikiWithStats[] = [
   NB("n-startup", "Startup strategy", "#2563EB", 0),
 ];
 
+const LAB_NOTE = (id: string, title: string, content: string, hook: string | null = null): KnowledgeEntry => ({
+  id, user_id: "lab", wiki_id: "n-med", title, content, hook, entry_type: "concept", source_book_id: null, tags: [],
+  confidence: 0.9, valid_from: null, valid_to: null, created_at: "2026-12-21T09:00:00Z", updated_at: "2026-12-21T09:00:00Z",
+  author: "assistant",
+} as unknown as KnowledgeEntry);
+
+const RICH_NOTES: KnowledgeEntry[] = [
+  LAB_NOTE("note-compare", "The three Stoics compared", `## At a glance
+
+| Writer | Role | Best book | Read it for |
+|---|---|---|---|
+| Marcus Aurelius | Emperor | *Meditations* | Calm in a crowded day |
+| Seneca | Statesman, playwright | *Letters from a Stoic* | Time, money, friendship |
+| Epictetus | Freed slave, teacher | *Discourses* | What is up to you |
+
+> [!TIP]
+> Start with Seneca: the letters are short and each one stands alone.
+
+### Reading plan
+
+- [x] Letters 1–10
+- [ ] Meditations, book 2
+- [ ] Discourses, book 1 ch. 1
+
+Seneca wrote 124 letters to Lucilius.[^1] Tickets to the talk cost $5 and $10.
+
+[^1]: Some count 124; a few manuscripts are lost.`),
+  LAB_NOTE("note-math", "Compound interest in Seneca's terms", `Seneca's point about time works like interest: small daily losses add up.
+
+The growth after $n$ years at rate $r$ is
+
+$$
+A = P\\left(1 + \\frac{r}{n}\\right)^{nt}
+$$
+
+> [!WARNING] Not financial advice
+> The numbers only show the shape of the curve.
+
+\`\`\`py
+def grow(p, r, years):
+    return p * (1 + r) ** years  # a very long line to check that code scrolls sideways inside its own box on a phone
+\`\`\``),
+  LAB_NOTE("note-diagram", "How a Stoic judges an event", `\`\`\`mermaid
+flowchart LR
+  E[Something happens] --> Q{Is it up to me?}
+  Q -- Yes --> A[Act well]
+  Q -- No --> B[Accept it]
+  A --> P[Peace of mind]
+  B --> P
+\`\`\`
+
+> [!NOTE]
+> From Epictetus, *Enchiridion* 1.
+
+See https://en.wikipedia.org/wiki/Enchiridion_of_Epictetus_and_its_very_long_url_that_must_wrap_on_a_phone_screen for more.`),
+  LAB_NOTE("note-plain", "Memento mori", "Remember you will die — not as gloom, but as a reason to spend today well."),
+  LAB_NOTE("note-broken", "A diagram that will not draw", "```mermaid\nflowchart LR\n  A -->\n```\n\n<b>raw html shows as text</b> and ![tracker](https://evil.example/x.png) is blocked."),
+];
+
 /** The Notebooks list and an open notebook over a tree held in memory. */
-const NotebooksLab: React.FC<{ variant: "tree" | "flat" | "empty" }> = ({ variant }) => {
+const NotebooksLab: React.FC<{ variant: "tree" | "flat" | "empty"; openId?: string }> = ({ variant, openId }) => {
   const real = useApp();
   const [list, setList] = React.useState<WikiWithStats[]>(() =>
     variant === "empty" ? [] : variant === "flat" ? LAB_NOTEBOOKS.slice(0, 4).map((w) => ({ ...w, tags: [] })) : LAB_NOTEBOOKS);
@@ -382,8 +446,8 @@ const NotebooksLab: React.FC<{ variant: "tree" | "flat" | "empty" }> = ({ varian
     update: async (id, updates) => setList((l) => (listRef.current = l.map((w) => (w.id === id ? { ...w, ...updates } : w)))),
     remove: async (id) => setList((l) => (listRef.current = l.filter((w) => w.id !== id))),
   }), []);
-  const [tab, setTab] = React.useState<typeof real.activeTab>("wikis");
-  const [viewed, setViewed] = React.useState<string | null>(null);
+  const [tab, setTab] = React.useState<typeof real.activeTab>(openId ? "wiki" : "wikis");
+  const [viewed, setViewed] = React.useState<string | null>(openId ?? null);
   const value = useMemo(() => ({
     ...real,
     wikis: list,
@@ -438,6 +502,10 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?chat")) return <ChatLab />;
   if (hash.includes("?widgets")) return <WidgetsLab />;
   if (hash.includes("?tables")) return <TablesLab />;
+  if (hash.includes("?richnotes")) {
+    setLabNotes(RICH_NOTES);
+    return <NotebooksLab variant="tree" openId="n-med" />;
+  }
   if (hash.includes("?notebooks")) return <NotebooksLab variant={hash.includes("empty") ? "empty" : hash.includes("flat") ? "flat" : "tree"} />;
   if (hash.includes("?onboarding")) return <OnboardingLab />;
   return hash.includes("?deck") ? <DeckLab /> : <Index />;

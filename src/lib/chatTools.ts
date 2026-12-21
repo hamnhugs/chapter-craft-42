@@ -31,6 +31,7 @@ import {
 } from "@/lib/imageGen";
 import { getRecallStates } from "@/lib/memoryLens";
 import { resolveNoteRef, cleanHook } from "@/lib/notesIndex";
+import { NOTE_FORMAT_GUIDE, NOTE_MAX_CHARS, type NoteEdit, applyNoteEdits, lazyRewriteReason, noteOutline, repairNoteMarkdown } from "@/lib/noteMarkdown";
 import { buildFenceNonce as fenceNonce, fenced, sanitizeInline, sanitizeBlock, stripRunToolSignature, stripRunProgramSignature } from "@/lib/buildChatSystemPrompt";
 import { focusBookId, type LoadAction, type NeuronChoice } from "@/lib/counselFocus";
 import type { AddBookOptions, RemoveBookResult, LoadReport, TrashedBook } from "@/context/AppContext";
@@ -2074,7 +2075,7 @@ export const CHAT_TOOL_DEFINITIONS = [
         properties: {
           title: { type: "string", description: "Short title for the note." },
           summary: { type: "string", description: "One line, under 120 characters, written like a search snippet: the note's specific claim and why it matters to the user. It is what you will see of this note in later conversations, so make it specific." },
-          content: { type: "string", description: "Body text of the note. For a note with locators, keep it a short gloss — the passage itself lives in the book." },
+          content: { type: "string", description: `Body of the note in ${NOTE_FORMAT_GUIDE} Use structure when it helps the user (a table to compare, a checklist for steps, headings for a long note); a short fact stays a sentence or two. For a note with locators, keep it a short gloss — the passage itself lives in the book.` },
           entry_type: { type: "string", description: "e.g. fact, person, place, concept, event.", default: "fact" },
           tags: { type: "array", items: { type: "string" }, description: "Optional tags." },
           confidence: { type: "number", description: "0.0–1.0, default 0.8." },
@@ -2122,14 +2123,25 @@ export const CHAT_TOOL_DEFINITIONS = [
     function: {
       name: "update_memory_entry",
       description:
-        "Edit a note the user already has (title / summary / content / tags / confidence), and/or anchor it into the books with add_locators. Requires entry_id (a full id or the [ref] from the notes list).",
+        "Edit a note the user already has (title / summary / content / tags / confidence), and/or anchor it into the books with add_locators. Requires entry_id (a full id or the [ref] from the notes list). To change PART of a note's text, use `edits` (exact old_str → new_str, each matching exactly one place) or `append` — never resend a long note with parts left out. `content` replaces the WHOLE body and must be the complete note; a rewrite that drops over half of a long note is refused unless allow_shrink:true. The result gives the note's outline, not its text.",
       parameters: {
         type: "object",
         properties: {
           entry_id: { type: "string" },
           title: { type: "string" },
           summary: { type: "string", description: "The note's one-line summary (under 120 characters)." },
-          content: { type: "string" },
+          content: { type: "string", description: `The COMPLETE new body, replacing the old one. ${NOTE_FORMAT_GUIDE}` },
+          edits: {
+            type: "array",
+            description: "Change part of the body: each old_str is copied exactly from the note and must occur exactly once; new_str replaces it (\"\" deletes). Applied in order, all or none. Don't combine with content.",
+            items: {
+              type: "object",
+              properties: { old_str: { type: "string" }, new_str: { type: "string" } },
+              required: ["old_str", "new_str"],
+            },
+          },
+          append: { type: "string", description: "Markdown added to the end of the body (a new row goes in via edits instead, so the table stays whole). Don't combine with content." },
+          allow_shrink: { type: "boolean", description: "Only when the user asked to shorten or cut the note: lets `content` be much shorter than the note." },
           tags: { type: "array", items: { type: "string" } },
           confidence: { type: "number" },
           add_locators: {
@@ -8324,11 +8336,19 @@ export async function executeChatTool(
               event: { name, summary: `Card "${target.title.slice(0, 60)}" already exists — nothing created`, ok: true },
             };
           }
+          const rawBody = String(args.content || "");
+          if (rawBody.length > NOTE_MAX_CHARS) {
+            return {
+              result: { error: `The note is ${rawBody.length} characters; one note holds up to ${NOTE_MAX_CHARS}. Split it into several notes (one per topic or section). Nothing was saved.` },
+              event: { name, summary: "Note too long — nothing saved", ok: false },
+            };
+          }
+          const body = repairNoteMarkdown(rawBody);
           const { data, error } = await supabase.rpc("memory_entry_upsert" as any, {
             _id: null,
             _wiki_id: activeWikiId,
             _title: title,
-            _content: String(args.content || ""),
+            _content: body.text,
             _entry_type: String(args.entry_type || "fact"),
             _tags: Array.isArray(args.tags) ? args.tags : [],
             _confidence: typeof args.confidence === "number" ? args.confidence : 0.8,
@@ -8384,6 +8404,9 @@ export async function executeChatTool(
               ...(aliases.length > 0 ? { aliases_saved: aliases.length } : {}),
               ...(unanchoredAudit ? { note: unanchoredAudit } : {}),
               ...(linkNudge ? { link_note: linkNudge } : {}),
+              chars: body.text.length,
+              ...(noteOutline(body.text).length > 0 ? { outline: noteOutline(body.text) } : {}),
+              ...(body.fixes.length > 0 ? { format_fixed: body.fixes } : {}),
             },
             event: {
               name,
@@ -8395,8 +8418,45 @@ export async function executeChatTool(
         if (name === "update_memory_entry") {
           if (!args.entry_id) return { result: { error: "entry_id required" }, event: { name, summary: "Missing entry_id", ok: false } };
           const rawAdd = Array.isArray(args.add_locators) ? args.add_locators : [];
+          // Body changes: a full `content`, exact `edits`, or an `append` —
+          // resolved against the note's CURRENT text into one new body before
+          // anything is written, so a bad edit changes nothing.
+          const bodyEdits = Array.isArray(args.edits) ? (args.edits as NoteEdit[]) : [];
+          const appendText = typeof args.append === "string" && args.append.trim() ? args.append : null;
+          let newBody: string | undefined;
+          let bodyFixes: string[] = [];
+          if (args.content !== undefined || bodyEdits.length > 0 || appendText) {
+            if (args.content !== undefined && (bodyEdits.length > 0 || appendText)) {
+              return { result: { error: "Pass content (the whole new body) OR edits/append — not both. Nothing was changed." }, event: { name, summary: "Conflicting note edits", ok: false } };
+            }
+            const { data: cur, error: curErr } = await supabase
+              .from("knowledge_entries").select("content").eq("id", String(args.entry_id)).maybeSingle();
+            if (curErr) throw curErr;
+            if (!cur) return { result: { error: "No note with that id. Nothing was changed." }, event: { name, summary: "Note not found", ok: false } };
+            const before = String((cur as any).content || "");
+            let next: string;
+            if (args.content !== undefined) {
+              next = String(args.content);
+              const lazy = args.allow_shrink === true ? null : lazyRewriteReason(before, next);
+              if (lazy) return { result: { error: lazy + " Nothing was changed." }, event: { name, summary: "Rewrite looked cut short — nothing changed", ok: false } };
+            } else {
+              next = before;
+              if (bodyEdits.length > 0) {
+                const applied = applyNoteEdits(next, bodyEdits);
+                if (applied.ok === false) return { result: { error: applied.error }, event: { name, summary: "Note edit didn't match — nothing changed", ok: false } };
+                next = applied.content;
+              }
+              if (appendText) next = `${next.replace(/\s+$/, "")}\n\n${appendText.replace(/^\s+/, "")}`;
+            }
+            if (next.length > NOTE_MAX_CHARS) {
+              return { result: { error: `That would make the note ${next.length} characters; one note holds up to ${NOTE_MAX_CHARS}. Start a new note for the next part. Nothing was changed.` }, event: { name, summary: "Note too long — nothing changed", ok: false } };
+            }
+            const repaired = repairNoteMarkdown(next);
+            newBody = repaired.text;
+            bodyFixes = repaired.fixes;
+          }
           const hasFieldEdit =
-            args.title !== undefined || args.content !== undefined || args.entry_type !== undefined ||
+            args.title !== undefined || newBody !== undefined || args.entry_type !== undefined ||
             args.tags !== undefined || typeof args.confidence === "number";
           // add_locators is all-or-nothing on ITS part (a half-anchored batch
           // is provenance that quietly lies), validated BEFORE any write so a
@@ -8420,7 +8480,7 @@ export async function executeChatTool(
               _id: args.entry_id,
               _wiki_id: null,
               _title: args.title ?? null,
-              _content: args.content ?? null,
+              _content: newBody ?? null,
               _entry_type: args.entry_type ?? null,
               _tags: Array.isArray(args.tags) ? args.tags : null,
               _confidence: typeof args.confidence === "number" ? args.confidence : null,
@@ -8477,7 +8537,13 @@ export async function executeChatTool(
           }
           try { window.dispatchEvent(new Event("knowledge-entries-changed")); } catch {}
           return {
-            result: { ok: true, entry_id: entryId, ...locatorNote },
+            result: {
+              ok: true,
+              entry_id: entryId,
+              ...locatorNote,
+              ...(newBody !== undefined ? { chars: newBody.length, ...(noteOutline(newBody).length > 0 ? { outline: noteOutline(newBody) } : {}) } : {}),
+              ...(bodyFixes.length > 0 ? { format_fixed: bodyFixes } : {}),
+            },
             event: {
               name,
               summary: resolvedAdd.length > 0 && !hasFieldEdit

@@ -51,8 +51,18 @@ export function cleanHook(raw: unknown): string | null {
  *  Sleep Cycle to write a real one: the first sentence, bounded. */
 export function fallbackHook(content: string, max = 140): string {
   const flat = String(content || "")
-    .replace(/[#>*_`]+/g, " ")
+    // rich notes: drop the structure, keep the words
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[^\n]*|(?![\s\S]))/gm, " ")
+    .replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/gm, " ")
+    .replace(/\[!\w+\][+-]?/g, " ")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s*/gm, " ")
+    .replace(/\$\$[\s\S]*?\$\$/g, " ")
+    .replace(/\[\^[^\]]+\](:)?/g, " ")
+    .replace(/\s*\|\s*/g, " · ")
+    .replace(/[#>*_`~]+/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/(?:\s*·\s*){2,}/g, " · ")
+    .replace(/^[\s·]+|[\s·]+$/g, "")
     .trim();
   if (!flat) return "";
   const sentence = flat.match(/^.{20,}?[.!?](?=\s|$)/)?.[0] ?? flat;
