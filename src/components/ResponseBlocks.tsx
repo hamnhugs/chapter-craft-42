@@ -5,6 +5,7 @@ import {
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
 import type { ResponseBlock } from "@/lib/responseBlocks";
+import { DataTable } from "@/lib/responsiveTable";
 
 // Renders the assistant's validated structured blocks with trusted components.
 // No model-authored HTML is ever injected — text fields go through react-markdown.
@@ -112,24 +113,7 @@ const Block: React.FC<{ block: ResponseBlock }> = ({ block }) => {
         </div>
       );
     case "table":
-      return (
-        <div className="overflow-x-auto rounded-xl border border-outline-variant/10">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-surface-container-high/60">
-                {block.columns.map((c, i) => <th key={i} className="text-left font-semibold px-3 py-2 text-on-surface-variant">{c}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, ri) => (
-                <tr key={ri} className="border-t border-outline-variant/10">
-                  {block.columns.map((_, ci) => <td key={ci} className="px-3 py-2 align-top">{row[ci] ?? ""}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
+      return <DataTable columns={block.columns} rows={block.rows.map((row) => block.columns.map((_, ci) => row[ci] ?? ""))} />;
     case "chart":
       return <ChartBlock block={block as ResponseBlock & { type: "chart" }} />;
     case "timeline":
@@ -171,24 +155,11 @@ const Block: React.FC<{ block: ResponseBlock }> = ({ block }) => {
       );
     case "comparison":
       return (
-        <div className="overflow-x-auto rounded-xl border border-outline-variant/10">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-surface-container-high/60">
-                <th className="px-3 py-2" />
-                {block.columns.map((c, i) => <th key={i} className="text-left font-semibold px-3 py-2 text-primary">{c}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, ri) => (
-                <tr key={ri} className="border-t border-outline-variant/10">
-                  <td className="px-3 py-2 font-semibold text-on-surface-variant align-top">{row.label}</td>
-                  {block.columns.map((_, ci) => <td key={ci} className="px-3 py-2 align-top"><Md>{row.cells[ci] ?? ""}</Md></td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={["", ...block.columns]}
+          headerClassName="text-primary"
+          rows={block.rows.map((row) => [row.label, ...block.columns.map((_, ci) => <Md key={ci}>{row.cells[ci] ?? ""}</Md>)])}
+        />
       );
     case "quiz":
       return <QuizBlock block={block as ResponseBlock & { type: "quiz" }} />;

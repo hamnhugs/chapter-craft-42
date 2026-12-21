@@ -3359,3 +3359,100 @@ html[data-ra-handsfree] [data-mobile-nav] {
 @media (max-width: 339.98px) {
   .cc-counsel-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* ───────── Chat tables that fit any width (src/lib/responsiveTable.tsx) ─────────
+   .cc-table-wrap measures itself (a container query), not the screen, so a
+   phone, a half-screen tile and a side panel all get the right layout.
+   Wide: a normal table that scrolls sideways inside its own box. Narrow with 3+
+   columns ([data-stack]): one card per row of "Column  value" lines, so nothing
+   sits hidden off-screen. inline-size containment also stops a wide table from
+   widening the chat bubble, and the page, on a phone. */
+.cc-table-wrap {
+  container-type: inline-size;
+  /* containment makes the box report no width of its own, so inside a chat
+     bubble that shrinks to fit its text the table collapsed to a sliver. A
+     definite width asks the bubble for room; max-width keeps it inside. */
+  width: 48rem;
+  max-width: 100%;
+  margin: 0.5rem 0;
+}
+.cc-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  border-radius: 0.75rem;
+}
+.cc-table-scroll:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.cc-table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: hsl(var(--foreground));
+}
+.cc-table th, .cc-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  min-width: 5.5rem;
+}
+.cc-table th {
+  font-weight: 600;
+  white-space: nowrap;
+  color: hsl(var(--on-surface-variant));
+  background: hsl(var(--surface-container-high) / 0.6);
+}
+.cc-table tbody tr { border-top: 1px solid hsl(var(--outline-variant) / 0.25); }
+.cc-table td > :first-child { margin-top: 0; }
+.cc-table td > :last-child { margin-bottom: 0; }
+
+@container (max-width: 34rem) {
+  .cc-table-scroll[data-stack] { border: 0; border-radius: 0; overflow: visible; }
+  .cc-table-scroll[data-stack] > .cc-table, .cc-table-scroll[data-stack] > .cc-table > tbody, .cc-table-scroll[data-stack] > .cc-table > tbody > tr, .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td { display: block; width: auto; min-width: 0; }
+  /* the header row moves into each card's labels; kept for screen readers */
+  .cc-table-scroll[data-stack] > .cc-table > thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr {
+    border: 1px solid hsl(var(--outline-variant) / 0.35);
+    border-radius: 0.75rem;
+    padding: 0.35rem 0;
+    margin-bottom: 0.5rem;
+    background: hsl(var(--surface-container-high) / 0.4);
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr:last-child { margin-bottom: 0; }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 38%) minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 0.3rem 0.85rem;
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: hsl(var(--on-surface-variant));
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:not([data-label]) { display: block; }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:not([data-label])::before { content: none; }
+  /* the first column names the row: the card's title */
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:first-child {
+    display: block;
+    font-weight: 600;
+    font-size: 0.95rem;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.15rem;
+    border-bottom: 1px solid hsl(var(--outline-variant) / 0.25);
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:first-child::before {
+    display: block;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 0.1rem;
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:empty::after { content: "—"; opacity: 0.5; }
+}
