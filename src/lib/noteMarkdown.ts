@@ -190,3 +190,50 @@ export function noteFeatures(md: string): { math: boolean; mermaid: boolean; cod
 
 /** Upper bound on one note's text, so one runaway write can't bloat the list. */
 export const NOTE_MAX_CHARS = 60_000;
+
+// ── Undo Chat's last change to a note ──────────────────────────────────────
+// Before Chat rewrites or edits a note's text, the old text is kept on this
+// device (the last version per note, up to 30 notes, 14 days). The note view
+// offers "Undo" while the note still reads exactly as Chat left it. No
+// database column: a migration is not needed for a one-step undo.
+
+const SNAP_KEY = "cc-note-undo";
+const SNAP_MAX = 30;
+const SNAP_TTL = 14 * 24 * 3600 * 1000;
+export type NoteSnapshot = { before: string; after: string; at: number };
+
+function readSnaps(): Record<string, NoteSnapshot> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SNAP_KEY) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch { return {}; }
+}
+function writeSnaps(all: Record<string, NoteSnapshot>) {
+  const now = Date.now();
+  const kept = Object.entries(all)
+    .filter(([, s]) => s && now - s.at < SNAP_TTL)
+    .sort((a, b) => b[1].at - a[1].at)
+    .slice(0, SNAP_MAX);
+  try { localStorage.setItem(SNAP_KEY, JSON.stringify(Object.fromEntries(kept))); } catch { /* full or blocked */ }
+}
+
+export function saveNoteSnapshot(id: string, before: string, after: string): void {
+  if (before === after) return;
+  const all = readSnaps();
+  all[id] = { before, after, at: Date.now() };
+  writeSnaps(all);
+  try { window.dispatchEvent(new CustomEvent("note-undo-changed", { detail: id })); } catch { /* no window */ }
+}
+
+/** The undo for this note, if its text is still exactly what Chat wrote. */
+export function noteSnapshotFor(id: string, current: string): NoteSnapshot | null {
+  const s = readSnaps()[id];
+  return s && s.after === current ? s : null;
+}
+
+export function clearNoteSnapshot(id: string): void {
+  const all = readSnaps();
+  if (!(id in all)) return;
+  delete all[id];
+  writeSnaps(all);
+}

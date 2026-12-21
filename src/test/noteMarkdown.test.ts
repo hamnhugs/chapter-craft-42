@@ -111,3 +111,18 @@ describe("fallbackHook skips a diagram", () => {
     expect(fallbackHook("```mermaid\nflowchart LR\n  A --> B\n```\n\nThe Stoic test, step by step.")).toBe("The Stoic test, step by step.");
   });
 });
+
+import { saveNoteSnapshot, noteSnapshotFor, clearNoteSnapshot } from "@/lib/noteMarkdown";
+describe("note undo snapshots", () => {
+  it("offers undo only while the note reads as Chat left it", () => {
+    saveNoteSnapshot("n1", "old text", "new text");
+    expect(noteSnapshotFor("n1", "new text")?.before).toBe("old text");
+    expect(noteSnapshotFor("n1", "new text, then edited by hand")).toBeNull();
+    clearNoteSnapshot("n1");
+    expect(noteSnapshotFor("n1", "new text")).toBeNull();
+  });
+  it("keeps nothing for a no-op change", () => {
+    saveNoteSnapshot("n2", "same", "same");
+    expect(noteSnapshotFor("n2", "same")).toBeNull();
+  });
+});

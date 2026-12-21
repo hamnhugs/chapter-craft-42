@@ -31,6 +31,11 @@
     "pageX": false,
     "sticksOut": []
   },
+  "phone-360-undo": {
+    "undoBar": "historyChat changed this note Dec 21, 2026, 10:36 AMUndo",
+    "afterUndo": "Seneca's point about time works like interest.",
+    "barGone": true
+  },
   "phone-360-tick": {
     "before": "true,false,false",
     "after": "true,true,false"
@@ -44,6 +49,14 @@
       "Compound interest in Seneca's terms",
       "How a Stoic judges an event"
     ]
+  },
+  "phone-360-chat": {
+    "callout": true,
+    "diagram": true,
+    "math": 2,
+    "colouredTokens": 39,
+    "waitingDiagram": true,
+    "pageX": false
   },
   "tile-476-bookworm-studio-The three Stoics compared": {
     "pageX": false,
@@ -61,6 +74,11 @@
     "pageX": false,
     "sticksOut": []
   },
+  "tile-476-undo": {
+    "undoBar": "historyChat changed this note Dec 21, 2026, 10:37 AMUndo",
+    "afterUndo": "Seneca's point about time works like interest.",
+    "barGone": true
+  },
   "tile-476-tick": {
     "before": "true,false,false",
     "after": "true,true,false"
@@ -74,6 +92,14 @@
       "Compound interest in Seneca's terms",
       "How a Stoic judges an event"
     ]
+  },
+  "tile-476-chat": {
+    "callout": true,
+    "diagram": true,
+    "math": 2,
+    "colouredTokens": 39,
+    "waitingDiagram": true,
+    "pageX": false
   },
   "desk-956-bookworm-studio-The three Stoics compared": {
     "pageX": false,
@@ -91,6 +117,11 @@
     "pageX": false,
     "sticksOut": []
   },
+  "desk-956-undo": {
+    "undoBar": "historyChat changed this note Dec 21, 2026, 10:37 AMUndo",
+    "afterUndo": "Seneca's point about time works like interest.",
+    "barGone": true
+  },
   "desk-956-tick": {
     "before": "true,false,false",
     "after": "true,true,false"
@@ -104,6 +135,14 @@
       "Compound interest in Seneca's terms",
       "How a Stoic judges an event"
     ]
+  },
+  "desk-956-chat": {
+    "callout": true,
+    "diagram": true,
+    "math": 2,
+    "colouredTokens": 39,
+    "waitingDiagram": true,
+    "pageX": false
   },
   "desk-1280-bookworm-studio-The three Stoics compared": {
     "pageX": false,
@@ -137,6 +176,11 @@
     "pageX": false,
     "sticksOut": []
   },
+  "desk-1280-undo": {
+    "undoBar": "historyChat changed this note Dec 21, 2026, 10:39 AMUndo",
+    "afterUndo": "Seneca's point about time works like interest.",
+    "barGone": true
+  },
   "desk-1280-tick": {
     "before": "true,false,false",
     "after": "true,true,false"
@@ -150,6 +194,14 @@
       "Compound interest in Seneca's terms",
       "How a Stoic judges an event"
     ]
+  },
+  "desk-1280-chat": {
+    "callout": true,
+    "diagram": true,
+    "math": 2,
+    "colouredTokens": 39,
+    "waitingDiagram": true,
+    "pageX": false
   },
   "errors": []
 }

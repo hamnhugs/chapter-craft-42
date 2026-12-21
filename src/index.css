@@ -3670,3 +3670,37 @@ html[data-ra-handsfree] [data-mobile-nav] {
   .cc-code pre, .cc-math-display { overflow: visible; white-space: pre-wrap; }
   .cc-code, .cc-callout, .cc-diagram, .cc-table-wrap tr { break-inside: avoid; }
 }
+
+/* Chat bubbles: same blocks as notes, sized to the bubble's own text */
+.cc-rich.cc-rich-chat {
+  container-type: normal;
+  width: auto;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+.cc-rich-chat > * + *, .cc-rich-chat .cc-callout-body > * + * { margin-top: 0.6em; }
+.cc-rich-chat :where(h1, h2, h3, h4, h5, h6) { margin-top: 1.1em; margin-bottom: 0.35em; }
+.cc-rich-chat h1 { font-size: 1.2em; }
+.cc-rich-chat h2 { font-size: 1.12em; }
+.cc-rich-chat h3 { font-size: 1.05em; }
+.cc-rich-chat .cc-code, .cc-rich-chat .cc-callout, .cc-rich-chat .cc-diagram { margin: 0.75em 0; }
+/* a bubble shrinks to its text: the table asks for room (docs/chat-tables.md) */
+.cc-rich.cc-rich-chat .cc-table-wrap { width: 48rem; }
+
+/* Code colours (src/components/rich/highlight.ts, Shiki's CSS-variables
+   theme): drawn from each theme's own palette and pulled toward the text
+   colour, so they keep contrast on light and dark themes alike. */
+.cc-code {
+  --shiki-foreground: hsl(var(--foreground));
+  --shiki-background: transparent;
+  --shiki-token-keyword: color-mix(in srgb, hsl(var(--primary)) 78%, hsl(var(--foreground)));
+  --shiki-token-string: color-mix(in srgb, #3fb950 62%, hsl(var(--foreground)));
+  --shiki-token-string-expression: var(--shiki-token-string);
+  --shiki-token-constant: color-mix(in srgb, #d29922 66%, hsl(var(--foreground)));
+  --shiki-token-function: color-mix(in srgb, #4493f8 66%, hsl(var(--foreground)));
+  --shiki-token-parameter: color-mix(in srgb, #f0883e 55%, hsl(var(--foreground)));
+  --shiki-token-comment: hsl(var(--on-surface-variant) / 0.85);
+  --shiki-token-punctuation: hsl(var(--foreground) / 0.75);
+  --shiki-token-link: hsl(var(--primary));
+}

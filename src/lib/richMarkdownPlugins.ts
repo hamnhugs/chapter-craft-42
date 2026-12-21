@@ -99,3 +99,27 @@ export function toggleTaskAtLine(md: string, line: number): string | null {
   lines[i] = lines[i].replace(m[0], `${m[1]}${m[2] === " " ? "x" : " "}${m[3]}`);
   return lines.join("\n");
 }
+
+/**
+ * Marks a fenced block (code, ```mermaid, $$ math) whose closing fence has
+ * not arrived yet — a Chat reply still streaming in. A diagram or formula is
+ * drawn only once its block is closed, so nothing is rendered half-written.
+ */
+export function rehypeOpenFences() {
+  return (tree: MNode, file: { value?: unknown }) => {
+    const src = typeof file?.value === "string" ? file.value : String(file?.value ?? "");
+    walk(tree, (n) => {
+      const el = n as MNode & { tagName?: string; properties?: Record<string, unknown> };
+      if (el.type !== "element" || el.tagName !== "pre" || !n.position) return;
+      const { start, end } = n.position;
+      if (start.offset === undefined || end.offset === undefined) return;
+      const block = src.slice(start.offset, end.offset).replace(/\s+$/, "");
+      const lines = block.split("\n");
+      const open = /^ {0,3}(`{3,}|~{3,}|\${2,})/.exec(lines[0]);
+      if (!open) return; // indented code: nothing to wait for
+      const closer = new RegExp(`^ {0,3}${open[1][0] === "$" ? "\\$" : open[1][0] === "`" ? "`" : "~"}{${open[1].length},}\\s*$`);
+      const closed = lines.length > 1 && closer.test(lines[lines.length - 1]);
+      if (!closed) el.properties = { ...(el.properties || {}), dataOpen: "true" };
+    });
+  };
+}

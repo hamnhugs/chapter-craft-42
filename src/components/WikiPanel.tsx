@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
 import RichMarkdown from "@/components/rich/RichMarkdown";
 import { toggleTaskAtLine } from "@/lib/richMarkdownPlugins";
+import { noteSnapshotFor, clearNoteSnapshot, type NoteSnapshot } from "@/lib/noteMarkdown";
 import {
   KnowledgeEntry, MemoryGraphEdge, KnowledgeConflict, MemoryMode,
   fetchKnowledgeEntries, fetchMemoryGraph,
@@ -450,6 +451,27 @@ const WikiPanel: React.FC = () => {
       setEditing(false);
       toast.success("Note saved");
     } catch (err: any) { toast.error(err.message); }
+  };
+
+  // Undo Chat's last change to this note (kept on this device).
+  const [undoSnap, setUndoSnap] = useState<NoteSnapshot | null>(null);
+  useEffect(() => {
+    const check = () => setUndoSnap(selectedEntry ? noteSnapshotFor(selectedEntry.id, selectedEntry.content) : null);
+    check();
+    window.addEventListener("note-undo-changed", check);
+    return () => window.removeEventListener("note-undo-changed", check);
+  }, [selectedEntry]);
+  const undoChatChange = async () => {
+    const entry = selectedEntry;
+    const snap = undoSnap;
+    if (!entry || !snap) return;
+    try {
+      await updateKnowledgeEntry(entry.id, { content: snap.before });
+      clearNoteSnapshot(entry.id);
+      setSelectedEntry((prev) => (prev && prev.id === entry.id ? { ...prev, content: snap.before } : prev));
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, content: snap.before } : e)));
+      toast.success("Chat's change undone");
+    } catch (err: any) { toast.error(err?.message || "Couldn't undo"); }
   };
 
   // A tick in a note's checklist saves straight away ("- [ ]" ↔ "- [x]").
@@ -929,6 +951,16 @@ const WikiPanel: React.FC = () => {
                     )}
                   </header>
 
+                  {undoSnap && (
+                    <div role="status" className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-high/60 px-3 py-1.5 text-sm">
+                      <span className="material-symbols-outlined text-base text-on-surface-variant" aria-hidden>history</span>
+                      <span className="min-w-0 flex-1 text-on-surface-variant">
+                        Chat changed this note {new Date(undoSnap.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                      </span>
+                      <button onClick={() => void undoChatChange()} className="h-8 px-3 shrink-0 rounded-lg font-semibold text-primary hover:bg-surface-container-highest">Undo</button>
+                      <button onClick={() => { clearNoteSnapshot(selectedEntry.id); setUndoSnap(null); }} aria-label="Keep Chat's change" className="h-8 w-8 shrink-0 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-highest"><X className="w-4 h-4" aria-hidden /></button>
+                    </div>
+                  )}
                   <RichMarkdown onToggleTask={toggleTask}>{selectedEntry.content}</RichMarkdown>
 
                   <section className="border-t border-outline-variant/10 pt-3">

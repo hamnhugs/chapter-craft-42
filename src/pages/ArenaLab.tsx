@@ -15,6 +15,7 @@ import { openSetupWizard } from "@/components/SetupWizard";
 import { beginOnboarding, replayOnboarding } from "@/lib/onboarding";
 import type { NotebookStore, WikiWithStats } from "@/lib/wikisApi";
 import { setLabNotes, type KnowledgeEntry } from "@/lib/knowledgeApi";
+import { saveNoteSnapshot } from "@/lib/noteMarkdown";
 
 /**
  * ARENA LAB — dev-only. Route: #/arena-lab  (and #/arena-lab?deck)
@@ -316,6 +317,8 @@ const WidgetsLab: React.FC = () => {
 };
 
 /**
+ * `?richchat` — rich Chat replies (see RichChatLab).
+ *
  * `?richnotes` — the Meditations notebook with notes Chat might write: a
  * table, callouts, a checklist (tick it), footnotes, math, code, a diagram,
  * a broken diagram and blocked HTML/images. Press and hold a note to pick it.
@@ -429,6 +432,46 @@ See https://en.wikipedia.org/wiki/Enchiridion_of_Epictetus_and_its_very_long_url
   LAB_NOTE("note-broken", "A diagram that will not draw", "```mermaid\nflowchart LR\n  A -->\n```\n\n<b>raw html shows as text</b> and ![tracker](https://evil.example/x.png) is blocked."),
 ];
 
+/**
+ * `?richchat` — Chat replies with callouts, math, code colours and a diagram,
+ * then a reply "still streaming" with its diagram fence not yet closed.
+ * `&tab=Chat` on a phone.
+ */
+const RichChatLab: React.FC = () => {
+  const { injectDisplayMessage } = useChat();
+  useEffect(() => {
+    injectDisplayMessage(`## How a Stoic judges an event
+
+> [!TIP]
+> Ask one question first: *is this up to me?*
+
+\`\`\`mermaid
+flowchart LR
+  E[Something happens] --> Q{Up to me?}
+  Q -- Yes --> A[Act well]
+  Q -- No --> B[Accept it]
+\`\`\`
+
+Growth after $t$ years: $$A = P(1+r)^t$$
+
+\`\`\`py
+def grow(p: float, r: float, t: int) -> float:
+    """Seneca's interest on time."""
+    return p * (1 + r) ** t  # small losses add up
+\`\`\`
+
+- [x] Letters 1–10
+- [ ] Meditations, book 2`);
+    setTimeout(() => injectDisplayMessage(`Here's the plan as a diagram:
+
+\`\`\`mermaid
+flowchart TD
+  A[Read a letter] --> B[Write one line`), 60);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Index />;
+};
+
 /** The Notebooks list and an open notebook over a tree held in memory. */
 const NotebooksLab: React.FC<{ variant: "tree" | "flat" | "empty"; openId?: string }> = ({ variant, openId }) => {
   const real = useApp();
@@ -502,8 +545,11 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?chat")) return <ChatLab />;
   if (hash.includes("?widgets")) return <WidgetsLab />;
   if (hash.includes("?tables")) return <TablesLab />;
+  if (hash.includes("?richchat")) return <RichChatLab />;
   if (hash.includes("?richnotes")) {
     setLabNotes(RICH_NOTES);
+    // Chat "just edited" the math note: its Undo bar shows.
+    saveNoteSnapshot("note-math", "Seneca's point about time works like interest.", RICH_NOTES[1].content);
     return <NotebooksLab variant="tree" openId="n-med" />;
   }
   if (hash.includes("?notebooks")) return <NotebooksLab variant={hash.includes("empty") ? "empty" : hash.includes("flat") ? "flat" : "tree"} />;
