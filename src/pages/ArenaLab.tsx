@@ -36,7 +36,10 @@ import { saveNoteSnapshot } from "@/lib/noteMarkdown";
  *                      document from docs/, served by the dev server), with
  *                      three chapters. `&html` opens an HTML book instead;
  *                      `&pagelinks` starts on Chat with a reply whose page
- *                      mentions open the book (lib/pageLinks.ts).
+ *                      mentions open the book (lib/pageLinks.ts). `&found`
+ *                      starts on Chat with the "Found in a book" loop: an
+ *                      answer with pages, then a save — its card, a retried
+ *                      error kept under Details (docs/found-in-a-book).
  *   #/arena-lab?chat   the shell on Chat with a reply on it that has every
  *                      kind of prose in it (heading, list, quote, rule, code).
  *   #/arena-lab?notebooks the Notebooks list and an open notebook over a
@@ -136,9 +139,38 @@ const ReaderLab: React.FC<{ html: boolean }> = ({ html }) => {
     folderIds: [],
   }), [html]);
   const pageLinks = window.location.hash.includes("pagelinks");
-  const [tab, setTab] = React.useState<typeof real.activeTab>(pageLinks ? "chat" : "viewer");
+  const found = window.location.hash.includes("found");
+  const [tab, setTab] = React.useState<typeof real.activeTab>(pageLinks || found ? "chat" : "viewer");
   const { injectDisplayMessage } = useChat();
   useEffect(() => {
+    if (found) {
+      // The note the card opens, anchored in the lab book (page 3).
+      setLabNotes([{
+        ...LAB_NOTE("lab-found-note", "Pointer: Network rules in Program Sandbox Reference", "Outbound traffic goes through the proxy; only persist programs get durable storage.\n\n- **Book ID:** lab-reader-book 8d4e18a1-2c6e-4692-9bf2-c4a5319cd45a"),
+        wiki_id: null,
+        locators: [{ chapter_id: "lab-reader-c1", char_start: 0, char_end: 60, page: 3, page_checked: true, quote: "Outbound HTTP/HTTPS only, and only through the sandbox's proxy", book_id: "lab-reader-book", book_title: "Program Sandbox Reference" }],
+      } as unknown as KnowledgeEntry]);
+      const t = setTimeout(() => {
+        injectDisplayMessage(FOUND_ANSWER, [
+          { name: "search_book_text", summary: 'Searched 3 chapter(s) across 1 book(s) for "proxy" — 2 match(es)', ok: true },
+          { name: "search_book_text", summary: 'Searched 3 chapter(s) across 1 book(s) for "durable storage" — 1 match(es)', ok: true },
+        ]);
+        setTimeout(() => injectDisplayMessage(FOUND_SAVED, [
+          { name: "create_memory_entry", summary: 'create_memory_entry failed: new row for relation "knowledge_entries" violates check constraint "knowledge_entries_entry_type_check"', ok: false },
+          {
+            name: "create_memory_entry", summary: 'Created memory "Network rules in Program Sandbox Reference" anchored to 1 passage(s)', ok: true,
+            saved: {
+              entryId: "lab-found-note", kind: "saved", title: "Network rules in Program Sandbox Reference",
+              notebookId: "n-my", notebookName: "Life Extension", bookId: "lab-reader-book",
+              bookTitle: "Program Sandbox Reference (Lab Press)", page: 3, pageLabel: null,
+              quote: "Outbound HTTP/HTTPS only, and only through the sandbox's proxy",
+            },
+          },
+          { name: "link_memory_entries", summary: "link_memory_entries failed: entry not owned by current user", ok: false },
+        ]), 40);
+      }, 50);
+      return () => clearTimeout(t);
+    }
     if (!pageLinks) return;
     const t = setTimeout(() => injectDisplayMessage(PAGE_LINKS_REPLY), 50);
     return () => clearTimeout(t);
@@ -169,6 +201,17 @@ const PAGE_LINKS_REPLY = `Here is where the book covers networking and state:
 |---|---|
 | Deterministic output | page 4 |
 | Persist state size | p. 5 |`;
+
+/** `?reader&found` — the ask and save steps of the "Found in a book" loop. */
+const FOUND_ANSWER = `The book's network rules:
+
+| Rule | Page |
+|---|---|
+| Outbound HTTP/HTTPS only, through the proxy | [p. 3](page:3 "Outbound HTTP/HTTPS only, and only through the sandbox's proxy") |
+| Durable storage is for persist programs only | [p. 2](page:2 "is durable storage for persist programs only") |
+
+Want me to save this to your notebook?`;
+const FOUND_SAVED = "Saved to **Life Extension**. Tap the card to open the note; it opens the book on [p. 3](page:3 \"Outbound HTTP/HTTPS only, and only through the sandbox's proxy\").";
 
 const LAB_SHELVES = ["Information theory", "Stoics", "Programming craft", "Design"];
 /** Fixture index → the shelves it sits on. Index 3 is on two; half are on none. */
@@ -402,7 +445,18 @@ const LAB_NOTE = (id: string, title: string, content: string, hook: string | nul
   author: "assistant",
 } as unknown as KnowledgeEntry);
 
+const FOUND_NOTE: KnowledgeEntry = {
+  ...LAB_NOTE("note-found", "Document Pointer: High-Oxalate Superfoods Catalog (Toxic Superfoods)", `Spinach, almonds and beets lead the book's list of worst offenders.
+
+- **Book Identification:** Toxic Superfoods by Sally K. Norton (Book identification number: 8d4e18a1-2c6e-4692-9bf2-c4a5319cd45a)
+- **Book ID:** 8d4e18a1-2c6e-4692-9bf2-c4a5319cd45a
+- **Anchored Locator:** Directly verified and linked to the table.
+- **Worst offenders:** spinach, almonds, beets, rhubarb, sweet potatoes`),
+  locators: [{ chapter_id: "lab-ch", char_start: 100, char_end: 180, page: 23, page_checked: true, quote: "Table 3.1 is a list of typical servings of high-oxalate foods", book_id: "lab-toxic", book_title: "Toxic Superfoods (Sally K. Norton)", chapter_name: "How Much Is Too Much?" }],
+} as unknown as KnowledgeEntry;
+
 const RICH_NOTES: KnowledgeEntry[] = [
+  FOUND_NOTE,
   LAB_NOTE("note-compare", "The three Stoics compared", `## At a glance
 
 | Writer | Role | Best book | Read it for |

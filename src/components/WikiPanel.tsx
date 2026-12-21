@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { NotePageLink, LocatorPageText } from "@/components/NotePageLink";
+import { cleanNoteBody, cleanNoteTitle } from "@/lib/noteHygiene";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +33,7 @@ import {
   deleteKnowledgeEntry, deleteKnowledgeEntries, updateKnowledgeEntry,
   fetchConflicts, updateConflictStatus,
   getMemoryMode, fetchDueReviews,
-  ENTRY_LIST_COLUMNS,
+  ENTRY_LIST_COLUMNS, labNoteById,
 } from "@/lib/knowledgeApi";
 import { parseLocators, type CardLocator } from "@/lib/cardLocators";
 import { fallbackHook } from "@/lib/notesIndex";
@@ -281,7 +283,8 @@ const WikiPanel: React.FC = () => {
   useEffect(() => {
     const open = async (entryId: string) => {
       try { sessionStorage.removeItem(OPEN_NOTE_PENDING_KEY); } catch { /* private mode */ }
-      const { data, error } = await supabase
+      const lab = labNoteById(entryId);
+      const { data, error } = lab ? { data: lab, error: null } : await supabase
         .from("knowledge_entries")
         .select(ENTRY_LIST_COLUMNS as any)
         .eq("id", entryId)
@@ -814,7 +817,7 @@ const WikiPanel: React.FC = () => {
                           </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold text-foreground">{entry.title}</span>
+                          <span className="block truncate text-sm font-semibold text-foreground">{cleanNoteTitle(entry.title)}</span>
                           <span className="block truncate text-xs text-on-surface-variant">
                             {entry.hook || fallbackHook(entry.content)}
                           </span>
@@ -936,19 +939,14 @@ const WikiPanel: React.FC = () => {
                 <>
                   <header className="space-y-1">
                     <div className="flex items-start justify-between gap-3">
-                      <h2 className="min-w-0 font-headline font-bold text-2xl md:text-3xl text-foreground">{selectedEntry.title}</h2>
+                      <h2 className="min-w-0 font-headline font-bold text-2xl md:text-3xl text-foreground">{cleanNoteTitle(selectedEntry.title)}</h2>
                       <div className="flex shrink-0">
                         <button onClick={startEdit} className="h-9 px-3 rounded-lg text-sm text-on-surface-variant hover:bg-surface-container-high">Edit</button>
                         <button onClick={() => requestDeleteEntry(selectedEntry)} className="h-9 px-3 rounded-lg text-sm text-destructive hover:bg-error-container/20">Forget</button>
                       </div>
                     </div>
                     {firstPage && (
-                      <button
-                        onClick={() => openPage(firstPage)}
-                        className="block text-left text-sm font-semibold text-primary hover:underline"
-                      >
-                        Open page {firstPage.page}{firstPage.book_title ? ` of “${firstPage.book_title}”` : ""} →
-                      </button>
+                      <NotePageLink loc={firstPage} book={books.find((b) => b.id === locatorBookId(firstPage, books))} onOpen={openPage} />
                     )}
                   </header>
 
@@ -963,7 +961,7 @@ const WikiPanel: React.FC = () => {
                     </div>
                   )}
                   <PageLinkScope bookIds={parseLocators(selectedEntry.locators).map((l) => locatorBookId(l, books))}>
-                    <RichMarkdown onToggleTask={toggleTask}>{selectedEntry.content}</RichMarkdown>
+                    <RichMarkdown onToggleTask={toggleTask}>{cleanNoteBody(selectedEntry.content)}</RichMarkdown>
                   </PageLinkScope>
 
                   <section className="border-t border-outline-variant/10 pt-3">
@@ -997,7 +995,7 @@ const WikiPanel: React.FC = () => {
                                   <li key={`${l.chapter_id}:${l.char_start}:${i}`} className="flex items-start gap-3 p-3 rounded-xl bg-surface-container-high">
                                     <div className="min-w-0 flex-1">
                                       <div className="text-xs text-on-surface-variant">
-                                        {l.book_title || "Book"}{l.chapter_name ? ` · ${l.chapter_name}` : ""} · p. {l.page}
+                                        {l.book_title || "Book"}{l.chapter_name ? ` · ${l.chapter_name}` : ""} · <LocatorPageText loc={l} book={books.find((b) => b.id === bookId)} />
                                       </div>
                                       <p className="text-sm text-foreground/90 italic line-clamp-2">“{l.quote}”</p>
                                     </div>

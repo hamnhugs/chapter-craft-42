@@ -488,8 +488,11 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Re-captured 2026-12-21 (lists into a notebook): one gated line says a list
   // from a book becomes a notebook in ONE `create_wiki` call, one anchored note
   // per item, and open:true to show it (+588).
-  const BASELINE_LENGTH = 26946;
-  const BASELINE_DIGEST = "6448e3a0";
+  // Re-captured 2026-12-21 (found in a book): notes are saved only when the
+  // user asks, with plain titles and no ids; pages come from tool results,
+  // never the book's index or contents (+352).
+  const BASELINE_LENGTH = 27298;
+  const BASELINE_DIGEST = "1410d5cb";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {
