@@ -718,6 +718,23 @@ export const CHAT_TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "search_by_meaning",
+      description:
+        "Find passages by MEANING, not wording, across every book in the user's library, loaded or not. Use it when they ask which of their books agree or disagree with something, where else an idea turns up, or what their library says about a question. Write `ideas` as plain modern sentences stating the idea, not keywords; to find disagreement, also write the sentence an author who DISAGREES would write. Returns verbatim excerpts with book and page. A result is only similar in meaning: read it, and leave out any that do not really bear on the question. For exact words, search the book text instead.",
+      parameters: {
+        type: "object",
+        properties: {
+          ideas: { type: "array", items: { type: "string" }, description: "1-4 full sentences, each stating one idea to look for." },
+          book_ids: { type: "array", items: { type: "string" }, description: "Optional: search only these books." },
+          except_book_id: { type: "string", description: "Optional: leave this book out, e.g. the one being discussed." },
+        },
+        required: ["ideas"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "set_active_book",
       description: "Open a book in the Read tab (the reader). It becomes the book you discuss only when nothing is loaded in this conversation or it is on the loaded shelf — the result says which. It never changes what is loaded; to change what the conversation is about, load a shelf or books instead.",
       parameters: {
@@ -3158,6 +3175,53 @@ export async function executeChatTool(
             ...figureFields,
           },
           event: { name, summary: `Read "${chapter.name}" from ${bookTitle}`, ok: true },
+        };
+      }
+      case "search_by_meaning": {
+        const ideas = (Array.isArray(args.ideas) ? args.ideas : [args.ideas])
+          .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 4);
+        if (ideas.length === 0) {
+          return { result: { error: "ideas must hold 1-4 sentences to look for" }, event: { name, summary: "Nothing to search for", ok: false } };
+        }
+        const { librarySearchReady, searchByMeaning } = await import("@/lib/wormholes/engine");
+        if (!librarySearchReady()) {
+          return {
+            result: { error: "Bookworm has not finished reading the library on this device. The user can start it, or see how far it is, by tapping the worm in the Read tab." },
+            event: { name, summary: "The library hasn't been read on this device yet", ok: false },
+          };
+        }
+        const known = new Map(deps.books.map((b) => [b.id, b]));
+        const only = (Array.isArray(args.book_ids) ? args.book_ids : []).map(String).filter((id: string) => known.has(id));
+        const lists = await searchByMeaning(ideas, {
+          limit: 8, perBook: only.length ? 6 : 2,
+          ...(only.length ? { onlyBooks: only } : {}),
+          ...(args.except_book_id ? { exceptBook: String(args.except_book_id) } : {}),
+        });
+        const nonce = fenceNonce();
+        const seen = new Set<string>();
+        const rows: Array<Record<string, any>> = [];
+        // Turn about, so the first idea's hits do not crowd out the second's.
+        for (let rank = 0; rank < 8 && rows.length < 12; rank++) {
+          lists.forEach((list, i) => {
+            const p = list[rank];
+            const book = p && known.get(p.bookId);
+            if (!p || !book || rows.length >= 12 || seen.has(`${p.chapterId}:${p.start}`)) return;
+            seen.add(`${p.chapterId}:${p.start}`);
+            const chapter = book.chapters.find((c) => c.id === p.chapterId);
+            rows.push({
+              idea: i + 1,
+              book_id: book.id,
+              book_title: sanitizeInline(book.title || "Untitled", nonce, 80) || "Untitled",
+              chapter_id: p.chapterId,
+              chapter_name: sanitizeInline(chapter?.name || "", nonce, 80),
+              approx_page: p.page,
+              excerpt: fenced(sanitizeBlock(p.text, nonce, "verbatim"), nonce),
+            });
+          });
+        }
+        return {
+          result: { matches: rows, ...(rows.length === 0 ? { note: "Nothing in the library is close to that." } : {}) },
+          event: { name, summary: `Looked through ${only.length || known.size} book(s) by meaning: ${rows.length} passage(s)`, ok: true },
         };
       }
       case "search_book_text": {

@@ -52,6 +52,7 @@ export type ToolGateCode =
   | "off_program_unavailable"
   | "off_calendar_unlinked"
   | "off_covered_unlinked"
+  | "off_library_unread"
   | "off_model_no_tools"
   | "off_model_image_turn";
 
@@ -95,7 +96,14 @@ export interface ToolGateInput {
   /** Whether a Covered wall is linked on this device. Same rule: only an
    *  explicit true offers the covered tool. */
   coveredLinked?: boolean;
+  /** Whether Bookworm has read the library on this device
+   *  (lib/wormholes/engine.ts). Same rule: only an explicit true offers the
+   *  search, which has nothing to look in until then. */
+  libraryRead?: boolean;
 }
+
+/** Search by meaning over the whole library (lib/wormholes). */
+export const LIBRARY_SEARCH_TOOL_NAME = "search_by_meaning";
 
 /** The one Covered verb (lib/coveredTool.ts). Named here, not imported, for
  *  the same reason as the calendar's below. */
@@ -346,6 +354,15 @@ const RULES: GateRule[] = [
     groupFix: "Copy the link code from Covered's Settings → Sharing and paste it in Settings → Account → Covered.",
   },
   {
+    code: "off_library_unread",
+    fixTarget: "none",
+    applies: (tool, input) => tool === LIBRARY_SEARCH_TOOL_NAME && input.libraryRead !== true,
+    reason: () => "Bookworm has not read your library on this device yet, so the AI can't search it by meaning.",
+    fix: () => "Open a book in the Read tab, tap the worm and choose “Read my library”.",
+    groupReason: "Bookworm has not read your library on this device yet, so the AI can't search it by meaning.",
+    groupFix: "Open a book in the Read tab, tap the worm and choose “Read my library”.",
+  },
+  {
     code: "off_lean_mode",
     fixTarget: "settings_lean",
     applies: (tool, input) => blockedTools(input.leanMode).includes(tool),
@@ -452,6 +469,7 @@ const MODEL_FACT: Record<ToolGateCode, string> = {
   off_program_unavailable: "The Program Foundry's one-time database setup or the VPS runner connection is not ready on this account yet.",
   off_calendar_unlinked: "No calendar is linked to this app on this device, so the calendar tool is not in your list.",
   off_covered_unlinked: "The user's Covered app is not linked to this app on this device, so the covered tool is not in your list.",
+  off_library_unread: "The library has not been read on this device yet, so searching it by meaning is not in your list.",
   off_model_no_tools: "The model answering this turn cannot call tools, so none were sent with the request.",
   off_model_image_turn:
     "This turn carries a picture and the model answering it drops tools on picture turns, so none were sent with the request.",

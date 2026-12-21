@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo } from "react";
+import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { askedToSave } from "@/lib/saveIntent";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -49,6 +49,7 @@ import { addUsage } from "@/lib/providers/sse";
 import { studioToolsActive } from "@/lib/studioTools";
 import { highlightsForTurn } from "@/lib/highlights";
 import { TOOL_ROUNDS_PER_REPLY } from "@/lib/deepResearchPrompt";
+import { libraryReading, librarySearchReady } from "@/lib/wormholes/engine";
 import { attachTurnContext, isModelVisibleMessage, resolveUtilityModel, toolTraceNote } from "@/lib/chatHistory";
 import { namespacedNvidiaId, nvidiaModelInfo, nvidiaNoThinkingBody, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { namespacedGeminiId, GEMINI_STARTER_MODEL } from "@/lib/geminiCatalog";
@@ -1204,6 +1205,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Read at send time: the link is per device and can be made mid-chat.
         calendarLinked: !!getEquilibriumLink(),
         coveredLinked: !!getCoveredLink(),
+        libraryRead: librarySearchReady(),
         providerSupportsTools,
         imageTurnDisablesTools,
         // Sticky per conversation, never per query — see studioTools.ts.
@@ -2681,6 +2683,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
    *  user back to a switch they had already flipped. */
   const calendarLinked = useEquilibriumLinked();
   const coveredLinked = useCoveredLinked();
+  const libraryRead = useSyncExternalStore(libraryReading.subscribe, librarySearchReady);
   const toolGatesForTurn = useCallback((hasImages: boolean): Map<string, ToolGate> => {
     const model = hasImages && visionModel
       ? visionModel
@@ -2699,6 +2702,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       programReady,
       calendarLinked,
       coveredLinked,
+      libraryRead,
       // The SAME capability call the send path makes, for the same reason it
       // is a shared function and not two expressions: the chip and the wire
       // must be one computation, or the chip eventually claims a tool was
@@ -2710,7 +2714,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       imageTurnDisablesTools: !!nv && nv.imagesDisableTools === true && hasImages,
       studioActive: studioToolsActive({ mode: studioTools, userId: user?.id ?? null, history: messages }),
     });
-  }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked, coveredLinked]);
+  }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked, coveredLinked, libraryRead]);
 
   const injectDisplayMessage = useCallback((content: string, toolEvents?: ToolEvent[]) => {
     setMessages((prev) => [
