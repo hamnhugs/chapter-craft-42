@@ -485,8 +485,11 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // question about the user's own money is answered from `covered` first, not by
   // searching notebooks, goals, files or books (+268). Measured live: "what do I
   // pay a month" was researched through notebooks with the tool offered and unused.
-  const BASELINE_LENGTH = 26358;
-  const BASELINE_DIGEST = "986489d5";
+  // Re-captured 2026-12-21 (lists into a notebook): one gated line says a list
+  // from a book becomes a notebook in ONE `create_wiki` call, one anchored note
+  // per item, and open:true to show it (+588).
+  const BASELINE_LENGTH = 26946;
+  const BASELINE_DIGEST = "6448e3a0";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

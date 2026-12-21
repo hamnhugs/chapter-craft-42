@@ -469,7 +469,7 @@ const WikiPanel: React.FC = () => {
 
   const openPage = (loc: CardLocator) => {
     const bookId = locatorBookId(loc, books);
-    if (bookId) openPassage({ setActiveBook, setActiveTab }, bookId, loc.page);
+    if (bookId) openPassage({ setActiveBook, setActiveTab }, bookId, loc.page, loc.quote);
   };
 
   const openConflictsCount = conflicts.length;
@@ -675,7 +675,7 @@ const WikiPanel: React.FC = () => {
                       {pageLoc && pageBookId && (
                         <button
                           onClick={() => openPage(pageLoc)}
-                          title={`Open ${pageLoc.book_title ? `“${pageLoc.book_title}”` : "the book"} at page ${pageLoc.page}`}
+                          title={`Go to the passage in ${pageLoc.book_title ? `“${pageLoc.book_title}”` : "the book"}, page ${pageLoc.page}`}
                           className="shrink-0 h-11 px-3 mr-1 rounded-lg text-xs font-semibold text-primary hover:bg-surface-container-highest"
                         >
                           p. {pageLoc.page}

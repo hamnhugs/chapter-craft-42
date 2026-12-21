@@ -24,7 +24,9 @@ export interface RectLike {
 export function mergeLineRects(rects: readonly RectLike[]): RectLike[] {
   const sorted = rects
     .filter((r) => r.width > 0.5 && r.height > 0.5)
-    .map((r) => ({ ...r }))
+    // Field by field: a DOMRect's sides are getters on its prototype, so
+    // spreading one copies nothing and every box came out unplaced.
+    .map((r) => ({ left: r.left, top: r.top, width: r.width, height: r.height }))
     .sort((a, b) => a.top - b.top || a.left - b.left);
   const lines: RectLike[] = [];
   for (const r of sorted) {
@@ -50,12 +52,15 @@ export function mergeLineRects(rects: readonly RectLike[]): RectLike[] {
 export class HighlightOverlay {
   private host: HTMLElement;
   private layer: HTMLDivElement;
+  private cls: string;
 
-  constructor(host: HTMLElement) {
+  /** `cls` names the boxes (`<cls>`, `<cls>-fresh`) and the layer (`<cls>-layer`). */
+  constructor(host: HTMLElement, cls = "user-hl") {
     this.host = host;
+    this.cls = cls;
     const doc = host.ownerDocument;
     this.layer = doc.createElement("div");
-    this.layer.className = "user-hl-layer";
+    this.layer.className = `${cls}-layer`;
     this.layer.setAttribute("aria-hidden", "true");
     // After the page element (its height is measured as firstElementChild),
     // before anything read-along appends.
@@ -77,7 +82,7 @@ export class HighlightOverlay {
       for (const r of mergeLineRects(Array.from(range.getClientRects()))) {
         const padX = Math.max(1, r.height * 0.08);
         const el = this.host.ownerDocument.createElement("div");
-        el.className = fresh?.has(id) ? "user-hl user-hl-fresh" : "user-hl";
+        el.className = fresh?.has(id) ? `${this.cls} ${this.cls}-fresh` : this.cls;
         el.dataset.highlightId = id;
         el.style.left = `${r.left - hostRect.left - padX}px`;
         el.style.top = `${r.top - hostRect.top}px`;
@@ -87,6 +92,11 @@ export class HighlightOverlay {
       }
     }
     this.layer.replaceChildren(frag);
+  }
+
+  /** The first box drawn, to scroll to. */
+  firstBox(): HTMLElement | null {
+    return this.layer.firstElementChild as HTMLElement | null;
   }
 
   clear() {
