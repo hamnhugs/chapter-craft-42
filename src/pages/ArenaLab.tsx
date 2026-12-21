@@ -34,7 +34,9 @@ import { saveNoteSnapshot } from "@/lib/noteMarkdown";
  *                      library, with four shelves you can edit (in memory).
  *   #/arena-lab?reader the shell on the Read tab with a real PDF open (a
  *                      document from docs/, served by the dev server), with
- *                      three chapters. `&html` opens an HTML book instead.
+ *                      three chapters. `&html` opens an HTML book instead;
+ *                      `&pagelinks` starts on Chat with a reply whose page
+ *                      mentions open the book (lib/pageLinks.ts).
  *   #/arena-lab?chat   the shell on Chat with a reply on it that has every
  *                      kind of prose in it (heading, list, quote, rule, code).
  *   #/arena-lab?notebooks the Notebooks list and an open notebook over a
@@ -133,7 +135,15 @@ const ReaderLab: React.FC<{ html: boolean }> = ({ html }) => {
     addedAt: Date.now(),
     folderIds: [],
   }), [html]);
-  const [tab, setTab] = React.useState<typeof real.activeTab>("viewer");
+  const pageLinks = window.location.hash.includes("pagelinks");
+  const [tab, setTab] = React.useState<typeof real.activeTab>(pageLinks ? "chat" : "viewer");
+  const { injectDisplayMessage } = useChat();
+  useEffect(() => {
+    if (!pageLinks) return;
+    const t = setTimeout(() => injectDisplayMessage(PAGE_LINKS_REPLY), 50);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const value = useMemo(() => ({
     ...real,
     books: [book],
@@ -146,6 +156,19 @@ const ReaderLab: React.FC<{ html: boolean }> = ({ html }) => {
   }), [real, book, tab]);
   return <AppContext.Provider value={value as typeof real}><Index /></AppContext.Provider>;
 };
+
+/** `?reader&pagelinks` — Chat on a reply that lists pages of the lab book
+ *  (written links with quotes, a wrong page estimate, plain "page N" text in
+ *  a table). Tapping one opens the reader there and lights the words. */
+const PAGE_LINKS_REPLY = `Here is where the book covers networking and state:
+
+- Network access goes through a proxy [p. 1](page:1 "Outbound HTTP/HTTPS only, and only through the sandbox's proxy") — the estimate is off, the words are on page 3.
+- Durable storage is only for persist programs [p. 2](page:2 "is durable storage for persist programs only").
+
+| Topic | Where |
+|---|---|
+| Deterministic output | page 4 |
+| Persist state size | p. 5 |`;
 
 const LAB_SHELVES = ["Information theory", "Stoics", "Programming craft", "Design"];
 /** Fixture index → the shelves it sits on. Index 3 is on two; half are on none. */

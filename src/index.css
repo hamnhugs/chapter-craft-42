@@ -3492,6 +3492,23 @@ html[data-ra-handsfree] [data-mobile-nav] {
 .cc-rich em { font-style: italic; }
 .cc-rich del { opacity: 0.7; }
 .cc-rich a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
+/* "p. 29" that opens the book there (lib/pageLinks.ts). Inline, wraps with
+   the text, and its tap area reaches past the glyphs (WCAG 2.5.8 target
+   spacing) without pushing the lines apart. */
+.cc-page-link {
+  display: inline; position: relative; padding: 0 0.15em; margin: 0 -0.05em;
+  font: inherit; color: hsl(var(--primary)); background: hsl(var(--primary) / 0.1);
+  border-radius: 0.3em; text-decoration: underline dotted 1px; text-underline-offset: 3px;
+  cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+.cc-page-link::after { content: ""; position: absolute; inset: -0.45em -0.2em; }
+.cc-page-link:hover { background: hsl(var(--primary) / 0.18); text-decoration-style: solid; }
+.cc-page-link:active { background: hsl(var(--primary) / 0.26); }
+/* The block spacing rule (.cc-rich li > * + *) must not reach an inline link. */
+.cc-rich .cc-page-link.cc-page-link { margin-block: 0; }
+.cc-page-link:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; }
+.cc-page-link-icon { display: inline-block; width: 1em; font-size: 0.95em; line-height: 1; vertical-align: -0.14em; margin-inline-end: 0.15em; }
 .cc-rich :where(ul) { list-style: disc; padding-inline-start: 1.35em; }
 .cc-rich :where(ol) { list-style: decimal; padding-inline-start: 1.35em; }
 .cc-rich :where(ul ul) { list-style: circle; }

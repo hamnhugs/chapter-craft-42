@@ -10,6 +10,7 @@ import {
   discardTtsCapture,
 } from "@/lib/ttsAudioCache";
 import { attachVoiceTap, noteWordBoundary, resumeVoiceTap } from "@/lib/sprite/voiceTap";
+import { markdownLinksToText } from "@/lib/pageLinks";
 
 // Unified read-aloud for the merged Chat ("Talk") surface.
 //
@@ -84,7 +85,7 @@ const SMART_RESUME_MS = 60_000;
 const stripMarkdownForTts = (s: string) =>
   // Figure markers first: the bracket strip below would otherwise leave
   // "fig:3fa85f64" to be read aloud.
-  stripFigureMarkers(s || "")
+  markdownLinksToText(stripFigureMarkers(s || ""))
     .replace(/[#*_`~\[\]()>|]/g, "")
     .replace(/\n+/g, ". ")
     .replace(/\s+/g, " ")

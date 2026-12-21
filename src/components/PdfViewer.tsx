@@ -310,25 +310,36 @@ const PdfViewer: React.FC = () => {
   /** The passage to light once its page's text is on screen. */
   const [locateTarget, setLocateTarget] = useState<{ page: number | null; quote: string; key: number } | null>(null);
 
+  /** Bumped per jump: a newer tap cancels an older one still searching. */
+  const locateGenRef = useRef(0);
   const startLocate = useCallback(async (page: number, quote: string) => {
     const key = Date.now();
+    const gen = ++locateGenRef.current;
     if (isHtmlBook) { setLocateTarget({ page: null, quote, key }); return; }
     const doc = pdfRef.current?.pdf;
     if (!doc) return;
     setCurrentPage(Math.min(Math.max(1, page), doc.numPages));
     // The note's page is estimated from the chapter's page range: read the
     // nearby pages' text (no rendering) and go to the one that has the words.
+    // Nearest pages first, then outward through the whole book: a page
+    // number from Chat or a printed index can be well off the file's page
+    // (front matter, a converted EPUB), and the words are what count.
     let found: number | null = null;
-    for (const n of pageSearchOrder(page, doc.numPages)) {
+    let looked = 0;
+    let slowToast: string | number | null = null;
+    for (const n of pageSearchOrder(page, doc.numPages, Math.min(doc.numPages, 3000))) {
+      if (++looked === 18) slowToast = toast.loading("Looking through the book for those words…");
       try {
         const p = await doc.getPage(n);
         const tc = await p.getTextContent();
         if (locateQuote(pdfItemsText(tc.items), quote)) { found = n; break; }
       } catch { /* a page that won't read is skipped */ }
-      if (pdfRef.current?.pdf !== doc) return; // the book changed under us
+      // the book changed under us, or a newer jump took over
+      if (pdfRef.current?.pdf !== doc || gen !== locateGenRef.current) { if (slowToast != null) toast.dismiss(slowToast); return; }
     }
+    if (slowToast != null) toast.dismiss(slowToast);
     if (found != null) setCurrentPage(found);
-    else toast.message(`Opened page ${page}. Couldn't spot the exact words nearby.`);
+    else toast.message(`Opened page ${page}. Couldn't find those exact words in this book.`);
     setLocateTarget(found != null ? { page: found, quote, key } : null);
   }, [isHtmlBook]);
 

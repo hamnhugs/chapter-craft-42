@@ -1563,6 +1563,17 @@ export async function buildChatSystemPrompt({
   parts.push("", deepResearch
     ? "Reference specific chapter names and page numbers when relevant."
     : "Be concise but thorough. Reference specific chapter names and page numbers when relevant.");
+  // Page mentions open the book there (lib/pageLinks.ts, docs/page-links/README.md).
+  // The quoted words are what make the jump exact — page numbers here are
+  // estimates — so the model copies them, the reader finds them.
+  if (books.length > 0) {
+    parts.push(
+      "",
+      "Every page you mention in a book is a link the reader can tap to open the book there. Write it as `[p. 29](page:29 \"a few exact words from that spot\")` — 3 to 12 words copied character for character from the book's text at that place, never paraphrased or invented; leave the quote out (`[p. 29](page:29)`) when you don't have the words. " +
+        "When more than one book is loaded, or the page is in a book other than the one being discussed, put the book's id in: `[p. 29](page:<book id>:29 \"…\")`. " +
+        "Use it everywhere a page appears — sentences, lists, table cells, notes you save. Never write a page number you have not seen in the book's text, a tool result or a note.",
+    );
+  }
 
   if (maxReplySentences > 0) {
     parts.push(
