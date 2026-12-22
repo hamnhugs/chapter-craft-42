@@ -20,6 +20,7 @@ import ChainDialog from "@/components/ChainDialog";
 import { useTheme } from "@/context/ThemeContext";
 import { useVisitTracker } from "@/hooks/useVisitTracker";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import LibraryReader from "@/components/wormholes/LibraryReader";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
 import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
 import { isNativeShell, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
@@ -300,6 +301,7 @@ const Index: React.FC = () => {
       <SetupWizard />
       {/* Bookworm explains each tab the first time it is opened. */}
       <WormCoach />
+      <LibraryReader />
       <AdInterstitial />
     </div>
   );

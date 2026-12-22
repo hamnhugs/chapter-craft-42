@@ -1,10 +1,11 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { useApp } from "@/context/AppContext";
 import { renderCover } from "@/lib/bookIntake";
 import { Chapter } from "@/types/library";
+import ReaderWorm from "@/components/wormholes/ReaderWorm";
 import ReaderContents from "@/components/ReaderContents";
 import CaptureQuoteDialog from "@/components/CaptureQuoteDialog";
 import HighlightActions, { type ReaderAction } from "@/components/HighlightActions";
@@ -184,7 +185,9 @@ const PdfViewer: React.FC = () => {
     if (!book) return;
     const quote = quoteText.length > 1200 ? `${quoteText.slice(0, 1200)}…` : quoteText;
     const source = `— from “${book.title || "Untitled"}”${page ? `, p. ${page}` : ""}`;
-    const text = `${quote.split("\n").map((line) => `> ${line}`).join("\n")}\n${source}\n\n`;
+    sendToComposer(`${quote.split("\n").map((line) => `> ${line}`).join("\n")}\n${source}\n\n`);
+  };
+  const sendToComposer = (text: string) => {
     // The composer picks this up whether or not it's mounted right now.
     try {
       const draft = sessionStorage.getItem("counsel_draft") || "";
@@ -550,6 +553,26 @@ const PdfViewer: React.FC = () => {
     void names.label(currentPage).then((l) => { if (live) setPageName(l && l !== String(currentPage) ? l : null); }).catch(() => {});
     return () => { live = false; };
   }, [currentPage, numPages]);
+
+  /** For the worm: the open page's words, once the document is in hand. */
+  const wormPageText = useMemo(() => {
+    if (!isPdfBook || !numPages) return null;
+    return async (n: number) => {
+      const doc = pdfRef.current?.pdf;
+      if (!doc) return "";
+      return pdfItemsText((await (await doc.getPage(n)).getTextContent()).items);
+    };
+  }, [isPdfBook, numPages, activeBookId]);
+  /** The words a wormhole starts from, lit without moving the page. */
+  const showWormWords = useCallback((quote: string | null) => {
+    setGlow((g) => {
+      if (quote) return { page: currentPage, quote, key: Date.now(), at: 0 };
+      if (g?.at !== 0) return g;
+      locateOverlayRef.current?.destroy();
+      locateOverlayRef.current = null;
+      return null;
+    });
+  }, [currentPage]);
 
   const goToNextPage = useCallback(() => setCurrentPage((p) => (p < numPages ? p + 1 : p)), [numPages]);
   const goToPrevPage = useCallback(() => setCurrentPage((p) => (p > 1 ? p - 1 : p)), []);
@@ -1248,6 +1271,18 @@ const PdfViewer: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {isPdfBook && !hinting && (
+        <ReaderWorm
+          book={book}
+          page={currentPage}
+          pageText={wormPageText}
+          raised={phone && barShown}
+          shy={phone && !barShown}
+          onShowWords={showWormWords}
+          onAsk={sendToComposer}
+        />
       )}
 
       {/* First time on a phone: where to tap. Shown once. */}

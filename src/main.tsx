@@ -86,7 +86,9 @@ if ("serviceWorker" in navigator) {
     regs.forEach((r) => r.unregister().catch(() => {}));
   });
   if (window.caches) {
-    caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+    // Not the models kept by @huggingface/transformers (the worm's reading, the
+    // video check): wiping those meant tens of MB downloaded again every visit.
+    caches.keys().then((keys) => keys.filter((k) => k !== "transformers-cache").forEach((k) => caches.delete(k)));
   }
 }
 

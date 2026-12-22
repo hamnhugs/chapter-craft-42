@@ -109,7 +109,14 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // (off_covered_unlinked in toolAvailability.ts), so for everyone else the
 // roster is the size it was. It folds into nothing: no other verb leaves the
 // app for money records.
-const ROSTER_BUDGET = 89;
+//
+// +1 (wormholes): search_by_meaning. "Which of my books disagree with this?"
+// has no words to search for, so search_book_text (exact words, and the
+// loaded books first) can't answer it, and folding it in would give one verb
+// two meanings of "match". On the roster only once Bookworm has read the
+// library on this device (off_library_unread), so for everyone else the
+// roster is the size it was.
+const ROSTER_BUDGET = 90;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {
