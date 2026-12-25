@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ago, compareCost, findModels, perMillion, replyCost, slimRow, toMarket, tokens, usd, type MarketModel } from "@/lib/modelMarket";
+import { ago, compareCost, findModels, perMillion, replyCost, slimRow, toMarket, tokens, typedModelId, usd, type MarketModel } from "@/lib/modelMarket";
 import { cachedOrToolSupport } from "@/lib/openrouterCatalog";
 import { momentum, toHistory } from "@/lib/openrouterAccount";
 import { averageReply, readSpend, recordSpend } from "@/lib/modelSpend";
@@ -126,4 +126,9 @@ describe("words", () => {
       .toEqual(["today", "yesterday", "4 days ago", "3 weeks ago", "3 months ago", "2.2 years ago"]);
     expect([tokens(11.5e12), tokens(250e9), tokens(12_000)]).toEqual(["11.5T", "250B", "12K"]);
   });
+});
+
+describe("an id typed in full", () => {
+  it.each(["openai/gpt-6:nitro", "z-ai/glm-5.3", " acme/open:free "])("%s", (q) => expect(typedModelId(q)).toBe(q.trim()));
+  it.each(["claude haiku", "claude", "acme/big:batch", "openai/text-embedding-3-small", "https://x.com/a", "a/b/c"])("not %s", (q) => expect(typedModelId(q)).toBeNull());
 });

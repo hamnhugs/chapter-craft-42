@@ -22,6 +22,10 @@ same field Chat's own book picker already writes, so the chips, the book
 picker and Undo all show what you chose. `LoadAction` `shelf` takes an
 optional `excludedIds` (`src/lib/counselFocus.ts`).
 
+One book: tap its card and press **Ask Chat** (2026-12-25; before that it was
+only behind Info). The list view has the same button on every row. It loads
+that book alone, keeps the notebook, and the message offers Undo.
+
 ## Motion, per theme
 
 The base layer is in `src/styles/arena.css` under "Choosing books for Chat".

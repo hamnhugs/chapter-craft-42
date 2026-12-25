@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseVoiceNav } from "@/lib/voiceNav";
+import { isRepeatRequest, lastReply, parseVoiceNav } from "@/lib/voiceNav";
 
 const tab = (t: string) => { const n = parseVoiceNav(t); return n?.kind === "tab" ? n.tab : null; };
 
@@ -34,5 +34,25 @@ describe("moving around by voice", () => {
     expect(parseVoiceNav("previous page please", r)).toEqual({ kind: "page", delta: -1 });
     expect(parseVoiceNav("go to page 42", r)).toEqual({ kind: "page-number", page: 42 });
     expect(parseVoiceNav("what is on the next page", r)).toBeNull();
+  });
+});
+
+describe("say it again", () => {
+  it.each([
+    "Repeat that.", "repeat", "can you repeat the last message please", "please repeat your last message", "say that again", "could you say that one more time",
+    "repeat what you just said", "what did you say?", "sorry, what was that", "read the last message again", "play the last reply", "replay the last message",
+    "Can I hear that again?", "repeat that for me", "I didn't catch that", "repeat the last thing you said", "say it again please", "can you repeat that back to me",
+  ])("%s", (t) => { expect(isRepeatRequest(t)).toBe(true); expect(parseVoiceNav(t)).toEqual({ kind: "repeat" }); });
+
+  it.each([
+    "repeat that in spanish", "repeat that slower", "say that again but shorter", "what did you say about frogs", "repeat after me", "read the last chapter again",
+    "what was the last message about", "say hello again", "play the last chapter", "tell me that story again", "again", "last message",
+  ])("left to the model: %s", (t) => expect(isRepeatRequest(t)).toBe(false));
+
+  it("finds the last thing said, not a card beside it", () => {
+    const r = (content: string, x = {}) => ({ role: "assistant", content, ...x });
+    expect(lastReply([r("old"), r("Frogs sing."), { role: "user", content: "ok" }, r("card", { id: "websearch-card-1" })])).toEqual({ text: "Frogs sing.", index: 1 });
+    expect(lastReply([r("", { toolEvents: [{ summary: "Saved the note." }] })])?.text).toBe("Saved the note.");
+    expect(lastReply([{ role: "user", content: "hi" }])).toBeNull();
   });
 });

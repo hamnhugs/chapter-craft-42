@@ -11,6 +11,8 @@ export type VoiceTab = "chat" | "library" | "viewer" | "wikis" | "settings";
 export type VoiceNav =
   | { kind: "tab"; tab: VoiceTab }
   | { kind: "back" }
+  /** Say the last reply again, from the recording: no model, no tokens. */
+  | { kind: "repeat" }
   | { kind: "scroll"; to: "up" | "down" | "top" | "bottom" }
   /** Read tab only. */
   | { kind: "page"; delta: 1 | -1 }
@@ -50,14 +52,55 @@ const SCROLL_END = /^(?:scroll|go|jump|move)(?: (?:all the way|back|down|up))* t
 const PAGE_TURN = /^(?:(?:go to|turn to|show me) )?(?:the )?(next|previous|last) page$|^(?:turn|flip)(?: the)? page( back)?$|^(?:go )?(back|forward) (?:a|one) page$/;
 const PAGE_NUMBER = /^(?:(?:go|turn|jump|flip|take me|skip) to |open )?page (?:number )?(\d{1,4})$/;
 
-export function parseVoiceNav(utterance: string, opts: { reading?: boolean } = {}): VoiceNav | null {
-  const text = String(utterance || "")
+const LAST = "(?:last|latest|previous)";
+const SAID = "(?:message|reply|response|answer|thing|one|part|bit)";
+const AGAIN = "(?: (?:again|back|out loud|aloud|to me|back to me|once more|one more time|another time))";
+const IT =
+  `(?:that|it|this|yourself|what you (?:just |last )?said|(?:the |your |that )?${LAST} ${SAID}(?: you (?:just )?said| from you)?|(?:the|your|that) (?:message|reply|response|answer))`;
+const REPEATS = [
+  new RegExp(`^(?:repeat|replay)(?: ${IT})?${AGAIN}*$`),
+  new RegExp(`^(?:say|read|play|tell me|give me|hear)(?: me)? ${IT}${AGAIN}+$`),
+  new RegExp(`^(?:play|read|hear)(?: me)? (?:the |your )?${LAST} (?:message|reply|response|answer)$`),
+  /^(?:what did you|what'd you|what were you) (?:say|saying)$/,
+  /^i (?:didn't|did not|couldn't) (?:hear|catch) (?:that|you|it)$/,
+  /^(?:what was that|come again|say again|pardon|pardon me)$/,
+];
+const plain = (utterance: string): string =>
+  String(utterance || "")
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/[^a-z0-9'\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+/** "Repeat that", "say that again", "what did you say?" and nothing more.
+ *  "Repeat that in Spanish" asks for something new, so it is the model's. */
+export function isRepeatRequest(utterance: string): boolean {
+  const text = plain(utterance);
+  if (!text || text.length > 80) return false;
+  const t = text.replace(FILLER, " ").replace(/\s+/g, " ").trim().replace(/^(?:sorry |(?:can|could|may) i |let me |i didn't (?:hear|catch) that )+/, "");
+  return REPEATS.some((re) => re.test(t));
+}
+
+/** What "repeat that" repeats: the newest thing said in the conversation. The
+ *  full search answer pinned under a reply is not it; a reply that only acted was spoken as its
+ *  last step's own sentence, so that is what comes back. */
+export function lastReply<M extends { id?: string; role: string; content: string; toolEvents?: Array<{ summary: string }> }>(
+  messages: M[],
+): { text: string; index: number } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "assistant" || m.id?.startsWith("websearch-card-")) continue;
+    const text = m.content?.trim() ? m.content : m.toolEvents?.[m.toolEvents.length - 1]?.summary ?? "";
+    if (text.trim()) return { text, index: i };
+  }
+  return null;
+}
+
+export function parseVoiceNav(utterance: string, opts: { reading?: boolean } = {}): VoiceNav | null {
+  const text = plain(utterance);
   if (!text || text.length > 80) return null;
+  if (isRepeatRequest(text)) return { kind: "repeat" };
   const t = text.replace(FILLER, " ").replace(/\s+/g, " ").trim();
   if (!t) return null;
 

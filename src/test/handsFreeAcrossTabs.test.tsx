@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // the hands free was disabled". Real hook, real provider, real strip; only the
 // contexts, the voice and the browser's recogniser are stand-ins.
 const h = vi.hoisted(() => {
-  const h = { recs: [] as any[], spoken: [] as Array<{ text: string; done?: () => void }>, setTab: (_: string) => {}, reply: null as any };
+  const h = { recs: [] as any[], spoken: [] as Array<{ text: string; done?: () => void }>, setTab: (_: string) => {}, reply: null as any, messages: [] as any[] };
   class FakeSR {
     onstart: any; onresult: any; onerror: any; onend: any; aborted = false;
     start() { h.recs.push(this); this.onstart?.(); }
@@ -29,7 +29,7 @@ vi.mock("@/context/AppContext", async () => {
     },
   };
 });
-vi.mock("@/context/ChatContext", () => ({ useChat: () => ({ sendMessage, messages: [] }) }));
+vi.mock("@/context/ChatContext", () => ({ useChat: () => ({ sendMessage, messages: h.messages }) }));
 vi.mock("@/hooks/useChatSettings", () => ({ useChatSettings: () => ({ voiceModel: "", handsFreeTtsRate: 1 }) }));
 vi.mock("@/components/PocketScreen", () => ({ default: () => null }));
 vi.mock("@/hooks/useReadAloud", () => ({
@@ -65,7 +65,7 @@ const say = (text: string) => act(async () => { mic().onresult({ results: [Objec
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  h.recs = []; h.spoken = []; sendMessage.mockClear(); localStorage.clear();
+  h.recs = []; h.spoken = []; h.messages = []; sendMessage.mockClear(); localStorage.clear();
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
   await act(async () => { root.render(<TestApp><VoiceProvider><Shell /></VoiceProvider></TestApp>); });
@@ -119,6 +119,15 @@ describe("hands-free on every tab", () => {
     await tick(400);
     expect(mic()).not.toBe(before);
     expect(find("Listening. Just talk.")).toBeTruthy();
+  });
+
+  it("'repeat that' says the last reply again without a model", async () => {
+    h.messages = [{ role: "user", content: "hi" }, { role: "assistant", content: "Frogs sing on p. 3." }];
+    act(() => h.setTab("library"));
+    await say("can you repeat the last message please");
+    await tick(750);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(h.spoken.map((s) => s.text)).toEqual(["Frogs sing on p. 3."]);
   });
 
   it("Stop on the strip ends it", async () => {

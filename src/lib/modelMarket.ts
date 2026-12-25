@@ -291,6 +291,13 @@ export function resolveSaved(id: string, lists: MarketModel[][]): MarketModel {
   return { ...bare(id, p, local.split("/").pop() || local), maker: local.includes("/") ? local.split("/")[0] : "", free: p === "nvidia" };
 }
 
+/** Something typed that is an OpenRouter id in full ("maker/model:nitro"),
+ *  so it can be saved even when the list doesn't carry it. */
+export function typedModelId(q: string): string | null {
+  const id = q.trim();
+  return /^[a-z0-9][\w.-]*\/[\w.-]+(?::[\w-]+)?$/i.test(id) && !isBatchOnlyModel(id) && !isEmbeddingModel(id) ? id : null;
+}
+
 // ── Finding ────────────────────────────────────────────────────────────────
 
 export type MarketSort = "used" | "smart" | "new" | "cheap";

@@ -20,6 +20,7 @@ import { isToolBlocked } from "@/lib/leanMode";
 import { TOOL_PERMISSION } from "@/lib/toolPermissions";
 import { usePlan } from "@/hooks/usePlan";
 import { openPricing } from "@/components/PricingDialog";
+import { isRepeatRequest, lastReply } from "@/lib/voiceNav";
 import { useVoice } from "@/context/VoiceContext";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
@@ -1028,6 +1029,20 @@ const ChatPanel: React.FC = () => {
     const text = input.trim();
     const imagesToSend = pendingImages;
     if (!text && imagesToSend.length === 0) return;
+    // "Repeat the last message" is the speaker button, asked for in words:
+    // played again from what was already said, so no model and no tokens.
+    if (imagesToSend.length === 0 && isRepeatRequest(text)) {
+      const last = lastReply(messages);
+      if (last) {
+        suppressDictationRef.current = true;
+        dictation.stop();
+        setInput("");
+        setMention(null);
+        speak(last.text, { id: bubbleId(messages[last.index], last.index) });
+        toast("Playing the last reply again", { description: "No model was asked, so this used no tokens." });
+        return;
+      }
+    }
     sendingRef.current = true;
     // Desktop refocus eligibility: this send came from the composer area
     // (Enter or the send button). Touch devices never refocus.
