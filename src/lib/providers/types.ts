@@ -24,7 +24,14 @@ export type ChatStreamEvent =
       id?: string;
       name?: string;
       argsDelta?: string;
+      /** Provider fields that must ride back UNCHANGED on this call when its
+       *  result is sent (Gemini's thought signature: without it Gemini 3 and
+       *  later answer the next request with a 400). */
+      extra?: Record<string, unknown>;
     }
+  /** Structured reasoning blocks (OpenRouter), to be sent back unmodified on
+   *  the assistant message that made the tool calls. Never displayed. */
+  | { type: "reasoning_details"; details: unknown[] }
   | { type: "finish"; reason: FinishReason; native?: string }
   /** What the provider billed for this request, when it says. Arrives once,
    *  usually on the final chunk. */

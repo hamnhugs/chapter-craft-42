@@ -639,7 +639,7 @@ export async function buildChatSystemPrompt({
   if (has("supersede_memory_entry")) curateClauses.push("`supersede_memory_entry` when a FACT changed or was wrong — it writes the corrected note and retires the old one with its history preserved (never rewrite a fact in place)");
   if (has("update_memory_entry")) curateClauses.push("update_memory_entry only for typo/phrasing fixes that don't change meaning");
   if (has("link_memory_entries")) curateClauses.push("link_memory_entries to connect strongly related ideas");
-  if (has("create_memory_entry")) curateClauses.push("create_memory_entry when the user asks you to save, note or remember something in their message — never on a plain question (the app refuses those) — with a plain title a person would write (\"High-oxalate foods in Toxic Superfoods\", never \"Document Pointer: …\") and a specific one-line summary");
+  if (has("create_memory_entry")) curateClauses.push("create_memory_entry when the user asks you to save, note or remember something in their message, or when their own saved prompt or an earlier message tells you to save as you go — never on a plain question otherwise (the app refuses those) — with a plain title a person would write (\"High-oxalate foods in Toxic Superfoods\", never \"Document Pointer: …\") and a specific one-line summary");
   // Folded in from the old "Memory edits" section, which contradicted this
   // one (it mapped "that's wrong" to update/delete, never to supersede).
   if (has("delete_memory_entry")) curateClauses.push("delete_memory_entry for junk or duplicates the user wants gone, or when they ask you to forget something — confirm the specific note first unless they just asked");
@@ -652,7 +652,7 @@ export async function buildChatSystemPrompt({
       // sentence claimed otherwise, which both misinformed the model and
       // suppressed deliberate captures — a described-but-absent capability in
       // the exact prompt that pins the rule against those.
-      ". Nothing is captured from conversation automatically, and you save only when the user asks in their message: a question gets an answer, nothing more. If something seems worth keeping, offer in one short line (\"Want me to save this to your notebook?\"). Never claim something was saved unless the tool said so, and briefly say when you've saved, corrected, or linked something. A note is for a person: no ids, no field names like \"Book ID\" or \"Locator\" — the app shows the book and page itself.",
+      ". Nothing is captured from conversation automatically, and you save only when the user asks, in their message or in a standing instruction to save as you go: any other question gets an answer, nothing more. When you save as you go, save first and then write the answer, once. If something seems worth keeping, offer in one short line (\"Want me to save this to your notebook?\"). Never claim something was saved unless the tool said so, and briefly say when you've saved, corrected, or linked something. A note is for a person: no ids, no field names like \"Book ID\" or \"Locator\" — the app shows the book and page itself.",
     ]),
     // The user's words for memory: one notebook per subject, notes inside.
     "When you talk to the user about their memory, call a saved item a \"note\" and a collection of notes a \"notebook\" — not an entry, card, neuron or wiki.",
@@ -926,7 +926,13 @@ export async function buildChatSystemPrompt({
     ];
   })();
 
+  // One answer per reply (lib/replyOnce.ts holds the loop's half).
+  const answerOnceLine = offeredTools && offeredTools.length === 0 ? [] : [
+    "Say each thing once per reply. When a reply needs tools, call them first and write the answer after the last one. If you already wrote the answer before a call, don't write it again in other words: add only what is new, or stop.",
+  ];
+
   parts.push(
+    ...answerOnceLine,
     ...rosterSentence,
     ...searchBullets,
     ...wikiToolsLine,

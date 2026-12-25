@@ -122,6 +122,10 @@ remember / note it down / add to my notebook / bookmark…, not when negated
 to save. `ChatContext` passes it as `saveRequested`. Programs and labs don't
 pass it, so they aren't gated.
 
+**Changed 2026-12-25:** a standing instruction to save automatically (a saved
+prompt, or said earlier in the chat) now counts as asking. See
+[autosave-no-repeat.md](../autosave-no-repeat.md).
+
 ## Checked
 
 - `src/test/foundInABook.test.tsx` (20 tests): the recording's exact

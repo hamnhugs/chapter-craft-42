@@ -1,7 +1,9 @@
 import { recordSpend } from "@/lib/modelSpend";
 import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { askedToSave } from "@/lib/saveIntent";
+import { askedNotToSave, askedToSave, savesAutomatically } from "@/lib/saveIntent";
+import { ALREADY_ANSWERED_NOTE, nothingLeftToSay, readsAsAnswer, withAnsweredNote } from "@/lib/replyOnce";
+import { mergeReasoningDetails } from "@/lib/providers/sse";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useApp } from "@/context/AppContext";
@@ -1765,6 +1767,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // turn; the alternative is a certainly-empty reply, which is its own
         // lie about what was read.
         let toollessTried = false;
+        // One answer per reply (lib/replyOnce.ts).
+        let answered = false;
+        // Saving: asked for in this message, or by standing instruction (the
+        // saved prompt riding this turn, or something said earlier).
+        const priorReply = messagesRef.current.filter((m) =>
+          m.role === "assistant" && m.id !== assistantId && !m.displayOnly && typeof m.content === "string" && m.content.trim() && !m.content.startsWith("❌")).pop()?.content;
+        const askedInMessage = askedToSave(trimmed, priorReply);
+        const saveRequested = askedInMessage || (!askedNotToSave(trimmed) && savesAutomatically(
+          `${promptToInject || ""}\n${turnPromptBlock || ""}`,
+          [...messagesRef.current.filter((m) => m.role === "user" && typeof m.content === "string").slice(-40).map((m) => m.content), trimmed],
+        ));
         let toollessMessages: any[] | null = null;
         const preLoopMessages = [...workingMessages];
         // Every view_image payload served this turn — the toolless retry
@@ -1781,7 +1794,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             workingMessages.push({
               role: "user",
               content:
-                "[Tool budget for this reply is spent — no further tool calls will execute this turn. Answer the user's message now from what has already been read and returned above; say plainly if something needed could not be read in time.]",
+                "[Tool budget for this reply is spent — no further tool calls will execute this turn. Answer the user's message now from what has already been read and returned above; say plainly if something needed could not be read in time.]" +
+                (answered ? ` ${ALREADY_ANSWERED_NOTE}` : ""),
             });
           }
           capSegStart = assistantText.length;
@@ -1792,7 +1806,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // never freezes — see the recovery block below for why the visible
           // string cannot double as the scanned one.
           let rawIterText = "";
-          const toolCallAcc: Record<number, { id?: string; name?: string; args: string }> = {};
+          const toolCallAcc: Record<number, { id?: string; name?: string; args: string; extra?: Record<string, unknown> }> = {};
+          const reasoningDetails: unknown[] = [];
           // Cap state for THIS iteration: once the cut lands the prose is
           // frozen but the stream keeps draining — models narrate BEFORE
           // emitting tool calls, and cancelling at the cut used to silently
@@ -1907,6 +1922,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               if (ev.id) toolCallAcc[idx].id = ev.id;
               if (ev.name) toolCallAcc[idx].name = ev.name;
               if (ev.argsDelta) toolCallAcc[idx].args += ev.argsDelta;
+              if (ev.extra) toolCallAcc[idx].extra = { ...toolCallAcc[idx].extra, ...ev.extra };
+            } else if (ev.type === "reasoning_details") {
+              reasoningDetails.push(...ev.details);
             } else if (ev.type === "finish") {
               finishNative = ev.native ?? ev.reason;
             } else if (ev.type === "usage") {
@@ -2168,14 +2186,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             break;
           }
 
+          if (readsAsAnswer(iterText)) answered = true;
+
           if (toolCalls.length > 0) {
             workingMessages.push({
               role: "assistant",
               content: iterText || null,
+              // Sent back exactly as received, or the model starts its
+              // thinking over (and some providers refuse the request).
+              ...(reasoningDetails.length > 0 ? { reasoning_details: mergeReasoningDetails(reasoningDetails) } : {}),
               tool_calls: toolCalls.map((t, i) => ({
                 id: t.id || `call_${iteration}_${i}`,
                 type: "function",
                 function: { name: t.name, arguments: t.args || "{}" },
+                ...(t.extra || {}),
               })),
             });
           } else if (iterText) {
@@ -2192,6 +2216,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // Vision payloads requested via view_image this round — injected as a
           // user message AFTER the tool results (tool messages are text-only).
           const visionPayloads: string[] = [];
+          const roundCalls: Array<{ name: string; ok: boolean }> = [];
 
           for (let i = 0; i < toolCalls.length; i++) {
             const t = toolCalls[i];
@@ -2217,7 +2242,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
             const toolDeps = {
               // A plain question only gets an answer (lib/saveIntent.ts).
-              saveRequested: askedToSave(trimmed, getReplyText("last")),
+              saveRequested,
               books,
               activeBookId,
               setActiveBookId: setActiveBookSilent,
@@ -2280,6 +2305,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const { result, event } = await executeChatTool(t.name!, t.args || "{}", toolDeps);
 
             assistantEvents.push(event);
+            roundCalls.push({ name: t.name!, ok: event.ok });
             const r = result as any;
             // Strip UI side-channel fields before the result goes to the model.
             let modelResult = result;
@@ -2341,7 +2367,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 toast.error("An artifact could not be displayed (too large or malformed).");
               }
             }
-            const toolResultText = JSON.stringify(modelResult).slice(0, 24000);
+            const toolResultText = JSON.stringify(
+              answered && i === toolCalls.length - 1 ? withAnsweredNote(modelResult) : modelResult,
+            ).slice(0, 24000);
             workingMessages.push({
               role: "tool",
               tool_call_id: callId,
@@ -2389,6 +2417,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const visible = toolResultVisibleText(modelResult);
             turnToolResultText.push(visible || toolResultText);
           }
+
+          // The answer is up and the notes are filed: asking the model for
+          // more here is what made it say everything twice.
+          if (!textCallNoted && nothingLeftToSay({ answered, askedInMessage, calls: roundCalls })) break;
 
           // The one sentence the app contributes when the salvage pass found
           // call syntax it will not run. AFTER the tool results, never between

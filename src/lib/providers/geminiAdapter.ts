@@ -28,7 +28,7 @@ import {
   ProviderError,
   ProviderErrorCode,
 } from "./types";
-import { mapFinishReason, normalizeUsage, sseJson, ThoughtRouter, ToolCallIndexer } from "./sse";
+import { mapFinishReason, normalizeUsage, sseJson, toolCallExtras, ThoughtRouter, ToolCallIndexer } from "./sse";
 
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
 export const GEMINI_NATIVE_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -163,6 +163,7 @@ export const geminiAdapter: ChatProviderAdapter = {
               : tc.function?.arguments != null
                 ? JSON.stringify(tc.function.arguments)
                 : undefined,
+            extra: toolCallExtras(tc),
           };
         }
       }

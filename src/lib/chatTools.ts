@@ -2113,7 +2113,7 @@ export const CHAT_TOOL_DEFINITIONS = [
     function: {
       name: "create_memory_entry",
       description:
-        "Create a new note in the user's active notebook — only when the user's message asks to save, note or remember something (a plain question is refused). Title: plain words a reader would use (\"High-oxalate foods in Toxic Superfoods\"), never ids or labels like \"Pointer:\". Content: for a person — no ids, no field names (Book ID, Locator); the app shows the book and page from the locator, so don't write page numbers into the note. When books are loaded as context, a claim drawn from them needs at least one locator ({chapter_id, quote} — the quote's exact wording is anchored to its position automatically); pass unanchored:true only for personal or conversation notes unrelated to the loaded books. If a card with the same title or alias already exists, the entry may be folded into it instead of minting a duplicate.",
+        "Create a new note in the user's active notebook — when the user's message asks to save, note or remember something, or their saved prompt or an earlier message says to save as you go (otherwise a plain question is refused). Call it BEFORE writing your answer, so the answer is written once. Title: plain words a reader would use (\"High-oxalate foods in Toxic Superfoods\"), never ids or labels like \"Pointer:\". Content: for a person — no ids, no field names (Book ID, Locator); the app shows the book and page from the locator, so don't write page numbers into the note. When books are loaded as context, a claim drawn from them needs at least one locator ({chapter_id, quote} — the quote's exact wording is anchored to its position automatically); pass unanchored:true only for personal or conversation notes unrelated to the loaded books. If a card with the same title or alias already exists, the entry may be folded into it instead of minting a duplicate.",
       parameters: {
         type: "object",
         properties: {
@@ -4924,7 +4924,8 @@ export async function executeChatTool(
         }
         const newId = String((data as any).id);
         // A list straight into the new notebook: each note goes through
-        // create_memory_entry itself (its permission, Off the record, locator
+        // create_memory_entry itself (filling a notebook the user asked for IS
+        // the ask, whatever words they used; its permission, Off the record, locator
         // verification), newest-first display order means saving the LAST
         // item first so the notebook reads in book order.
         const rawNotes = Array.isArray(args.notes) ? args.notes.filter((n: unknown) => n && typeof n === "object") : [];
@@ -4938,7 +4939,7 @@ export async function executeChatTool(
           if (rawNotes.length > list.length) notesNote = `Only the first ${CREATE_WIKI_NOTES_MAX} notes were saved.`;
           for (const n of [...list].reverse()) {
             const title = String((n as any).title || "").slice(0, 200);
-            const r = await executeChatTool("create_memory_entry", JSON.stringify(n), deps);
+            const r = await executeChatTool("create_memory_entry", JSON.stringify(n), { ...deps, saveRequested: true });
             const res = r.result as any;
             if (res?.ok && res.entry_id) {
               saved.unshift({ title, entry_id: String(res.entry_id), ...(res.locators_saved === 0 ? { anchored: false } : {}) });
