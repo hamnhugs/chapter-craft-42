@@ -142,6 +142,7 @@ interface OpenShelf { id: string; name: string; mark?: ShelfMark }
 interface CardActions {
   onInfo: (id: string) => void;
   onRead: (book: BookDocument) => void;
+  onAskChat: (book: BookDocument) => void;
   onToggleShelf: (book: BookDocument, shelf: OpenShelf) => void;
 }
 
@@ -278,9 +279,14 @@ const BookCardTile: React.FC<{
             {paper ? "Keep scanning" : level.pct > 0 && !level.maxed ? "Continue" : "Read"}
           </button>
         </MenuPrimitive.Item>
+        <MenuPrimitive.Item asChild onSelect={() => actions.onAskChat(book)}>
+          <button type="button" className="cc-btn3d" data-tone="accent">
+            <span className="material-symbols-outlined" aria-hidden>psychology</span> Ask Chat
+          </button>
+        </MenuPrimitive.Item>
         {shelf && (
           <MenuPrimitive.Item asChild onSelect={() => actions.onToggleShelf(book, shelf)}>
-            <button type="button" className="cc-btn3d" data-tone={onShelf ? "quiet" : "accent"}>
+            <button type="button" className="cc-btn3d" data-tone="quiet">
               <span className="material-symbols-outlined" aria-hidden>{onShelf ? "remove" : "add"}</span>
               <span className="truncate">{onShelf ? `Take off ${shelf.name}` : `Add to ${shelf.name}`}</span>
             </button>
@@ -808,11 +814,12 @@ const LibraryDeck: React.FC<{
 
   // One stable set of card actions, so a memoised tile does not re-render
   // (and close its open menu) every time this component does.
-  const latest = useRef({ handlers, toggleBookShelf });
-  latest.current = { handlers, toggleBookShelf };
+  const latest = useRef({ handlers, toggleBookShelf, loadFocus });
+  latest.current = { handlers, toggleBookShelf, loadFocus };
   const actions = useMemo<CardActions>(() => ({
     onInfo: setOpenId,
     onRead: (book) => latest.current.handlers.onRead(book),
+    onAskChat: (book) => { void latest.current.loadFocus({ kind: "books", bookIds: [book.id], neurons: { kind: "keep" } }); },
     onToggleShelf: (book, target) => {
       const adding = !book.folderIds.includes(target.id);
       latest.current.toggleBookShelf(book.id, target.id).then(

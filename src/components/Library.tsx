@@ -1369,6 +1369,7 @@ const Library: React.FC = () => {
             sortBy={sortBy}
             onSortBy={setSortBy}
             onOpenBook={(id) => requestBookLoad(id)}
+            onAskChat={(id) => { void loadFocus({ kind: "books", bookIds: [id], neurons: { kind: "keep" } }); }}
             softDelete={softDelete}
             onRemove={(id) => {
               const b = books.find((x) => x.id === id);

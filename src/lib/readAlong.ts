@@ -9,6 +9,8 @@
  * over the real audio duration → `wordAtTime` during playback.
  */
 
+import { endsOnPageLabel, spokenPages, type SpokenEdit } from "@/lib/spokenPages";
+
 export interface SourceWord {
   /** Offset of the first char in the source text. */
   start: number;
@@ -24,8 +26,11 @@ export interface ReadChunk {
   last: number;
   /** Text sent to the TTS engine — the source slice covering the words. */
   text: string;
-  /** Source offset where `text` begins (charIndex → source offset). */
+  /** Source offset where `text` begins. */
   offset: number;
+  /** Where `text` differs in length from the source ("p. 1" → "page 1").
+   *  A charIndex goes back to the page through `sourceOffset`. */
+  edits?: SpokenEdit[];
   /** Cast voices: who speaks this chunk. Absent = the narrator. */
   voice?: string;
   /** Cast voices: how the line is delivered, when the text says. */
@@ -136,7 +141,8 @@ export function buildReadChunks(text: string, words: SourceWord[], from = 0, max
   const push = (lastExclusive: number) => {
     if (lastExclusive <= first) return;
     const offset = words[first].start;
-    chunks.push({ first, last: lastExclusive, text: speakableText(text.slice(offset, words[lastExclusive - 1].end)), offset });
+    const spoken = spokenPages(speakableText(text.slice(offset, words[lastExclusive - 1].end)));
+    chunks.push({ first, last: lastExclusive, text: spoken.text, offset, ...(spoken.edits.length ? { edits: spoken.edits } : {}) });
     first = lastExclusive;
   };
   let clauseBreak = -1;
@@ -145,13 +151,15 @@ export function buildReadChunks(text: string, words: SourceWord[], from = 0, max
     const len = words[i].end - words[first].start;
     const w = words[i].text;
     if (len > limit && i > first) {
-      push(clauseBreak > first ? clauseBreak : i);
+      const at = clauseBreak > first ? clauseBreak : i;
+      // Never between "p." and its number.
+      push(at - 1 > first && endsOnPageLabel(words[at - 1].text, words[at]?.text) ? at - 1 : at);
       clauseBreak = -1;
       // Re-examine this word against the new chunk.
       i = first - 1;
       continue;
     }
-    if (SENTENCE_END.test(w)) {
+    if (SENTENCE_END.test(w) && !endsOnPageLabel(w, words[i + 1]?.text)) {
       // Close on a sentence end once there is a real clause to speak.
       if (words[i].end - words[first].start >= 40 || i === words.length - 1) push(i + 1);
       else clauseBreak = i + 1;

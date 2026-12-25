@@ -11,6 +11,7 @@ import {
 } from "@/lib/ttsAudioCache";
 import { attachVoiceTap, noteWordBoundary, resumeVoiceTap } from "@/lib/sprite/voiceTap";
 import { markdownLinksToText } from "@/lib/pageLinks";
+import { spokenPages } from "@/lib/spokenPages";
 
 // Unified read-aloud for the merged Chat ("Talk") surface.
 //
@@ -82,14 +83,20 @@ const SKIP_SECONDS = 10;
  *  (context reinstatement — the Pocket Casts / Audible pattern). */
 const SMART_RESUME_MS = 60_000;
 
+/** Replies whose audio is kept for "repeat that" and the speaker button. */
+const KEEP_REPLIES = 6;
+
 const stripMarkdownForTts = (s: string) =>
   // Figure markers first: the bracket strip below would otherwise leave
   // "fig:3fa85f64" to be read aloud.
-  markdownLinksToText(stripFigureMarkers(s || ""))
-    .replace(/[#*_`~\[\]()>|]/g, "")
-    .replace(/\n+/g, ". ")
-    .replace(/\s+/g, " ")
-    .trim();
+  // Pages last, and before the text is cut into sentences: "p. 1" → "page 1".
+  spokenPages(
+    markdownLinksToText(stripFigureMarkers(s || ""))
+      .replace(/[#*_`~\[\]()>|]/g, "")
+      .replace(/\n+/g, ". ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ).text;
 
 // Sentence chunking. We keep the first chunk short so audio starts fast, then
 // pack the rest up to ~MAX_CHUNK so we don't fire dozens of tiny requests.
@@ -248,6 +255,9 @@ export function useReadAloud(): ReadAloudController {
   const pausedRef = useRef(false);
   const pausedAtRef = useRef(0);
   const seekStateRef = useRef<SeekSession | null>(null);
+  // The last few replies' Inworld audio, by text and voice. Hearing one again
+  // plays what was already paid for; a reply cut short pays only for the rest.
+  const heardRef = useRef(new Map<string, (ArrayBuffer | null)[]>());
   // Browser path re-enqueue entry point, bound to the live session's chunk
   // list by browserSpeakChunks — how browserSkipTo restarts from a chunk.
   const enqueueRef = useRef<((from: number) => void) | null>(null);
@@ -607,6 +617,7 @@ export function useReadAloud(): ReadAloudController {
       // Retain the fetched MP3 chunks so the message can be downloaded later
       // without re-synthesizing (Inworld bills per character).
       beginTtsCapture(id, chunks.length);
+      st.buffers.forEach((buf, idx) => { if (buf) addTtsChunkAt(id, idx, buf); });
 
       // Fixed for the session: a setting changed mid-read must not switch
       // the performance halfway through a reply (or its cached download).
@@ -796,6 +807,15 @@ export function useReadAloud(): ReadAloudController {
       const chunks = splitIntoChunks(clean);
       const rate = clampRate(opts?.rate, defaultRate);
       const mode: ReadAloudMode = inworldEnabled && inworldVoiceId ? "inworld" : "browser";
+      let buffers: (ArrayBuffer | null)[] = new Array(chunks.length).fill(null);
+      if (mode === "inworld") {
+        const heard = heardRef.current;
+        const key = JSON.stringify([inworldVoiceId, inworldModel, inworldDelivery, inworldDirection, clean]);
+        buffers = heard.get(key) ?? buffers;
+        heard.delete(key); // back in as the newest
+        heard.set(key, buffers);
+        if (heard.size > KEEP_REPLIES) heard.delete(heard.keys().next().value!);
+      }
       seekStateRef.current = {
         session,
         id,
@@ -804,7 +824,7 @@ export function useReadAloud(): ReadAloudController {
         mode,
         index: 0,
         durations: new Array(chunks.length).fill(null),
-        buffers: new Array(chunks.length).fill(null),
+        buffers,
         seekTo: null,
         enqueueGen: 0,
       };
@@ -819,7 +839,7 @@ export function useReadAloud(): ReadAloudController {
       }
       browserSpeakChunks(chunks, id, session, rate);
     },
-    [inworldEnabled, inworldVoiceId, defaultRate, terminate, startWatchdog, inworldSpeakChunks, browserSpeakChunks],
+    [inworldEnabled, inworldVoiceId, inworldModel, inworldDelivery, inworldDirection, defaultRate, terminate, startWatchdog, inworldSpeakChunks, browserSpeakChunks],
   );
 
   useEffect(() => () => { stop(); stopWatchdog(); }, [stop, stopWatchdog]);

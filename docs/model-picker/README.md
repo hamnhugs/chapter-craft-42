@@ -25,6 +25,25 @@ Also opened from Chat's tools sheet (`+` → Model) and Settings.
   page says which one it used.
 - No chart is ever made up: outside the top 50, or without a key, the page says so.
 
+## The saved list
+
+The Saved tab is the list every other model menu chooses from. Built 2026-12-25:
+
+- **Add** without leaving: the bookmark on any row, Save on a model's page, or
+  search on the Saved tab, which also shows matches that aren't on it yet.
+  Saving never changes the model in use. An OpenRouter id typed in full
+  (`openai/gpt-6:nitro`) is checked with OpenRouter, then saved.
+- **Remove** with the bin on the Saved tab, the filled bookmark elsewhere, or
+  Delete from the list. No "are you sure": the strip at the foot offers Undo,
+  and it does not time out. The app's own toasts sit under this window.
+- Removing the model in use hands over to the next saved chat model that has a
+  key, and says which. The last one can't be removed.
+- Row buttons follow the ARIA practices guide's listbox-actions pattern
+  (`aria-actions`, ARIA 1.3 draft). It is barely supported yet, so S and
+  Delete, and the button on the model's page, do the same.
+
+Browser check: `node docs/model-picker/saved.mjs` (six themes).
+
 ## Connecting without leaving
 
 OpenRouter refuses to be framed (`frame-ancestors 'self'`), so its sign-in

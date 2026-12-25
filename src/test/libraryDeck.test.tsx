@@ -269,6 +269,15 @@ describe("a book card's menu", () => {
     expect(card().getAttribute("data-state")).toBe("closed");
   });
 
+  it("takes the book straight to Chat, keeping the notebook", async () => {
+    await mount();
+    await fire(card(), "click");
+    const ask = Array.from(document.querySelectorAll<HTMLElement>(".cc-card-menu [role=menuitem]")).find((b) => b.textContent?.includes("Ask Chat"))!;
+    await fire(ask, "click");
+    expect(app.loadFocus).toHaveBeenCalledTimes(1);
+    expect(app.loadFocus).toHaveBeenCalledWith({ kind: "books", bookIds: [expect.any(String)], neurons: { kind: "keep" } });
+  });
+
   it("gets out of the way when the page scrolls", async () => {
     await mount();
     await fire(card(), "click");
