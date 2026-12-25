@@ -1,3 +1,5 @@
+import { trackAudio } from "@/lib/appAudio";
+import { readPatience, savePatience, type Patience } from "@/lib/turnEnd";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isNativeShell, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
@@ -127,6 +129,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Voice expressiveness", anchor: "voice-delivery", k: "tts steady expressive stable creative delivery" },
   { s: "voice", label: "Voice engine", anchor: "voice-engine", k: "tts model flash fast cheap inworld" },
   { s: "voice", label: "Hands-free speech speed", anchor: "hf-rate", k: "rate" },
+  { s: "voice", label: "When I pause", anchor: "patience", k: "hands-free wait silence breath cut off send too soon patience" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
@@ -422,6 +425,7 @@ const SettingsPanel: React.FC = () => {
   const [voiceQuickSearch, setVoiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
   const [bargeInEnabled, setBargeInEnabled] = useState(() => localStorage.getItem(BARGE_IN_KEY) === "true");
+  const [patience, setPatience] = useState<Patience>(readPatience);
   const [pocketScreen, setPocketScreen] = useState(() => localStorage.getItem(POCKET_SCREEN_KEY) !== "false");
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_KEY, String(voiceQuickSearch)); }, [voiceQuickSearch]);
@@ -525,7 +529,7 @@ const SettingsPanel: React.FC = () => {
         { style: { model: inworldModel, delivery: inworldDelivery, direction: inworldDirection, scene: "A friendly reading companion greets the reader." } },
       );
       const url = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
-      const audio = new Audio(url);
+      const audio = trackAudio(new Audio(url));
       audio.onended = audio.onerror = () => { try { URL.revokeObjectURL(url); } catch { /* no-op */ } };
       await audio.play();
       toast.success("Voice working");
@@ -1255,6 +1259,27 @@ const SettingsPanel: React.FC = () => {
                     <Slider className="flex-1" value={[handsFreeTtsRate]} min={0.5} max={2} step={0.05} onValueChange={(v) => setHandsFreeTtsRate(v[0])} aria-label="Hands-free speech speed" />
                     <span className="w-12 text-right text-sm tabular-nums text-foreground">{handsFreeTtsRate.toFixed(2)}×</span>
                   </div>
+                </Row>
+                <Row
+                  id="patience"
+                  label="When I pause"
+                  description={patience === "quick"
+                    ? "Sends after about a second of quiet."
+                    : patience === "patient"
+                      ? "Waits about 3 seconds, longer mid-sentence."
+                      : "Waits about 2 seconds, longer mid-sentence."}
+                  more="Hands-free looks at your words to tell a breath from the end. “What is this chapter about?” is sent sooner; stop on “and then the…” and it keeps waiting. Saying “hold on” or “let me think” buys more time."
+                >
+                  <Choice<Patience>
+                    ariaLabel="When I pause"
+                    value={patience}
+                    onChange={(v) => { setPatience(v); savePatience(v); }}
+                    options={[
+                      { value: "quick", label: "Quick" },
+                      { value: "normal", label: "Normal" },
+                      { value: "patient", label: "Patient" },
+                    ]}
+                  />
                 </Row>
                 <Row
                   id="barge-in"

@@ -56,6 +56,7 @@ export function createNativeRecognition(bridge: NativeSpeechBridge) {
     onerror: ((e: Event) => void) | null = null;
     onend: ((e: Event) => void) | null = null;
     onspeechstart: ((e: Event) => void) | null = null;
+    onspeechend: ((e: Event) => void) | null = null;
 
     private id: string | null = null;
     private results: ReturnType<typeof result>[] = [];
@@ -79,6 +80,8 @@ export function createNativeRecognition(bridge: NativeSpeechBridge) {
             fire(this, "result", { resultIndex: this.results.length, results: [...this.results, interim] });
           }
         }),
+        // After any "final" for the same stretch. Older app versions never send it.
+        bridge.on("speech-end", (m) => { if (mine(m)) fire(this, "speechend"); }),
         bridge.on("final", (m) => {
           if (!mine(m)) return;
           const text = String(m.text || "").trim();

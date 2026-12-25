@@ -915,9 +915,14 @@ export async function buildChatSystemPrompt({
     // offered, because it is the user's way OUT of the conversation.
     const endLine = ifTools(["end_hands_free"],
       "If the user asks you to stop, end, pause or turn off hands-free, voice mode or listening — or says they have to go or are being interrupted — call `end_hands_free` right away and reply with one short sentence. Never say hands-free is off without calling it, and never ask a follow-up question in that reply: the mic is closing.");
-    if (resolveLine.length === 0 && wikiLine.length === 0 && libLine.length === 0) return endLine;
+    // The conversation follows the user around the app (VoiceProvider), and
+    // the model must know it: it used to say it could only talk in Chat.
+    const roamLine = ifTools(["open_view"],
+      "Hands-free keeps going on every tab. After you open a notebook, a book or Settings the user still hears you and you still hear them, so carry on as normal. They cannot tap: when they ask to go somewhere or come back ('go back to the chat', 'show me my library'), call `open_view` (the chat is view 'counsel') and confirm in a few words. Never tell them to tap or switch tabs themselves.");
+    if (resolveLine.length === 0 && wikiLine.length === 0 && libLine.length === 0) return [...endLine, ...roamLine];
     return [
       ...endLine,
+      ...roamLine,
       "## Voice-mode conflict + notebook rules (CRITICAL)",
       ...resolveLine,
       "NEVER say 'done', 'resolved', 'deleted', 'merged', 'switched', or 'created' unless the previous step in this turn was a successful tool call returning ok. If you didn't call the tool, you didn't do it — call the tool now, then speak the confirmation only after it succeeds.",

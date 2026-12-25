@@ -1,3 +1,4 @@
+import { holdAppAudio } from "@/lib/appAudio";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -367,6 +368,12 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
   rateRef.current = rate;
 
   useEffect(() => onStatusChange?.(status), [status, onStatusChange]);
+  // A hands-free chat may be listening on this tab: it waits while the book
+  // is read aloud, and listens again once it is paused.
+  useEffect(() => {
+    holdAppAudio("read-along", status === "playing" || status === "loading");
+    return () => holdAppAudio("read-along", false);
+  }, [status]);
 
   // ── Sleep timer ──────────────────────────────────────────────────────────
   const [sleep, setSleep] = useState<SleepTimer>(null);

@@ -11,7 +11,6 @@ import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
-import { resolvePocketCaption } from "@/lib/sprite/pocketCaption";
 import { LensImageFrame, MemoryChips } from "@/components/MemoryLensStrip";
 import ToolApprovalCard from "@/components/ToolApprovalCard";
 import ProgramApprovalCard from "@/components/ProgramApprovalCard";
@@ -21,9 +20,8 @@ import { isToolBlocked } from "@/lib/leanMode";
 import { TOOL_PERMISSION } from "@/lib/toolPermissions";
 import { usePlan } from "@/hooks/usePlan";
 import { openPricing } from "@/components/PricingDialog";
-import { useReadAloud } from "@/hooks/useReadAloud";
-import { useHandsFree } from "@/hooks/useHandsFree";
-import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { useVoice } from "@/context/VoiceContext";
+import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
 import { describeModel } from "@/lib/providers/registry";
 import { useDictation } from "@/hooks/useDictation";
@@ -86,56 +84,28 @@ const ChatPanel: React.FC = () => {
   const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook } = useApp();
   const { user } = useAuth();
   const {
-    apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, voiceModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
+    apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
     chatToolPermissions,
-    handsFreeTtsRate,
     setSelectedModel, setAutoReadReplies,
   } = useChatSettings();
   const { messages, isLoading, chatDeepResearch, setChatDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount } = useChat();
   const { isPaid } = usePlan();
+  // Both live above the tabs (context/VoiceContext.tsx), so hands-free carries
+  // on when this panel unmounts.
+  const { readAloud, handsFree } = useVoice();
   const {
-    speakingId, speak, stop: stopSpeaking, pause: pauseSpeaking, resume: resumeSpeaking, isAudioActive,
-    progress: speakProgress, isPaused: speakPaused, togglePause: toggleSpeakPause,
+    speakingId, speak, stop: stopSpeaking, progress: speakProgress, isPaused: speakPaused, togglePause: toggleSpeakPause,
     skipBack: speakSkipBack, skipForward: speakSkipForward,
-  } = useReadAloud();
-  // Configured in the Settings tab; re-read here on mount (tab switches remount this panel).
-  const [bargeInEnabled] = useState(() => localStorage.getItem("hands_free_barge_in") === "true");
+  } = readAloud;
   // Defaults ON: the pocket screen shipped before it was a setting, so an
   // absent key has to mean enabled or every existing user silently loses it.
   const [pocketScreenEnabled] = useState(() => localStorage.getItem("hands_free_pocket_screen") !== "false");
-  const handsFree = useHandsFree({
-    // endSession lets Chat close hands-free when asked to (end_hands_free).
-    onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
-    // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
-    speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
-    stopSpeaking,
-    pauseSpeaking,
-    resumeSpeaking,
-    isAudioActive,
-    bargeIn: bargeInEnabled,
-  });
 
-  // Wake phrase (Android app): "activate hands free mode" was heard. Index
-  // has switched to this tab; the request waits in nativeShell until here.
-  // The confirmation is spoken BEFORE start() so the session's first listen
-  // waits behind it (the mic gate) instead of hearing it.
-  const handsFreeRef = useRef(handsFree);
-  handsFreeRef.current = handsFree;
-  const speakRef = useRef(speak);
-  speakRef.current = speak;
-  useEffect(() => {
-    if (!isNativeShell) return;
-    const startFromWake = () => {
-      if (!takePendingWake()) return;
-      const hf = handsFreeRef.current;
-      if (hf.active) return;
-      try { speakRef.current("Hands-free is on.", { rate: handsFreeTtsRate || undefined }); } catch { /* still start */ }
-      hf.start();
-    };
-    startFromWake(); // heard on another tab, before this panel mounted
-    window.addEventListener(WAKE_PHRASE_EVENT, startFromWake);
-    return () => window.removeEventListener(WAKE_PHRASE_EVENT, startFromWake);
-  }, [handsFreeTtsRate]);
+  // Leaving Chat stops a reply being read aloud, because its player is here.
+  // In hands-free the voice is the conversation, so it keeps going.
+  const leaveRef = useRef(() => {});
+  leaveRef.current = () => { if (!handsFree.active) stopSpeaking(); };
+  useEffect(() => () => leaveRef.current(), []);
 
   // Draft survives tab switches (e.g. a trip to Settings unmounts this panel —
   // the old in-place settings sheet never did, so losing the draft here would
@@ -439,38 +409,7 @@ const ChatPanel: React.FC = () => {
   // screen owns the visible one for as long as it is armed.
   const [pocketArmed, setPocketArmed] = useState(false);
 
-  // What the pocket screen shows under the worm. The ordering lives in
-  // lib/sprite/pocketCaption.ts; this only gathers the signals. Note it is the
-  // whole assistant message, not `speakProgress.text` — the point of that
-  // screen is reading the answer AFTER the voice has finished, so a fragment
-  // that disappears with the audio was the wrong thing to show.
-  const pocketCaption = useMemo(() => {
-    let lastUserText: string | null = null;
-    let lastUserId: string | null = null;
-    let assistantText: string | null = null;
-    let assistantId: string | null = null;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (!assistantText && m.role === "assistant" && m.content?.trim()) {
-        assistantText = m.content;
-        assistantId = m.id ?? `a${i}`;
-      }
-      if (!lastUserText && m.role === "user" && m.content?.trim()) {
-        lastUserText = m.content;
-        lastUserId = m.id ?? `u${i}`;
-      }
-      if (assistantText && lastUserText) break;
-    }
-    return resolvePocketCaption({
-      handsFreeActive: handsFree.active,
-      state: handsFree.state,
-      interim: handsFree.interim,
-      assistantText,
-      assistantId,
-      lastUserText,
-      lastUserId,
-    });
-  }, [handsFree.active, handsFree.state, handsFree.interim, messages]);
+  const pocketCaption = usePocketCaption(handsFree);
   const lastMsg = messages[messages.length - 1];
   const wormHealth = useWormHealth();
   const worm = useBookWorm({

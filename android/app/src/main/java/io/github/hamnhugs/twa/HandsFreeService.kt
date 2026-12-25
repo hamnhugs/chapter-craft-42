@@ -252,8 +252,11 @@ class HandsFreeService : Service() {
                     engine.vad.acceptWaveform(samples)
                     val now = engine.vad.isSpeechDetected()
                     if (now && !speaking) VoiceHub.emit("speech-start", "id" to listenId)
+                    val ended = speaking && !now
                     speaking = now
                     drainTurns()
+                    // Words or not: a cough must not look like endless speech.
+                    if (ended && listenId != null) VoiceHub.emit("speech-end", "id" to listenId)
                 } else if (VoiceHub.wakeEnabled && VoiceHub.appForeground && !VoiceHub.handsFree) {
                     if (!spotting) {
                         // Fresh stream: no half-heard phrase from before.
