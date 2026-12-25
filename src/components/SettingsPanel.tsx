@@ -30,6 +30,7 @@ import ProgramRunnerSettings from "@/components/ProgramRunnerSettings";
 import { Choice, Disclosure, Group, Pill, Row, selectCls } from "@/components/settings/SettingsUI";
 import { getMemoryMode, setMemoryMode, MemoryMode } from "@/lib/knowledgeApi";
 import { consumeSettingsSection } from "@/lib/settingsNav";
+import { openModelPicker } from "@/lib/modelPickerNav";
 import {
   AUTO_DIRECTION, DEFAULT_INWORLD_MODEL, DIRECTION_PRESETS, INWORLD_MODELS,
   synthesizeSpeech, fetchInworldVoices, equilibriumVoiceCode, type InworldDelivery, type InworldVoice,
@@ -753,6 +754,7 @@ const SettingsPanel: React.FC = () => {
                   <select value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className={selectCls} aria-label="Chat model">
                     <ModelOptions models={savedModels.filter((m) => (!isEmbeddingModel(m) && !isBatchOnlyModel(m)) || m === selectedModel)} />
                   </select>
+                  <Button size="sm" variant="outline" className="mt-2" onClick={() => openModelPicker()}>Compare models and prices</Button>
                 </Row>
               </Group>
 
@@ -959,7 +961,7 @@ const SettingsPanel: React.FC = () => {
                     })}
                     <button
                       data-no-sticker
-                      onClick={() => window.open("#/models", "_blank")}
+                      onClick={() => openModelPicker()}
                       className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
                       <span className="material-symbols-outlined text-sm" aria-hidden>leaderboard</span>

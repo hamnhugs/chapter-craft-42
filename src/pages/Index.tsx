@@ -10,6 +10,7 @@ import StripeBar from "@/components/fruit-stripe/StripeBar";
 import HeaderArt from "@/components/themes/HeaderArt";
 import PricingDialog, { PlanBadgeButton } from "@/components/PricingDialog";
 import SetupWizard from "@/components/SetupWizard";
+import { useModelPicker } from "@/lib/modelPickerNav";
 import AdBanner from "@/components/ads/AdBanner";
 import AdInterstitial from "@/components/ads/AdInterstitial";
 import WelcomeGate from "@/components/WelcomeGate";
@@ -65,6 +66,7 @@ const AdminPanel = lazyFresh(() => import("@/components/AdminPanel"));
 // Settings: visited rarely (a small minority of users ever change settings —
 // Nielsen's "power of defaults"), so its chunk shouldn't weigh down startup.
 const SettingsPanel = lazyFresh(() => import("@/components/SettingsPanel"));
+const ModelPicker = lazyFresh(() => import("@/components/model-picker/ModelPicker"));
 
 // Navigation — the arena shell.
 //
@@ -153,6 +155,7 @@ const ArenaDock: React.FC<{
 
 const Index: React.FC = () => {
   const { activeTab, setActiveTab, activeWiki, activeWikis } = useApp();
+  const modelPicker = useModelPicker();
   const { isAdmin } = useIsAdmin();
   useAutoSleepCycle();
   // One "Notebooks" destination: it lights up for the list and for an open
@@ -299,6 +302,9 @@ const Index: React.FC = () => {
       <PricingDialog />
       <WelcomeGate />
       <SetupWizard />
+      {modelPicker.open && (
+        <React.Suspense fallback={null}><ModelPicker onOpenSettings={() => setActiveTab("settings")} /></React.Suspense>
+      )}
       {/* Bookworm explains each tab the first time it is opened. */}
       <WormCoach />
       <LibraryReader />

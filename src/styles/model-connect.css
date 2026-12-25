@@ -1,0 +1,22 @@
+/* Signing in to OpenRouter, in the picker and in the setup helper, and the
+   small pieces the two share. */
+.mp-toggle { flex: none; display: inline-flex; align-items: center; min-height: 1.875rem; padding: 0 0.625rem; border: 1px solid hsl(var(--outline-variant)); border-radius: 999px; font-size: 0.75rem; font-weight: 600; color: hsl(var(--on-surface-variant)); background: transparent; cursor: pointer; }
+.mp-toggle:hover { border-color: hsl(var(--ring)); }
+.mp-toggle[data-on] { background: hsl(var(--foreground)); color: hsl(var(--background)); border-color: transparent; }
+.mp-toggle:has(input:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.mp-input { flex: 1; min-width: 0; min-height: 2.5rem; padding: 0 0.75rem; border: 1px solid hsl(var(--outline-variant)); border-radius: 0.5rem; background: hsl(var(--input)); color: hsl(var(--foreground)); font-size: 1rem; }
+.mp-connect .mp-fine { font-size: 0.75rem; color: hsl(var(--on-surface-variant)); margin-top: -0.375rem; }
+.mp-connect { display: grid; justify-items: start; gap: 0.75rem; max-width: 30rem; margin: 0 auto; padding: 1.25rem 1rem; font-size: 0.875rem; line-height: 1.5; }
+.mp-connect-title { font: 700 1.375rem/1.2 var(--font-headline); }
+.mp-limits { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.mp-limits legend { margin-bottom: 0.375rem; font-weight: 600; }
+.mp-connect .mp-cta { min-height: 2.75rem; }
+.mp-link { min-height: 2rem; font-size: 0.8125rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.mp-waiting { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; border: 1px solid hsl(var(--ring)); border-radius: 0.5rem; }
+.mp-waiting-mark { flex: none; width: 0.875rem; height: 0.875rem; border-radius: 50%; background: hsl(var(--ring)); }
+.mp-error { color: hsl(var(--destructive)); font-weight: 600; }
+.mp-paste { display: grid; gap: 0.375rem; width: 100%; }
+.mp-paste > div { display: flex; gap: 0.5rem; }
+.mp-connect[data-embedded] { max-width: none; margin: 0; padding: 0; }
+@media (prefers-reduced-motion: no-preference) { .mp-waiting-mark { animation: mp-pulse 1.4s ease-in-out infinite; } }
+@keyframes mp-pulse { 50% { opacity: 0.3; transform: scale(0.7); } }

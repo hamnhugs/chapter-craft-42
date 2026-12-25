@@ -1,9 +1,5 @@
 // OpenRouter OAuth PKCE — the no-copy-paste path for non-technical users.
-// "Connect" sends them to openrouter.ai, which creates an API key for them
-// and redirects back with a one-time code we exchange for the key, entirely
-// client-side. Manual key paste remains available as a fallback.
-
-const VERIFIER_KEY = "or_oauth_verifier";
+// Everything runs client-side; pasting a key by hand stays as the fallback.
 
 function base64url(bytes: Uint8Array): string {
   let s = "";
@@ -16,61 +12,92 @@ async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(digest);
 }
 
-/**
- * Begin the connect flow. Returns "redirected" when this window navigated to
- * OpenRouter, or "popup" when a new tab was opened instead (used inside the
- * Lovable preview iframe, where external sites refuse to load in-frame).
- */
-export async function startOpenRouterConnect(): Promise<"redirected" | "popup"> {
-  // A verifier left over from an abandoned "Continue with Google" attempt
-  // makes supabase-js claim our bare ?code= callback as its own PKCE callback
-  // and POST the one-time OpenRouter code to Supabase's token endpoint. The
-  // user is already signed in here, so clearing it is always safe.
-  Object.keys(localStorage)
-    .filter((k) => k.startsWith("sb-") && k.endsWith("-code-verifier"))
-    .forEach((k) => localStorage.removeItem(k));
+// ── Connecting without leaving the page ───────────────────────────────────
+//
+// OpenRouter refuses to be framed (frame-ancestors 'self'), so its sign-in can
+// never sit inside a panel of ours. The next best thing is a small window over
+// the app: Chat stays exactly where it was, the window closes itself, and the
+// key arrives here. public/openrouter-callback.html is the page it lands on —
+// a static file, not the app, so nothing boots twice and supabase-js never
+// sees the ?code=.
+//
+// The code travels over a BroadcastChannel (same origin only) and is useless
+// without the verifier, which never leaves this tab. Where the two pages can't
+// hear each other — the Android app hands the window to Chrome, some previews
+// partition storage — the callback page shows the code to copy instead, and
+// redeemConnectCode takes it typed in.
 
+const ATTEMPT_KEY = "or_connect_attempt";
+const CONNECT_CHANNEL = "bookworm-openrouter";
+/** OpenRouter's codes last ten minutes. */
+const ATTEMPT_MS = 10 * 60_000;
+
+interface Attempt { verifier: string; state: string; t: number }
+
+export interface PreparedConnect { url: string; state: string }
+
+/** Built ahead of the tap: a window may only be opened synchronously inside
+ *  one, and hashing the verifier is not synchronous. */
+export async function prepareConnect(limitUsd?: number): Promise<PreparedConnect> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
-  localStorage.setItem(VERIFIER_KEY, verifier);
+  const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
   const challenge = base64url(await sha256(verifier));
-  // Callback to the app origin (before the hash) — the wizard picks the
-  // ?code= up on load and finishes the exchange.
-  const callback = `${window.location.origin}${window.location.pathname}`;
-  const url =
-    `https://openrouter.ai/auth?callback_url=${encodeURIComponent(callback)}` +
-    `&code_challenge=${challenge}&code_challenge_method=S256`;
-
-  if (window.self !== window.top) {
-    window.open(url, "_blank");
-    return "popup";
-  }
-  window.location.href = url;
-  return "redirected";
+  const params = new URLSearchParams({
+    callback_url: `${window.location.origin}/openrouter-callback.html`,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    key_label: "Bookworm Studio",
+    state,
+  });
+  if (limitUsd) params.set("limit", String(limitUsd));
+  sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify({ verifier, state, t: Date.now() } satisfies Attempt));
+  return { url: `https://openrouter.ai/auth?${params.toString()}`, state };
 }
 
-/**
- * Call on app load: if OpenRouter redirected back with a ?code=, exchange it
- * for an API key, clean the URL, and return the key. Returns null when there
- * is nothing to complete.
- */
-export async function completeOpenRouterConnect(): Promise<string | null> {
-  const params = new URLSearchParams(window.location.search);
-  const code = params.get("code");
-  const verifier = localStorage.getItem(VERIFIER_KEY);
-  if (!code || !verifier) return null;
+/** Call straight from the click. False when the browser blocked the window. */
+export function openConnectWindow(url: string): boolean {
+  const w = 480, h = Math.min(760, window.screen?.availHeight || 760);
+  const left = Math.round((window.screenX || 0) + Math.max(0, (window.outerWidth - w) / 2));
+  const top = Math.round((window.screenY || 0) + Math.max(0, (window.outerHeight - h) / 2));
+  return !!window.open(url, "bookworm-openrouter", `popup,width=${w},height=${h},left=${left},top=${top}`);
+}
 
-  // Clean the URL immediately so a refresh doesn't retry a used code.
-  localStorage.removeItem(VERIFIER_KEY);
-  window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash || "#/"}`);
-
+/** Trade the one-time code for a key. Accepts the code alone, or the whole
+ *  callback address if that is what was copied. */
+export async function redeemConnectCode(input: string): Promise<string> {
+  let attempt: Attempt | null = null;
+  try { attempt = JSON.parse(sessionStorage.getItem(ATTEMPT_KEY) || "null"); } catch { /* handled below */ }
+  if (!attempt || Date.now() - attempt.t > ATTEMPT_MS) throw new Error("That sign-in ran out of time. Open the OpenRouter window again.");
+  const raw = input.trim();
+  const code = /[?&]code=([^&#\s]+)/.exec(raw)?.[1] ?? raw;
+  if (!code) throw new Error("Paste the code OpenRouter gave you.");
   const res = await fetch("https://openrouter.ai/api/v1/auth/keys", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),
+    body: JSON.stringify({ code: decodeURIComponent(code), code_verifier: attempt.verifier, code_challenge_method: "S256" }),
   });
-  if (!res.ok) throw new Error("OpenRouter key exchange failed — try connecting again.");
-  const data = await res.json();
-  return typeof data?.key === "string" ? data.key : null;
+  if (!res.ok) throw new Error("OpenRouter didn't accept that code. Open the window again for a fresh one.");
+  const key = (await res.json())?.key;
+  if (typeof key !== "string" || !key) throw new Error("OpenRouter sent no key back. Try connecting again.");
+  sessionStorage.removeItem(ATTEMPT_KEY);
+  return key;
+}
+
+/** Wait for the callback page. `onCode` gets the one-time code of OUR attempt;
+ *  a message from any other is ignored. Returns the unsubscribe. */
+export function listenForConnect(onCode: (code: string) => void): () => void {
+  if (typeof BroadcastChannel === "undefined") return () => {};
+  const ch = new BroadcastChannel(CONNECT_CHANNEL);
+  ch.onmessage = (e: MessageEvent) => {
+    const m = e.data;
+    if (m?.type !== "code" || typeof m.code !== "string") return;
+    let mine: string | null = null;
+    try { mine = JSON.parse(sessionStorage.getItem(ATTEMPT_KEY) || "null")?.state ?? null; } catch { /* not ours */ }
+    if (!mine || m.state !== mine) return;
+    ch.postMessage({ type: "ack", state: m.state });
+    onCode(m.code);
+  };
+  return () => ch.close();
 }
 
 /** Validate a key with a real (free) API call. */

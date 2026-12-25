@@ -52,6 +52,8 @@ import { getWidgetPlugin } from "@/plugins/registry";
 import type { WidgetHost } from "@/plugins/types";
 import ToolStatusPanel from "@/components/ToolStatusPanel";
 import PromptSwitcher from "@/components/PromptSwitcher";
+import ModelChip from "@/components/model-picker/ModelChip";
+import { openModelPicker } from "@/lib/modelPickerNav";
 import { turnPromptStore } from "@/lib/promptRouting";
 import { markLastPromptRouteCorrected } from "@/lib/promptRoutingApi";
 import type { Artifact } from "@/lib/artifacts";
@@ -1241,6 +1243,10 @@ const ChatPanel: React.FC = () => {
         </div>
       )}
 
+      {/* Notebooks on the left, the model that answers on the right: always
+          in sight, and no extra row off a 506px-tall screen. */}
+      <div className="cc-counsel-px cc-counsel-toprow flex items-end gap-2">
+      <div className="flex-1 min-w-0">
       {/* Loaded-neuron chips — the set Chat reads from. Secondary chips
           can be unloaded inline; "+" opens the ⌘K switcher; 2+ loaded shows
           a save-as-chain affordance (Linear-style: save at point of use).
@@ -1327,6 +1333,9 @@ const ChatPanel: React.FC = () => {
           )}
         </div>
       )}
+      </div>
+      <div className="cc-counsel-context pt-3 pb-1 shrink-0"><ModelChip /></div>
+      </div>
 
       {/* Selection → save to notes */}
       {selectionCapture && (
@@ -2277,6 +2286,8 @@ const ChatPanel: React.FC = () => {
         webSearchBusy={deepSearching}
         webSearchDisabled={deepSearching || !input.trim() || isLoading}
         onWebSearch={handleDeepWebSearch}
+        modelLabel={describeModel(selectedModel)}
+        onChooseModel={() => openModelPicker()}
         onManagePrompts={() => openSettings("prompts")}
         onOpenSettings={() => openSettings()}
         canClear={messages.length > 0}

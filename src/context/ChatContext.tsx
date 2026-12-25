@@ -1,3 +1,4 @@
+import { recordSpend } from "@/lib/modelSpend";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { askedToSave } from "@/lib/saveIntent";
 import { supabase } from "@/integrations/supabase/client";
@@ -1904,6 +1905,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               finishNative = ev.native ?? ev.reason;
             } else if (ev.type === "usage") {
               turnUsage = addUsage(turnUsage, ev.usage);
+              recordSpend(userIdRef.current, model, assistantId, ev.usage);
               updateAssistant();
             }
           }

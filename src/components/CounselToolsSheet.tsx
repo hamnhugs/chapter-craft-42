@@ -62,6 +62,10 @@ export interface CounselToolsSheetProps {
   webSearchDisabled: boolean;
   onWebSearch: () => void;
 
+  /** Which model answers; opens the picker. */
+  modelLabel: string;
+  onChooseModel: () => void;
+
   /** Prompt + session */
   onManagePrompts: () => void;
   onOpenSettings: () => void;
@@ -208,6 +212,12 @@ const CounselToolsSheet: React.FC<CounselToolsSheetProps> = (p) => {
         </Group>
 
         <Group title="Modes">
+          <Row
+            icon={sym("neurology")}
+            label="Model"
+            detail={`${p.modelLabel}. Compare prices and rankings`}
+            onClick={andClose(p.onChooseModel)}
+          />
           <Row
             icon={sym(p.deepResearchAllowed ? "science" : "lock", p.deepResearch && p.deepResearchAllowed)}
             label="Deep Research"
