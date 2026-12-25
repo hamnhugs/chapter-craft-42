@@ -83,6 +83,34 @@ export function mapFinishReason(native: unknown): FinishReason {
   }
 }
 
+/** Whatever a streamed tool call carries beyond the standard fields. Gemini
+ *  puts its thought signature there; it is passed back whole rather than
+ *  picked out by name, so a renamed field can't be lost. */
+export function toolCallExtras(tc: any): Record<string, unknown> | undefined {
+  if (!tc || typeof tc !== "object") return undefined;
+  const { index: _i, id: _d, type: _t, function: _f, ...extra } = tc;
+  return Object.keys(extra).length > 0 ? extra : undefined;
+}
+
+/** Put streamed reasoning_details chunks back together: fragments of one
+ *  block (same type and index, back to back) are joined, order is kept, and
+ *  nothing else is touched — providers reject reordered or edited blocks. */
+export function mergeReasoningDetails(chunks: readonly unknown[]): unknown[] {
+  const out: any[] = [];
+  for (const c of chunks as any[]) {
+    if (!c || typeof c !== "object") continue;
+    const last = out[out.length - 1];
+    const sameBlock = last && last.type === c.type && last.index === c.index &&
+      (c.id == null || last.id == null || c.id === last.id);
+    if (!sameBlock || (c.type !== "reasoning.text" && c.type !== "reasoning.summary")) { out.push({ ...c }); continue; }
+    for (const [k, v] of Object.entries(c)) {
+      if ((k === "text" || k === "summary") && typeof v === "string") last[k] = (last[k] ?? "") + v;
+      else if (v != null) last[k] = v;
+    }
+  }
+  return out;
+}
+
 /** Resolves a stable accumulation index for streamed tool calls.
  *
  *  OpenAI-style providers send `index` with incremental argument fragments.

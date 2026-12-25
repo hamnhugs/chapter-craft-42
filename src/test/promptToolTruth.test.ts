@@ -494,8 +494,10 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Re-captured 2026-12-25 (reading activity): one gated line says what the user
   // opened and for how long is recorded per book, needs no notebook, and comes
   // from `library_activity` (+256).
-  const BASELINE_LENGTH = 27554;
-  const BASELINE_DIGEST = "423b1a00";
+  // Re-captured 2026-12-25 (saves that work, one answer): a standing instruction
+  // to save as you go counts as asking, and one line says to answer once (+446).
+  const BASELINE_LENGTH = 28000;
+  const BASELINE_DIGEST = "f8f13900";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {
