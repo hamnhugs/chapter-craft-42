@@ -195,6 +195,8 @@ const RECOVERY_ALLOWED = [
   // ── Library ──
   // Reads deps.books (already in memory) or one SELECT against the account.
   "list_books",
+  // Reads the reading log (device copy, plus the account's own totals).
+  "library_activity",
   // Reads one book out of deps.books. No fetch, no write.
   "get_book",
   // Reads chapter text through deps.loadChapterText. Returns the user's own

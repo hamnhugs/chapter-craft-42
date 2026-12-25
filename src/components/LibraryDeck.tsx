@@ -19,6 +19,10 @@ import type { BookFolder } from "@/lib/bookFolders";
 import { BOOK_CONTEXT_MAX_BOOKS, bookContextStore, bookHasCatalog } from "@/lib/chatBooks";
 import { catalogJobs } from "@/lib/catalogJobs";
 import { useShelfMarks, type ShelfMark } from "@/lib/shelfMarks";
+import { useReadingLog } from "@/hooks/useReadingTimer";
+import { NO_ACTIVITY, readingLog } from "@/lib/readingLog";
+import { spanOfDays, timeSpent, idleLabel, worthAsking } from "@/lib/bookUse";
+import LibraryTidy from "@/components/LibraryTidy";
 import { isUnfinishedPaper, paperFraction, paperMeta, paperProgressLabel } from "@/lib/paperBook";
 
 /**
@@ -63,6 +67,7 @@ const FILTER_SHELVES_FROM = 8;
 
 const SORTS: { id: CardSort; label: string; icon: string }[] = [
   { id: "recent", label: "Newest", icon: "schedule" },
+  { id: "used", label: "Last used", icon: "history" },
   { id: "level", label: "Level", icon: "trending_up" },
   { id: "tier", label: "Size", icon: "layers" },
   { id: "name", label: "A–Z", icon: "sort_by_alpha" },
@@ -119,6 +124,16 @@ const LevelMeter: React.FC<{ card: CardEntry; className?: string }> = ({ card, c
   </span>
 );
 
+type UseFilter = "all" | "unopened" | "reading" | "quiet";
+const USE_FILTERS: { id: UseFilter; label: string; icon: string }[] = [
+  { id: "all", label: "All", icon: "apps" },
+  { id: "unopened", label: "Not opened", icon: "book" },
+  { id: "reading", label: "In use", icon: "auto_stories" },
+  { id: "quiet", label: "Quiet", icon: "bedtime" },
+];
+const passesUse = (c: CardEntry, f: UseFilter) =>
+  f === "all" || (f === "reading" ? c.use?.state === "active" : c.use?.state === f);
+
 const MENU_CLEARANCE = { top: 56, bottom: 72, left: 10, right: 10 };
 
 /** The shelf a card can be put on or taken off from its menu. */
@@ -142,7 +157,9 @@ const BookCardTile: React.FC<{
 }> = React.memo(({ card, busy, compact, shelf, actions, highlight }) => {
   const { book, tier, level } = card;
   const time = readTimeLabel(book.pageCount);
-  const fresh = !compact && level.pct === 0 && Date.now() - book.addedAt < 3 * 86_400_000;
+  const use = isUnfinishedPaper(book) ? undefined : card.use;
+  const spent = card.activity ? card.activity.readMs + card.activity.listenMs : 0;
+  const fresh = !compact && level.pct === 0 && use?.state !== "active" && Date.now() - book.addedAt < 3 * 86_400_000;
   const onShelf = !!shelf && book.folderIds.includes(shelf.id);
   // A paper book still being scanned: its own frame, and its own numbers —
   // pages in, not a level, because nobody knows yet how long it will be.
@@ -181,10 +198,11 @@ const BookCardTile: React.FC<{
           data-tier={tier.id}
           data-compact={compact || undefined}
           data-paper={paper ? "open" : undefined}
+          data-use={use?.state}
           className="cc-card w-full"
           aria-label={paper
             ? `${book.title} — unfinished paper book, ${paperProgressLabel(paper)}`
-            : `${book.title} — ${tier.label}, level ${level.level}${level.maxed ? " (finished)" : ""}${onShelf ? `, on ${shelf!.name}` : ""}`}
+            : `${book.title} — ${tier.label}, level ${level.level}${level.maxed ? " (finished)" : ""}${use ? (use.state === "unopened" ? ", not opened yet" : `, last used ${idleLabel(use)}`) : ""}${onShelf ? `, on ${shelf!.name}` : ""}`}
         >
           {paper
             ? <span className="cc-card-cost" title="A paper book you are still scanning"><span className="material-symbols-outlined" aria-hidden>photo_camera</span></span>
@@ -202,6 +220,8 @@ const BookCardTile: React.FC<{
             <span className="cc-card-art">
               <CardArt book={book} />
               {paper ? <span className="cc-ribbon" data-paper>Unfinished</span> : fresh && <span className="cc-ribbon">New</span>}
+              {!busy && use?.state === "unopened" && <span className="cc-card-band" aria-hidden>{!compact && "Not opened"}</span>}
+              {!busy && use?.state === "quiet" && <span className="cc-card-moon" aria-hidden><span className="material-symbols-outlined">bedtime</span></span>}
               {busy && (
                 <span className="absolute inset-x-0 bottom-0 px-1.5 py-1 text-[10px] font-bold text-center text-white bg-black/65 backdrop-blur-sm">
                   {busy}
@@ -222,6 +242,12 @@ const BookCardTile: React.FC<{
                 <LevelMeter card={card} />
               </span>
             ))}
+            {!compact && use && (
+              <span className="cc-card-use" data-use={use.state}>
+                <span className="truncate">{use.state === "unopened" ? `Added ${use.idleDays === 0 ? "today" : `${spanOfDays(Math.floor((Date.now() - book.addedAt) / 86_400_000))} ago`}` : idleLabel(use)}</span>
+                {spent >= 60_000 && <span className="shrink-0">{spent >= 36_000_000 ? `${Math.floor(spent / 3_600_000)}h` : timeSpent(spent)}</span>}
+              </span>
+            )}
           </span>
         </button>
       </DropdownMenuTrigger>
@@ -362,9 +388,9 @@ const BookProfileDialog: React.FC<{
     return bookProfile({
       book,
       shelfNames: new Map(shelves.map((s) => [s.id, s.name])),
-      lastPage: loadLastPage(book.id),
+      lastPage: Math.max(loadLastPage(book.id), 0) > 1 ? loadLastPage(book.id) : card?.activity?.lastPage ?? 0,
     });
-  }, [book, shelves]);
+  }, [book, shelves, card?.activity?.lastPage]);
 
   if (!card || !book || !profile) {
     return <Dialog open={false} onOpenChange={() => onClose()}><DialogContent /></Dialog>;
@@ -507,7 +533,7 @@ const BookProfileDialog: React.FC<{
               <div className="flex items-center justify-between text-xs font-bold text-foreground">
                 <span>{level.maxed ? "Finished — max level" : `Level ${level.level} of ${MAX_LEVEL}`}</span>
                 <span className="text-on-surface-variant font-medium">
-                  {profile.progress ? `page ${profile.progress.page} of ${profile.progress.pages}` : "not started"}
+                  {profile.progress ? `page ${profile.progress.page} of ${profile.progress.pages}` : card.use && card.use.state !== "unopened" ? "opened" : "not started"}
                 </span>
               </div>
               <LevelMeter card={card} className="mt-2 !h-3 block" />
@@ -517,6 +543,33 @@ const BookProfileDialog: React.FC<{
                 </p>
               )}
             </div>
+
+            {card.activity && card.use && (
+              <div className="rounded-xl bg-surface-container-high p-3">
+                <p className="text-xs font-bold text-foreground">
+                  {card.use.state === "unopened" ? "You haven't opened this yet"
+                    : card.use.undated ? "Opened before the app kept count"
+                    : card.use.idleDays === 0 ? "Used today" : `Last used ${spanOfDays(card.use.idleDays)} ago`}
+                </p>
+                {card.activity.opens > 0 && (
+                  <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
+                    {([
+                      ["reading", timeSpent(card.activity.readMs)],
+                      ["listening", timeSpent(card.activity.listenMs)],
+                      [card.activity.opens === 1 ? "time opened" : "times opened", String(card.activity.opens)],
+                    ] as const).map(([label, value]) => (
+                      <div key={label} className="flex min-w-0 flex-col-reverse">
+                        <dt className="text-[11px] text-on-surface-variant">{label}</dt>
+                        <dd className="text-sm font-bold tabular-nums text-foreground">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {card.activity.openedBefore && card.activity.opens > 0 && (
+                  <p className="mt-1.5 text-[11px] text-on-surface-variant">Counted since {new Date(readingLog.since()).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}. You read some of it before then.</p>
+                )}
+              </div>
+            )}
 
             <div className={`grid gap-2 ${stats.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
               {stats.slice(0, 6).map((s) => (
@@ -641,7 +694,7 @@ const LibraryDeck: React.FC<{
   highlight?: (text: string) => React.ReactNode;
 }> = ({ books, allBooks, shelves, filtered, softDelete, busyByBook, handlers, highlight }) => {
   const {
-    toggleBookShelf, createShelf, renameShelf, deleteShelf, loadFocus, activeWikis, membershipLoaded,
+    toggleBookShelf, createShelf, renameShelf, deleteShelf, loadFocus, activeBookId, activeWikis, membershipLoaded,
     applyChapterGists, applyBookSummary, applyShelfDigest,
   } = useApp();
   const { user } = useAuth();
@@ -667,7 +720,11 @@ const LibraryDeck: React.FC<{
 
   // Reading positions live in localStorage per book; read them once per list
   // rather than once per card per render.
-  const allCards = useMemo(() => allBooks.map((b) => toCard(b, loadLastPage(b.id))), [allBooks]);
+  const log = useReadingLog();
+  const allCards = useMemo(() => {
+    const since = readingLog.since();
+    return allBooks.map((b) => toCard(b, loadLastPage(b.id), { activity: log.get(b.id) ?? NO_ACTIVITY, since }));
+  }, [allBooks, log]);
   const cardById = useMemo(() => new Map(allCards.map((c) => [c.book.id, c])), [allCards]);
   const cards = useMemo(
     () => books.map((b) => cardById.get(b.id) ?? toCard(b, loadLastPage(b.id))),
@@ -675,7 +732,28 @@ const LibraryDeck: React.FC<{
   );
   const loose = useMemo(() => cards.filter((c) => c.book.folderIds.length === 0), [cards]);
   const showLoose = looseOnly && shelves.length > 0 && loose.length > 0;
-  const sorted = useMemo(() => sortCards(showLoose ? loose : cards, sort), [cards, loose, showLoose, sort]);
+  const [useFilter, setUseFilter] = useState<UseFilter>("all");
+  const pool = showLoose ? loose : cards;
+  const useCounts = useMemo(
+    () => new Map(USE_FILTERS.map((f) => [f.id, pool.filter((c) => passesUse(c, f.id)).length])),
+    [pool],
+  );
+  // A filter that has run out of books steps aside rather than show nothing.
+  const activeUse: UseFilter = (useCounts.get(useFilter) ?? 0) > 0 ? useFilter : "all";
+  const sorted = useMemo(() => sortCards(pool.filter((c) => passesUse(c, activeUse)), sort), [pool, activeUse, sort]);
+  // Books worth asking about. Never the one being read, one Chat has loaded,
+  // one still being scanned, or one the user said to keep.
+  const [tidyOpen, setTidyOpen] = useState(false);
+  const tidy = useMemo(() => {
+    const t = Date.now();
+    return allCards
+      .filter((c) => c.use && worthAsking(c.use) && readingLog.keptUntil(c.book.id) < t
+        && c.book.id !== activeBookId && !isUnfinishedPaper(c.book) && !loaded.bookIds.includes(c.book.id)
+        && !(loaded.shelfId && c.book.folderIds.includes(loaded.shelfId)))
+      .sort((a, b) => b.use!.idleDays - a.use!.idleDays)
+      .map((c) => ({ book: c.book, use: c.use! }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `log` carries the "keep" choices
+  }, [allCards, log, activeBookId, loaded]);
   const now = useMemo(() => readingNow(allCards, SLOTS), [allCards]);
   const unfinished = useMemo(
     () => allCards.filter((c) => isUnfinishedPaper(c.book))
@@ -717,7 +795,7 @@ const LibraryDeck: React.FC<{
   const deckName = shelf ? shelf.name : deckId === UNFINISHED_ID ? "Unfinished" : "Reading now";
   const deckMark = shelf ? marks.get(shelf.id) : undefined;
 
-  useEffect(() => { setShown(PAGE); }, [sort, books.length, showLoose]);
+  useEffect(() => { setShown(PAGE); }, [sort, books.length, showLoose, activeUse]);
   useEffect(() => {
     const el = sentinel.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -1098,6 +1176,19 @@ const LibraryDeck: React.FC<{
         )}
       </section>
 
+      {!filtered && (
+        <LibraryTidy
+          userId={user?.id ?? null}
+          books={tidy}
+          softDelete={softDelete}
+          open={tidyOpen}
+          onOpenChange={setTidyOpen}
+          onRead={handlers.onRead}
+          onRemove={handlers.onRemove}
+          art={(b) => <CardArt book={b} />}
+        />
+      )}
+
       <section aria-label="Collection" ref={collectionRef} className="scroll-mt-3">
         <div className="cc-banner mb-4 flex-wrap">
           <span className="material-symbols-outlined text-primary" aria-hidden>style</span>
@@ -1107,18 +1198,6 @@ const LibraryDeck: React.FC<{
             <span className="hidden sm:inline">{!filtered && !showLoose && finished > 0 ? ` · ${finished} finished` : ""}</span>
           </span>
           <div className="w-full sm:w-auto sm:ml-auto flex items-center gap-1">
-          {shelves.length > 0 && loose.length > 0 && (
-            <button
-              type="button"
-              aria-pressed={showLoose}
-              onClick={() => setLooseOnly((v) => !v)}
-              className={`cc-tap-44 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                showLoose ? "bg-accent/20 text-accent" : "text-on-surface-variant hover:text-foreground hover:bg-surface-container-highest"
-              }`}
-            >
-              Not on a shelf · {loose.length}
-            </button>
-          )}
           <div className="ml-auto flex items-center gap-1" role="group" aria-label="Sort books">
             {SORTS.map((s) => (
               <button
@@ -1138,6 +1217,29 @@ const LibraryDeck: React.FC<{
             ))}
           </div>
           </div>
+        </div>
+        <div className="cc-use-row" role="group" aria-label="Show books by use">
+          {USE_FILTERS.map((f) => {
+            const n = useCounts.get(f.id) ?? 0;
+            return (
+              <button key={f.id} type="button" className="cc-use-chip" data-use={f.id} aria-pressed={activeUse === f.id} disabled={n === 0} onClick={() => setUseFilter(f.id)}>
+                <span className="material-symbols-outlined" aria-hidden>{f.icon}</span>
+                {f.label} <span className="tabular-nums opacity-75">{n}</span>
+              </button>
+            );
+          })}
+          {shelves.length > 0 && loose.length > 0 && (
+            <button type="button" className="cc-use-chip" aria-pressed={showLoose} onClick={() => setLooseOnly((v) => !v)}>
+              <span className="material-symbols-outlined" aria-hidden>shelves</span>
+              Not on a shelf · {loose.length}
+            </button>
+          )}
+          {!filtered && tidy.length > 0 && (
+            <button type="button" className="cc-use-chip" data-tidy onClick={() => setTidyOpen(true)}>
+              <span className="material-symbols-outlined" aria-hidden>cleaning_services</span>
+              Tidy up <span className="tabular-nums opacity-75">{tidy.length}</span>
+            </button>
+          )}
         </div>
         {sorted.length === 0 ? (
           <p className="py-10 text-center text-sm text-on-surface-variant">No books match.</p>

@@ -1,4 +1,5 @@
 import { recordSpend } from "@/lib/modelSpend";
+import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { askedToSave } from "@/lib/saveIntent";
 import { supabase } from "@/integrations/supabase/client";
@@ -1516,6 +1517,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bookContextStore.init(userIdRef.current);
       const bookSelection = bookContextStore.get();
       let contextBooks = selectContextBooks(books, bookSelection, activeBookId ?? null);
+      // Books the user LOADED count as in use. The reader's own book does not:
+      // it rides along with every unrelated question too.
+      if (bookSelection.shelfId || bookSelection.bookIds.length > 0) {
+        readingLog.usedInChat(selectContextBooks(books, bookSelection, null).map((b) => b.id));
+      }
       // Catalog mode rides on the persisted selection (Card Catalog Stage 1).
       // A model that can NEVER call tools gets full text regardless — a
       // catalog is a map to text it has no way to fetch, and its footer's

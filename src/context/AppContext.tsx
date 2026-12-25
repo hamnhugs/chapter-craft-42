@@ -1,3 +1,4 @@
+import { readingLog } from "@/lib/readingLog";
 import { cameraTrip, paperSession } from "@/lib/paperSession";
 import { recallTab, rememberTab } from "@/lib/tabMemory";
 import { RESUMABLE_MIN_BYTES, uploadResumable } from "@/lib/resumableUpload";
@@ -947,6 +948,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       /* localStorage unavailable — skip restore */
     }
   }, [user, books, activeBookId]);
+
+  // The reading log follows the signed-in user and knows which books exist.
+  useEffect(() => {
+    if (!user) return;
+    readingLog.init(user.id);
+    window.addEventListener("storage", readingLog.onStorage);
+    const back = () => { if (document.visibilityState === "visible") void readingLog.sync(); };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("storage", readingLog.onStorage);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [user]);
+  useEffect(() => {
+    if (!user || books.length === 0) return;
+    readingLog.setBooks(books.map((b) => b.id));
+    void readingLog.sync();
+  }, [user, books]);
 
   // Persist the active book so it survives reloads (per-user key).
   useEffect(() => {
