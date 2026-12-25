@@ -103,8 +103,8 @@ async function extras() {
     if ((await page.locator("#code").textContent()) !== "lonely-code" || page.url().includes("lonely")) problems.push("callback: wrong code, or left in the address bar");
     await page.goto(`${ORIGIN}/openrouter-callback.html?error=access_denied`);
     await page.getByText("Not connected").waitFor({ timeout: 3000 });
-    await page.goto(`${ORIGIN}/#/arena-lab?onboarding&step=1`);
-    await page.locator(".mp-connect[data-embedded] .mp-cta").waitFor({ timeout: 20000 });
+    await page.goto(`${ORIGIN}/#/arena-lab?onboarding&step=connect`);
+    await page.locator(".mp-connect[data-simple] .mp-cta").waitFor({ timeout: 20000 });
     await page.waitForTimeout(800);
     await page.screenshot({ path: `${OUT}/setup-helper.png` });
   } catch (e) { problems.push(`extras: ${e.message.split("\n").slice(0, 3).join(" ")}`); }

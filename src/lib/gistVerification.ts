@@ -93,6 +93,7 @@ export async function verifyGists(
 ): Promise<VerificationOutcome> {
   if (candidates.length === 0) return { rejected: new Set(), judged: 0, unavailable: false };
 
+  if (!settings.model) return EMPTY();
   let adapter, provider, localId;
   try {
     ({ adapter, provider, localId } = resolveModel(settings.model));

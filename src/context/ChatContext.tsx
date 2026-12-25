@@ -47,6 +47,7 @@ import {
 } from "@/lib/chatBooks";
 import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
+import { NotSetUpError, openSetup } from "@/lib/setupNav";
 import { describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
@@ -1003,9 +1004,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // actually requires is checked after model resolution below.
       // Any configured provider is enough — a Gemini-only or NVIDIA-only
       // user must not be told to go get a key they deliberately didn't pick.
-      if (!apiKey && !nvidiaKeyLast4 && !geminiApiKey) {
-        toast.error("Add an API key in Settings first — OpenRouter, NVIDIA or Gemini");
-        throw new Error("Missing API key");
+      // Nor is a model ever picked behind the user's back: with none chosen,
+      // the walkthrough opens at the step that is missing.
+      if ((!apiKey && !nvidiaKeyLast4 && !geminiApiKey) || !(opts?.modelOverride || selectedModel)) {
+        openSetup();
+        throw new NotSetUpError();
       }
 
       // The book the prompt calls "active" is Chat's FOCUS book, derived
@@ -1147,7 +1150,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // providers (Gemini) and confuses the rest — the "context-dangling tool"
       // failure. Decided from the turn's opening state, then held.
       const model = opts?.modelOverride
-        || (hasUploads && visionModel ? visionModel : (deepResearch ? deepResearchModel : selectedModel));
+        || (hasUploads && visionModel ? visionModel : ((deepResearch && deepResearchModel) || selectedModel));
       const { provider: turnProviderId, localId: turnLocalId } = resolveModel(model);
       const nvInfo = turnProviderId === "nvidia" ? nvidiaModelInfo(turnLocalId) : null;
       // Voice replies are one to three spoken sentences; a reasoning model
@@ -2727,7 +2730,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toolGatesForTurn = useCallback((hasImages: boolean): Map<string, ToolGate> => {
     const model = hasImages && visionModel
       ? visionModel
-      : ((chatDeepResearch && isPaid) ? deepResearchModel : selectedModel);
+      : ((chatDeepResearch && isPaid && deepResearchModel) || selectedModel);
     const { provider, localId } = resolveModel(model);
     const nv = provider === "nvidia" ? nvidiaModelInfo(localId) : null;
     return computeToolGates({

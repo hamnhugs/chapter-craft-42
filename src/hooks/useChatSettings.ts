@@ -8,17 +8,18 @@ import { modelProvider, providerConfigured, providerLabel } from "@/lib/provider
 
 export type LeanMode = "full" | "lean" | "chat_only";
 
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
-const DEFAULT_DEEP_RESEARCH_MODEL = "google/gemini-2.5-pro";
-
 // "coins:" ids belonged to a built-in provider that was removed. An account
 // that picked one would otherwise have it read as an OpenRouter id and fail
 // every turn, so they are dropped as settings load.
-const isRetiredModel = (id: unknown) => typeof id === "string" && id.startsWith("coins:");
-function liveModels(saved: string[]): string[] {
-  const live = saved.filter((m) => !isRetiredModel(m));
-  return live.length > 0 ? live : [DEFAULT_MODEL];
-}
+//
+// The two google ids were this app's built-in defaults, and still are the
+// database columns' (20260416024003). OpenRouter has switched both off, so an
+// account that carries one never chose a working model. There is no default
+// now: "" means nobody has picked yet, and the walkthrough asks.
+const RETIRED = new Set(["google/gemini-2.5-flash", "google/gemini-2.5-pro"]);
+export const isRetiredModel = (id: unknown) => typeof id === "string" && (id.startsWith("coins:") || RETIRED.has(id));
+/** A stored model id, or "" when none was chosen or it can't answer any more. */
+export const chosenModel = (id: unknown): string => (typeof id === "string" && !isRetiredModel(id) ? id : "");
 const DEFAULT_TTS_RATE = 1.05;
 const DEFAULT_HANDS_FREE_TTS_RATE = 1.0;
 
@@ -53,7 +54,9 @@ interface ChatSettings {
    *  cannot pretend to use) AND by a terminal refusal in the executor. */
   leanMode: LeanMode;
   savedModels: string[];
+  /** "" = nobody has chosen one yet. There is no built-in default. */
   selectedModel: string;
+  /** "" = same as selectedModel */
   deepResearchModel: string;
   voiceModel: string; // "" = same as selectedModel
   ttsRate: number;
@@ -143,9 +146,9 @@ const defaults: ChatSettings = {
   geminiApiKey: "",
   tavilyApiKey: "",
   leanMode: "full",
-  savedModels: [DEFAULT_MODEL],
-  selectedModel: DEFAULT_MODEL,
-  deepResearchModel: DEFAULT_DEEP_RESEARCH_MODEL,
+  savedModels: [],
+  selectedModel: "",
+  deepResearchModel: "",
   voiceModel: "",
   ttsRate: DEFAULT_TTS_RATE,
   handsFreeTtsRate: DEFAULT_HANDS_FREE_TTS_RATE,
@@ -287,11 +290,9 @@ function rowToSettings(data: any): ChatSettings {
     leanMode: (["full", "lean", "chat_only"] as const).includes(data.lean_mode)
       ? (data.lean_mode as LeanMode)
       : "full",
-    savedModels: liveModels((data.saved_models as string[]) || []),
-    selectedModel: isRetiredModel(data.selected_model)
-      ? liveModels((data.saved_models as string[]) || [])[0]
-      : data.selected_model || DEFAULT_MODEL,
-    deepResearchModel: data.deep_research_model || DEFAULT_DEEP_RESEARCH_MODEL,
+    savedModels: ((data.saved_models as string[]) || []).filter((m) => !isRetiredModel(m)),
+    selectedModel: chosenModel(data.selected_model),
+    deepResearchModel: chosenModel(data.deep_research_model),
     voiceModel: data.voice_model || "",
     ttsRate: typeof data.tts_rate === "number" && data.tts_rate > 0
       ? data.tts_rate

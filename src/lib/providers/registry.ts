@@ -40,6 +40,9 @@ interface ProviderRecord {
 export const NVIDIA_PREFIX = "nvidia:";
 export const GEMINI_PREFIX = "gemini:";
 
+/** Said wherever a job needs the chat model and none has been picked. */
+export const NO_MODEL_MESSAGE = "Choose a model for Chat first.";
+
 /** Order matters for display only. OpenRouter is last because it is the
  *  bare-id fallback and must be matched by elimination, not by prefix. */
 const PROVIDERS: ProviderRecord[] = [

@@ -2,6 +2,7 @@ import React from "react";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { cachedMarket, resolveSaved } from "@/lib/modelMarket";
 import { openModelPicker } from "@/lib/modelPickerNav";
+import { openSetup } from "@/lib/setupNav";
 import { modelProvider, providerConfigured } from "@/lib/providers/registry";
 import "@/styles/model-chip.css";
 
@@ -9,6 +10,14 @@ import "@/styles/model-chip.css";
 const ModelChip: React.FC = () => {
   const { selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
   if (!loaded) return null;
+  if (!selectedModel) {
+    return (
+      <button type="button" className="mp-chip" onClick={() => openSetup()} title="Choose what answers in Chat">
+        <span className="mp-chip-off" aria-hidden />
+        <span className="mp-chip-name">Choose a model</span>
+      </button>
+    );
+  }
   const m = resolveSaved(selectedModel, [cachedMarket()?.models ?? []]);
   const ready = providerConfigured(modelProvider(selectedModel), { apiKey, geminiApiKey, nvidiaKeyLast4 });
   return (

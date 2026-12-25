@@ -15,7 +15,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { useTheme } from "@/context/ThemeContext";
 import { openPricing } from "@/components/PricingDialog";
-import { openSetupWizard } from "@/components/SetupWizard";
+import { openSetup } from "@/lib/setupNav";
 import { replayOnboarding } from "@/lib/onboarding";
 import PromptLibrary from "@/components/PromptLibrary";
 import ApiKeyManager from "@/components/ApiKeyManager";
@@ -330,7 +330,7 @@ const SettingsPanel: React.FC = () => {
     const starter = namespacedNvidiaId(NVIDIA_STARTER_MODEL);
     const existing = savedModels.find((m) => isNvidiaModel(m)) || starter;
     toast.success("NVIDIA key saved", {
-      description: `Chat is still set to ${describeModel(selectedModel)}. Switch it to NVIDIA?`,
+      description: selectedModel ? `Chat is still set to ${describeModel(selectedModel)}. Switch it to NVIDIA?` : "Use it for Chat?",
       duration: 12000,
       action: {
         label: "Switch",
@@ -366,7 +366,7 @@ const SettingsPanel: React.FC = () => {
   const roleUsable = (id: string) => (modelProvider(id) === "nvidia" ? !!nvidiaKeyLast4 : !!apiKey);
   const roleRows = [
     { label: "Chat", id: selectedModel },
-    { label: "Deep Research", id: deepResearchModel },
+    { label: "Deep Research", id: deepResearchModel || selectedModel },
     { label: "Voice", id: voiceModel || selectedModel },
     { label: "Vision (image attached)", id: visionModel || selectedModel },
   ].map((r) => ({ ...r, usable: roleUsable(r.id) }));
@@ -749,7 +749,11 @@ const SettingsPanel: React.FC = () => {
                   id="chat-model"
                   label="Chat model"
                   description={
-                    activeProviderUsable ? (
+                    !selectedModel ? (
+                      <span className="text-destructive">None chosen yet, so Chat can't answer.{" "}
+                        <button data-no-sticker className="underline" onClick={() => openSetup()}>Choose one</button>
+                      </span>
+                    ) : activeProviderUsable ? (
                       <span className="inline-flex items-center gap-1">
                         <span className="material-symbols-outlined text-sm text-primary" aria-hidden>check_circle</span>
                         Answering on {providerLabel(modelProvider(selectedModel))}
@@ -763,7 +767,8 @@ const SettingsPanel: React.FC = () => {
                   }
                 >
                   <select value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className={selectCls} aria-label="Chat model">
-                    <ModelOptions models={savedModels.filter((m) => (!isEmbeddingModel(m) && !isBatchOnlyModel(m)) || m === selectedModel)} />
+                    {!selectedModel && <option value="" disabled>None yet</option>}
+                    <ModelOptions models={savedModels.filter((m) => (!isEmbeddingModel(m) && !isBatchOnlyModel(m)) || (m && m === selectedModel))} />
                   </select>
                   <Button size="sm" variant="outline" onClick={() => openModelPicker()}>Compare models and prices</Button>
                 </Row>
@@ -783,20 +788,22 @@ const SettingsPanel: React.FC = () => {
                   id="role-vision"
                   label="Pictures you attach"
                   description={!roleUsable(visionModel || selectedModel) ? <span className="text-destructive">No key for this provider — image turns will fail</span> : "Reads images you add to a message."}
-                  more={<>For best image understanding pick a vision-strong model like <code>google/gemini-2.5-flash</code> (cheap, great at docs/OCR) or <code>google/gemini-2.5-pro</code> (best reasoning).</>}
+                  more={<>For best image understanding pick a vision-strong model like <code>google/gemini-3-flash-preview</code> (cheap, great at docs/OCR) or <code>google/gemini-3.5-flash</code> (better reasoning).</>}
                 >
                   <select value={visionModel || ""} onChange={(e) => setVisionModel(e.target.value)} className={selectCls} aria-label="Vision model">
                     <option value="">Same as chat</option>
                     <ModelOptions models={jobModels(visionModel)} />
                   </select>
                 </Row>
-                <Row id="role-deep" label="Deep Research" description={!roleUsable(deepResearchModel) ? <span className="text-destructive">No key for this provider — research turns will fail</span> : "Used when Deep Research is on. Pick a strong reasoner."}>
+                <Row id="role-deep" label="Deep Research" description={!roleUsable(deepResearchModel || selectedModel) ? <span className="text-destructive">No key for this provider — research turns will fail</span> : "Used when Deep Research is on. Pick a strong reasoner."}>
                   <select value={deepResearchModel} onChange={(e) => setDeepResearchModel(e.target.value)} className={selectCls} aria-label="Deep Research model">
+                    <option value="">Same as chat</option>
                     <ModelOptions models={jobModels(deepResearchModel)} />
                   </select>
                 </Row>
                 <Row id="role-quick" label="Quick search" description="Sums up background search results. Lightweight is best.">
                   <select value={voiceQuickSearchModel || selectedModel} onChange={(e) => setVoiceQuickSearchModel(e.target.value)} className={selectCls} aria-label="Quick search model">
+                    {!voiceQuickSearchModel && !selectedModel && <option value="" disabled>None yet</option>}
                     <ModelOptions models={jobModels(voiceQuickSearchModel)} />
                   </select>
                 </Row>
@@ -1582,8 +1589,8 @@ const SettingsPanel: React.FC = () => {
                   {isPaid ? "Manage plan" : "Upgrade"}
                 </Button>
               </Row>
-              <Row id="setup" label="Setup helper" description="Bookworm walks you through connecting an AI and adding a first book.">
-                <Button size="sm" variant="outline" onClick={() => openSetupWizard(0)}>Run</Button>
+              <Row id="setup" label="Setup helper" description="Three quick steps: sign in, choose a model, add a book.">
+                <Button size="sm" variant="outline" onClick={() => openSetup()}>Run</Button>
               </Row>
               <Row id="tips" label="Bookworm's tips" description="Explains each tab the first time you open it, and brings back the getting-started list.">
                 <Button

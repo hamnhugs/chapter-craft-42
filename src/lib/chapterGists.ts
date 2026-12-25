@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
-import { providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
+import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { verifyGists, type GistCandidate } from "@/lib/gistVerification";
 import type { BookDocument, Chapter } from "@/types/library";
@@ -193,6 +193,7 @@ export async function generateBookGists(
   // ── Pre-flight: everything that should fail BEFORE any model spend ──────
   // (review-confirmed: probing the column after the first LLM batch bought a
   //  wasted batch on every pre-migration attempt).
+  if (!settings.model) throw new Error(NO_MODEL_MESSAGE);
   const { adapter, provider, localId } = resolveModel(settings.model);
   if (!providerConfigured(provider, settings.keys)) {
     throw new Error(`Add your ${provider} API key in Settings to generate chapter summaries.`);

@@ -11,7 +11,7 @@ import WormSays from "@/components/onboarding/WormSays";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
 import { useChatSettings } from "@/hooks/useChatSettings";
-import { openSetupWizard } from "@/components/SetupWizard";
+import { openSetup } from "@/lib/setupNav";
 import {
   buildChecklist,
   checklistVisible,
@@ -35,7 +35,7 @@ import {
 const GettingStarted: React.FC = () => {
   const ob = useOnboarding();
   const { books, setActiveTab, activeWikiId, openNotebook } = useApp();
-  const { apiKey, nvidiaKeyLast4 } = useChatSettings();
+  const { apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel } = useChatSettings();
   const { messages } = useChat();
   const [open, setOpen] = useState(false);
 
@@ -46,20 +46,29 @@ const GettingStarted: React.FC = () => {
 
   const items = useMemo(
     () => buildChecklist({
-      hasAiKey: !!apiKey || !!nvidiaKeyLast4,
+      hasBrain: !!selectedModel && !!(apiKey || nvidiaKeyLast4 || geminiApiKey),
       bookCount: books.length,
       askedCounsel: !!ob?.askedCounsel || asked,
       openedNotebook: !!ob?.openedNotebook,
     }),
-    [apiKey, nvidiaKeyLast4, books.length, ob?.askedCounsel, ob?.openedNotebook, asked],
+    [apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel, books.length, ob?.askedCounsel, ob?.openedNotebook, asked],
   );
 
-  if (!checklistVisible(ob)) return null;
+  // Finished: a few seconds with the tick showing, then it clears itself away.
+  const allDone = items.every((i) => i.done);
+  const visible = checklistVisible(ob);
+  useEffect(() => {
+    if (!allDone || !visible || open) return;
+    const t = setTimeout(dismissChecklist, 8000);
+    return () => clearTimeout(t);
+  }, [allDone, visible, open]);
+
+  if (!visible) return null;
 
   const done = items.filter((i) => i.done).length;
   const upNext = nextChecklistItem(items);
   const go = (id: ChecklistId) => {
-    if (id === "ai") openSetupWizard(1);
+    if (id === "ai") openSetup();
     else if (id === "book") setActiveTab("library");
     else if (id === "ask") setActiveTab("chat");
     else if (activeWikiId) openNotebook(activeWikiId);
@@ -100,9 +109,9 @@ const GettingStarted: React.FC = () => {
           <p className="text-[13px] leading-snug text-foreground">
             {upNext
               ? done === 0
-                ? "Four steps and you're reading with me."
+                ? "Four quick things to do."
                 : `${items.length - done} to go. Next: ${upNext.label.toLowerCase()}.`
-              : "That's the whole loop. You're all set!"}
+              : "You did it all!"}
           </p>
         </WormSays>
         {items.map((item, i) => {

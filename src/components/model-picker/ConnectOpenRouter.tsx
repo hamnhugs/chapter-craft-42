@@ -4,6 +4,7 @@ import {
   listenForConnect, looksLikeOpenRouterKey, openConnectWindow, prepareConnect, redeemConnectCode,
   testOpenRouterKey, type PreparedConnect,
 } from "@/lib/openrouterAuth";
+import { SETUP } from "@/lib/setupCopy";
 import "@/styles/model-connect.css";
 
 const LIMITS = [5, 10, 25, 0] as const;
@@ -15,9 +16,11 @@ const ConnectOpenRouter: React.FC<{
   pendingName?: string | null;
   onKey: (key: string) => void;
   onCancel?: () => void;
-  /** Inside another screen that already has its own heading. */
-  embedded?: boolean;
-}> = ({ pendingName = null, onKey, onCancel, embedded }) => {
+  /** The walkthrough's version: one big button, and the sign-in in three short
+   *  steps. The spending limit is still suggested, and still theirs to change
+   *  on OpenRouter's own screen. */
+  simple?: boolean;
+}> = ({ pendingName = null, onKey, onCancel, simple }) => {
   const [limit, setLimit] = useState<number>(10);
   const [ready, setReady] = useState<PreparedConnect | null>(null);
   const [phase, setPhase] = useState<"start" | "waiting" | "finishing">("start");
@@ -69,14 +72,15 @@ const ConnectOpenRouter: React.FC<{
 
   const busy = phase === "finishing";
   return (
-    <div className="mp-connect" data-embedded={embedded || undefined}>
-      {!embedded && <h3 className="mp-connect-title">Connect OpenRouter</h3>}
-      <p className="mp-body">
+    <div className="mp-connect" data-simple={simple || undefined}>
+      {!simple && <h3 className="mp-connect-title">Connect OpenRouter</h3>}
+      {!simple && <p className="mp-body">
         One account for hundreds of models. You pay OpenRouter its own price for what you use; Bookworm adds nothing.
         {pendingName && <> <strong>{pendingName}</strong> starts answering as soon as you're connected.</>}
-      </p>
+      </p>}
 
-      {phase === "start" && (
+      {phase === "start" && simple && <Button onClick={start} disabled={!ready} className="mp-cta">{SETUP.connect.go}</Button>}
+      {phase === "start" && !simple && (
         <>
           <fieldset className="mp-limits">
             <legend>Spending limit to suggest</legend>
@@ -93,14 +97,20 @@ const ConnectOpenRouter: React.FC<{
         </>
       )}
 
-      {phase !== "start" && (
+      {phase === "waiting" && simple && (
+        <div role="status" className="su-waitbox">
+          <p><b>{SETUP.connect.waitTitle}</b></p>
+          <ol className="su-wait">{SETUP.connect.waitSteps.map((x) => <li key={x}>{x}</li>)}</ol>
+        </div>
+      )}
+      {(phase === "finishing" || (phase === "waiting" && !simple)) && (
         <div role="status" className="mp-waiting">
           <span className="mp-waiting-mark" aria-hidden />
           <span>{busy ? "Finishing up…" : "Sign in and press Authorize in the small window. This page updates by itself."}</span>
         </div>
       )}
       {phase === "waiting" && (
-        <button type="button" className="mp-link" onClick={start}>Open the window again</button>
+        <button type="button" className="mp-link" onClick={start}>{simple ? SETUP.connect.again : "Open the window again"}</button>
       )}
 
       {error && <p role="alert" className="mp-error">{error}</p>}
@@ -114,7 +124,7 @@ const ConnectOpenRouter: React.FC<{
             <Button type="submit" variant="outline" disabled={busy || !entry.trim()}>Use it</Button>
           </div>
         </form>
-      ) : phase === "start" ? (
+      ) : phase === "start" && !simple ? (
         <button type="button" className="mp-link" onClick={() => setByHand(true)}>I already have a key</button>
       ) : null}
 

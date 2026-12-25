@@ -126,6 +126,11 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     fetchMarket(force).then(setMarket).catch((e) => setError(e?.message || "The model list didn't load."));
   }, []);
   useEffect(() => loadMarket(), [loadMarket]);
+  // Nothing chosen yet: start on the most used one rather than an empty page.
+  useEffect(() => {
+    if (focusId || !market) return;
+    setFocusId(findModels(market.models, "used")[0]?.id ?? "");
+  }, [focusId, market]);
 
   const loadAccount = useCallback(() => {
     if (!apiKey) { setAccount(null); return; }

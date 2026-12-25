@@ -72,6 +72,8 @@ import { executeQuickSearch, BURPLEXITY_BOT_ASK_URL, pickCitations, isSearchRate
 import { useDownloadableTtsId, downloadTtsAudio } from "@/lib/ttsAudioCache";
 import { fileToDownscaledDataUrl, isAcceptedImage, uploadChatImage, registerUploadedImage, removeUploadedChatImage, type PendingChatImage } from "@/lib/imageUpload";
 import { extractMentions, resolveMentions, buildMentionNote, findActiveMention, mentionTokenEnd, getCachedMasters, refreshMastersCache, type ActiveMention } from "@/lib/mentions";
+import { NotSetUpError, openSetup, useStarters } from "@/lib/setupNav";
+import StarterQuestions from "@/components/onboarding/StarterQuestions";
 import type { MasterAssetRow } from "@/lib/masterAssets";
 import { formatUsage } from "@/lib/chatHistory";
 
@@ -84,6 +86,7 @@ const SEARCH_INTENT_RE =
 const ChatPanel: React.FC = () => {
   const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook } = useApp();
   const { user } = useAuth();
+  const starters = useStarters();
   const {
     apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
     chatToolPermissions,
@@ -1137,7 +1140,10 @@ const ChatPanel: React.FC = () => {
       const outgoing = mentionNote ? `${text}\n\n${mentionNote}` : text;
       try {
         await sendMessage(outgoing || "(see attached image)", { images: imagesForModel });
-      } catch { /* surfaced via toast */ }
+      } catch (e) {
+        // Everything else is surfaced as it happens. This one sent nothing.
+        if (e instanceof NotSetUpError) { setInput((now) => now || text); setPendingImages((now) => (now.length ? now : imagesToSend)); }
+      }
     } finally {
       sendingRef.current = false;
     }
@@ -1336,7 +1342,7 @@ const ChatPanel: React.FC = () => {
           </div>
         )}
 
-        {messages.length === 0 && (
+        {messages.length === 0 && !starters && (
           <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-3">
             <span className="material-symbols-outlined text-5xl text-primary-container">auto_stories</span>
             <p className="font-headline font-bold text-lg text-foreground">The Librarian</p>
@@ -1345,10 +1351,8 @@ const ChatPanel: React.FC = () => {
                 ? `Ready to discuss "${selectedBook.title}". ${selectedBook.chapters.length > 0 ? `${selectedBook.chapters.length} chapter(s) loaded.` : "No chapters isolated yet."}`
                 : "Ask anything. Open a book from your Library and Chat will talk it through with you."}
             </p>
-            {!apiKey && !nvidiaKeyLast4 && !geminiApiKey && loaded && (
-              <button onClick={() => openSettings("models")} className="flex items-center gap-2 px-4 py-2 bg-surface-container-high rounded-lg text-primary text-sm border border-outline-variant/10 hover:bg-surface-container-highest transition-colors">
-                <span className="material-symbols-outlined text-sm">key</span> Set API Key
-              </button>
+            {loaded && (!selectedModel || (!apiKey && !nvidiaKeyLast4 && !geminiApiKey)) && (
+              <Button size="lg" onClick={() => openSetup()}>Wake up Bookworm</Button>
             )}
           </div>
         )}
@@ -1705,6 +1709,7 @@ const ChatPanel: React.FC = () => {
             </div>
           </div>
         )}
+        <StarterQuestions />
         <div ref={messagesEndRef} />
         </div>
       </div>
