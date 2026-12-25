@@ -10,7 +10,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.HOME}/Work/program-launchpad/`)("playwright-core");
 
-const OUT = process.env.OUT || "/tmp/walkthrough-shots", PORT = Number(process.env.PORT || 8102), ORIGIN = `http://localhost:${PORT}`;
+const OUT = process.env.OUT || "/tmp/walkthrough-shots", PORT = Number(process.env.PORT || 8102), ORIGIN = process.env.ORIGIN || `http://localhost:${PORT}`; // ORIGIN=https://… checks a deployed copy, still with stand-in accounts and models
 fs.mkdirSync(OUT, { recursive: true });
 let vite = null;
 try { await fetch(ORIGIN); } catch {
@@ -30,8 +30,8 @@ const session = { access_token: `${b64({ alg: "HS256" })}.${b64({ sub: UID, exp:
 /** A new signed-in account in `theme`, with its own little database. */
 async function visit(name, theme, { settings = [], books = [], balance = 0, seen = false, viewport = { width: 956, height: 506 } } = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
-  await ctx.addInitScript(([t, s, done]) => {
-    if (location.hostname !== "localhost") return;
+  await ctx.addInitScript(([t, s, done, host]) => {
+    if (location.hostname !== host) return;
     localStorage.setItem("cc-theme", t);
     localStorage.setItem("sb-ktzaysdkdkocqhewwtnn-auth-token", s);
     if (done) localStorage.setItem("setup_wizard_done", "1");
@@ -40,7 +40,7 @@ async function visit(name, theme, { settings = [], books = [], balance = 0, seen
       window.speechSynthesis.getVoices = () => [{ name: "Test", lang: "en-US", default: true }];
       window.speechSynthesis.speak = (u) => { window.__said.push(u.text); };
     }
-  }, [theme, JSON.stringify(session), seen]);
+  }, [theme, JSON.stringify(session), seen, new URL(ORIGIN).hostname]);
   const db = { user_settings: settings, books, chapters: [] };
   const net = { asked: [], balance, busy: 1, denied: 0 };
   await ctx.route(/supabase\.co\//, (r) => {
