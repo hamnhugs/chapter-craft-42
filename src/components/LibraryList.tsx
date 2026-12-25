@@ -69,20 +69,22 @@ const LibraryList: React.FC<{
   sortBy: "date" | "name";
   onSortBy: (s: "date" | "name") => void;
   onOpenBook: (bookId: string) => void;
+  /** Load just this book into Chat and go there. */
+  onAskChat: (bookId: string) => void;
   onRemove: (bookId: string) => void;
   /** True while books go to the Trash rather than being destroyed — the
    *  control must not say "Delete" when it means "Move to Trash", and must
    *  not say "Move to Trash" when there is none. */
   softDelete?: boolean;
   highlight: (text: string) => React.ReactNode;
-}> = ({ books, sortBy, onSortBy, onOpenBook, onRemove, softDelete = false, highlight }) => {
+}> = ({ books, sortBy, onSortBy, onOpenBook, onAskChat, onRemove, softDelete = false, highlight }) => {
   const log = useReadingLog();
   return (
     <div className="rounded-2xl border border-outline-variant/10 bg-surface-container-low overflow-hidden">
       {/* Header row (hidden on mobile where rows become 2-line cards).
           The grid template grows with the breakpoints that reveal the Tags
           (lg) and Chapters (md) cells, so columns always line up. */}
-      <div className="hidden sm:grid grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_4rem_6rem_2.5rem] md:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_4rem_4rem_6rem_2.5rem] lg:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_minmax(6rem,1.4fr)_4rem_4rem_6rem_6rem_2.5rem] items-center gap-3 px-4 py-2.5 border-b border-outline-variant/10 bg-surface-container-high/50">
+      <div className="hidden sm:grid grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_4rem_6rem_5.25rem] md:grid-cols-[3rem_minmax(7rem,2fr)_minmax(5rem,1fr)_4rem_4rem_6rem_5.25rem] lg:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_minmax(6rem,1.4fr)_4rem_4rem_6rem_6rem_5.25rem] items-center gap-3 px-4 py-2.5 border-b border-outline-variant/10 bg-surface-container-high/50">
         <span aria-hidden />
         <Header label="Title" sortKey="name" sortBy={sortBy} onSortBy={onSortBy} />
         <Header label="Category" sortBy={sortBy} onSortBy={onSortBy} />
@@ -111,7 +113,7 @@ const LibraryList: React.FC<{
                   is the real, focusable control. */}
               <div
                 onClick={() => onOpenBook(book.id)}
-                className="grid grid-cols-[3rem_minmax(0,1fr)_2.5rem] sm:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_4rem_6rem_2.5rem] md:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_4rem_4rem_6rem_2.5rem] lg:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_minmax(6rem,1.4fr)_4rem_4rem_6rem_6rem_2.5rem] items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-container-high/60 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="grid grid-cols-[3rem_minmax(0,1fr)_5.25rem] sm:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_4rem_6rem_5.25rem] md:grid-cols-[3rem_minmax(7rem,2fr)_minmax(5rem,1fr)_4rem_4rem_6rem_5.25rem] lg:grid-cols-[3rem_minmax(8rem,2fr)_minmax(5rem,1fr)_minmax(6rem,1.4fr)_4rem_4rem_6rem_6rem_5.25rem] items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-container-high/60 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 {/* Cover thumb */}
                 <div className="w-10 h-14 rounded-sm overflow-hidden bg-surface-container-highest flex items-center justify-center shrink-0">
@@ -203,6 +205,15 @@ const LibraryList: React.FC<{
                   {relativeDate(book.addedAt)}
                 </span>
 
+                <div className="flex justify-end gap-1">
+                <button
+                  onClick={(e) => { e.stopPropagation(); onAskChat(book.id); }}
+                  title={`Ask Chat about "${book.title}"`}
+                  aria-label={`Ask Chat about "${book.title}"`}
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-lg" aria-hidden>psychology</span>
+                </button>
                 {/* Delete */}
                 <button
                   onClick={(e) => {
@@ -211,10 +222,11 @@ const LibraryList: React.FC<{
                   }}
                   title={`${softDelete ? "Move" : "Delete"} "${book.title}"${softDelete ? " to the Trash" : ""}`}
                   aria-label={`${softDelete ? "Move" : "Delete"} "${book.title}"${softDelete ? " to the Trash" : ""}`}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-destructive hover:bg-error-container/20 transition-colors"
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-destructive hover:bg-error-container/20 transition-colors"
                 >
                   <span className="material-symbols-outlined text-lg" aria-hidden>delete</span>
                 </button>
+                </div>
               </div>
             </li>
           );
