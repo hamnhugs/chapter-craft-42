@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 type WakeLockSentinelLike = { release(): Promise<void>; released?: boolean };
 type NavigatorWithWakeLock = Navigator & { wakeLock?: { request(type: "screen"): Promise<WakeLockSentinelLike> } };
@@ -6,12 +6,22 @@ type NavigatorWithWakeLock = Navigator & { wakeLock?: { request(type: "screen"):
 /**
  * Keeps the screen on while `active` (Screen Wake Lock API). The browser drops
  * the lock whenever the page is hidden, so it is re-requested on return.
- * Unsupported or refused (battery saver): silently a no-op.
+ * Unsupported or refused (battery saver): optionally reports why it cannot
+ * keep the screen awake; callers that do not need a notice stay silent.
  */
-export function useWakeLock(active: boolean) {
+export function useWakeLock(active: boolean, onIssue?: (why: "unsupported" | "denied") => void) {
+  const onIssueRef = useRef(onIssue);
+  useEffect(() => {
+    onIssueRef.current = onIssue;
+  }, [onIssue]);
+
   useEffect(() => {
     const nav = navigator as NavigatorWithWakeLock;
-    if (!active || !nav.wakeLock) return;
+    if (!active) return;
+    if (!nav.wakeLock) {
+      onIssueRef.current?.("unsupported");
+      return;
+    }
     let sentinel: WakeLockSentinelLike | null = null;
     let cancelled = false;
     const acquire = async () => {
@@ -21,7 +31,7 @@ export function useWakeLock(active: boolean) {
         if (cancelled) s.release().catch(() => {});
         else sentinel = s;
       } catch {
-        /* refused: the screen may dim as usual */
+        onIssueRef.current?.("denied");
       }
     };
     const onVisible = () => { if (document.visibilityState === "visible") acquire(); };
