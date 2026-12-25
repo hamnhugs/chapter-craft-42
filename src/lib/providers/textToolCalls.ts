@@ -206,6 +206,8 @@ const RECOVERY_ALLOWED = [
   // SELECT); serves verbatim fenced excerpts of the user's own books.
   // Writes nothing, changes no scope.
   "search_book_text",
+  // Reads the on-device index; writes nothing, changes no scope.
+  "search_by_meaning",
   // read_span is DELIBERATELY ABSENT despite being a reading tool: each
   // dereference bumps the card's vibrancy — a DB write that changes what
   // later turns retrieve and rank. That fails both membership rules above,

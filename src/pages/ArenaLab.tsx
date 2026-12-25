@@ -10,6 +10,7 @@ import type { BookFolder } from "@/lib/bookFolders";
 import WikiLibrary from "@/components/WikiLibrary";
 import PaperLab from "./PaperLab";
 import WormLab from "./WormLab";
+import WormholeLab from "./WormholeLab";
 import WikiPanel from "@/components/WikiPanel";
 import WormCoach from "@/components/onboarding/WormCoach";
 import { openSetupWizard } from "@/components/SetupWizard";
@@ -48,6 +49,9 @@ import { saveNoteSnapshot } from "@/lib/noteMarkdown";
  *                      delete all work. `&flat` has no nesting, `&empty` none.
  *   #/arena-lab?paper  the paper-book scanning desk with a stand-in page
  *                      reader and books held in memory (pages/PaperLab.tsx).
+ *   #/arena-lab?wormholes seven short public-domain books, really read and
+ *                      searched on the device; `&live` compares pages with a
+ *                      model running in Ollama here instead of set answers.
  *   #/arena-lab?worm   the worm with its theme effect, every mood and beat
  *                      on a button (WormLab.tsx; `?seq=` scripts a still).
  *   #/arena-lab?onboarding the shell as a brand-new account sees it: the
@@ -636,6 +640,7 @@ const ArenaLab: React.FC = () => {
     }, 600);
     return () => clearTimeout(t);
   }, [hash]);
+  if (hash.includes("?wormholes")) return <WormholeLab live={hash.includes("live")} />;
   if (hash.includes("?worm")) return <WormLab />;
   if (hash.includes("?paper")) return <PaperLab resume={hash.includes("resume")} />;
   if (hash.includes("?library")) return <LibraryLab />;

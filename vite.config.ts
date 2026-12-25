@@ -41,6 +41,10 @@ const CONNECT_ORIGINS = [
   "https://huggingface.co",
   "https://cdn-lfs.huggingface.co",
   "https://cdn-lfs-us-1.huggingface.co",
+  // Where huggingface.co redirects model files to since its move off
+  // cdn-lfs (seen 2026-12-21: us.aws.cdn.hf.co). Without it every download
+  // from the page was refused in production and worked in dev.
+  "https://*.hf.co",
   "https://api.open-meteo.com", // Bookworm Studio's live Vegas sky (optional weather)
   // Equilibrium, the linked calendar: the worm reads its health and Chat's
   // `calendar` tool manages it (lib/equilibriumLink.ts). Both addresses it is
@@ -166,7 +170,11 @@ export default defineConfig(({ mode }) => ({
       {
         name: "sandbox-worker-drop-import-meta",
         enforce: "post",
-        renderChunk(code: string) {
+        renderChunk(code: string, chunk: { facadeModuleId?: string | null }) {
+          // Only the sandbox needs this. The Bookworm library worker
+          // (lib/wormholes/worker.ts) is an ordinary module worker, and the
+          // model runtime inside it uses import.meta.url for real.
+          if (!chunk.facadeModuleId?.includes("/src/sandbox/")) return null;
           const hits = code.split("import.meta.url").length - 1;
           if (hits === 0) return null;
           if (hits > 1) {
