@@ -613,8 +613,9 @@ export function useChatSettings() {
     updateStore(user?.id, partial);
   }, [user]);
 
-  const saveApiKey = useCallback((key: string) => {
+  const saveApiKey = useCallback((key: string, quiet = false) => {
     update({ apiKey: key });
+    if (quiet) return; // the screen that asked says so itself
     if (key) toast.success("API key saved");
     else toast.success("API key removed");
   }, [update]);
@@ -782,6 +783,19 @@ export function useChatSettings() {
     }
   }, [update]);
 
+  /** Pick the model that answers in Chat, saving it to the list if it is new.
+   *  One write for both, so a failed save can never leave the active model
+   *  missing from the list every other picker chooses from. */
+  const chooseModel = useCallback((model: string) => {
+    const id = model.trim();
+    if (!id || isEmbeddingModel(id)) return;
+    const cur = getSnapshot().settings;
+    update({
+      selectedModel: id,
+      ...(cur.savedModels.includes(id) ? {} : { savedModels: [...cur.savedModels, id] }),
+    });
+  }, [update]);
+
   const removeModel = useCallback((model: string) => {
     const cur = getSnapshot().settings;
     if (cur.savedModels.length <= 1) { toast.error("You need at least one model"); return; }
@@ -882,6 +896,7 @@ export function useChatSettings() {
     },
     setChatToolPermissions: (perms: Record<string, boolean>) => update({ chatToolPermissions: perms }),
     addModel,
+    chooseModel,
     removeModel,
     setNewModelInput: undefined, // handled in component
   };

@@ -1,17 +1,12 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Loader2, Check, ExternalLink } from "lucide-react";
+import { Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { useChatSettings } from "@/hooks/useChatSettings";
-import { supabase } from "@/integrations/supabase/client";
-import {
-  startOpenRouterConnect,
-  completeOpenRouterConnect,
-  testOpenRouterKey,
-  looksLikeOpenRouterKey,
-} from "@/lib/openrouterAuth";
+import ConnectOpenRouter from "@/components/model-picker/ConnectOpenRouter";
+import { openModelPicker } from "@/lib/modelPickerNav";
 import { useConsentResolved } from "@/components/WelcomeGate";
 import { fetchCatalog, isFreeModel, type ORModel } from "@/lib/openrouterCatalog";
 import { namespacedNvidiaId, NVIDIA_FEATURED, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
@@ -68,36 +63,12 @@ const SetupWizard: React.FC = () => {
   const consentResolved = useConsentResolved();
   const { apiKey, nvidiaKeyLast4, savedModels, selectedModel, addModel, saveApiKey, saveNvidiaKey, loaded: settingsLoaded } = useChatSettings();
 
-  const [keyDraft, setKeyDraft] = useState("");
   const [nvidiaDraft, setNvidiaDraft] = useState("");
   const [showNvidia, setShowNvidia] = useState(false);
   useEffect(() => { if (nvidiaKeyLast4) setNvidiaDraft(""); }, [nvidiaKeyLast4]);
   const nvidiaOnly = !!nvidiaKeyLast4 && !apiKey;
-  const [testing, setTesting] = useState(false);
-  const [connecting, setConnecting] = useState(false);
-  const [popupMode, setPopupMode] = useState(false);
-  const [checkingRemote, setCheckingRemote] = useState(false);
-  const [showManual, setShowManual] = useState(false);
   const [picks, setPicks] = useState<ORModel[] | null>(null);
   const autoOpenedRef = useRef(false);
-
-  // Finish the OAuth round trip if OpenRouter just redirected back with a code.
-  useEffect(() => {
-    void (async () => {
-      try {
-        const key = await completeOpenRouterConnect();
-        if (key) {
-          saveApiKey(key);
-          toast.success("OpenRouter connected — you're ready to chat");
-          openSetupWizard(1);
-        }
-      } catch (err: any) {
-        toast.error(err.message || "Connection failed — try again");
-        openSetupWizard(1);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // First login with no key configured → offer the walkthrough once.
   // Waits for the privacy/welcome gate so the two dialogs never stack.
@@ -135,61 +106,6 @@ const SetupWizard: React.FC = () => {
   const close = (markDone: boolean) => {
     if (markDone) localStorage.setItem(DONE_KEY, "1");
     setWizState({ open: false, step: 0 });
-  };
-
-  const handleConnect = async () => {
-    setConnecting(true);
-    try {
-      const mode = await startOpenRouterConnect();
-      if (mode === "popup") {
-        setPopupMode(true);
-        setConnecting(false);
-      }
-      // "redirected" — this window is navigating away; nothing more to do.
-    } catch {
-      setConnecting(false);
-      toast.error("Couldn't open OpenRouter — use the manual steps below.");
-      setShowManual(true);
-    }
-  };
-
-  // Popup flow: the other tab saved the key to the account; pull it in here.
-  const handleCheckRemote = async () => {
-    if (!user) return;
-    setCheckingRemote(true);
-    try {
-      const { data } = await supabase
-        .from("user_settings")
-        .select("openrouter_api_key")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      const k = (data as any)?.openrouter_api_key || "";
-      if (k) {
-        saveApiKey(k);
-        toast.success("Connected!");
-      } else {
-        toast.error("No key found yet — finish connecting in the other tab first.");
-      }
-    } finally {
-      setCheckingRemote(false);
-    }
-  };
-
-  const handleManualSave = async () => {
-    const key = keyDraft.trim();
-    if (!looksLikeOpenRouterKey(key)) {
-      toast.error('That doesn\'t look like an OpenRouter key — it starts with "sk-or-".');
-      return;
-    }
-    setTesting(true);
-    const result = await testOpenRouterKey(key);
-    setTesting(false);
-    if (!result.ok) {
-      toast.error(result.error || "Key check failed");
-      return;
-    }
-    saveApiKey(key);
-    setKeyDraft("");
   };
 
   // Saving an NVIDIA key during setup must leave the user with a model they
@@ -277,58 +193,7 @@ const SetupWizard: React.FC = () => {
                 <span className="text-sm text-foreground">You're connected — your OpenRouter key is saved.</span>
               </div>
             ) : (
-              <>
-                <Button size="lg" className="w-full gap-2" onClick={handleConnect} disabled={connecting}>
-                  {connecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
-                  Connect with OpenRouter
-                </Button>
-                <p className="text-[11px] text-on-surface-variant text-center -mt-2">
-                  Opens openrouter.ai — sign in (or create a free account) and a key is made for you automatically.
-                </p>
-                {popupMode && (
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-high text-xs text-on-surface-variant">
-                    <span>Finished connecting in the other tab?</span>
-                    <Button size="sm" variant="outline" onClick={handleCheckRemote} disabled={checkingRemote}>
-                      {checkingRemote ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Check connection"}
-                    </Button>
-                  </div>
-                )}
-
-                <button
-                  onClick={() => setShowManual((v) => !v)}
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
-                  {showManual ? "Hide manual setup" : "Prefer to paste a key yourself?"}
-                </button>
-                {showManual && (
-                  <div className="space-y-2 p-3 rounded-xl bg-surface-container-high text-xs text-on-surface-variant">
-                    <ol className="list-decimal list-inside space-y-1">
-                      <li>
-                        Create a free account at{" "}
-                        <a href="https://openrouter.ai" target="_blank" rel="noreferrer" className="text-primary underline">openrouter.ai</a>
-                      </li>
-                      <li>
-                        Open{" "}
-                        <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-primary underline">openrouter.ai/keys</a>{" "}
-                        and press <strong>Create Key</strong> (name it "Bookworm Studio")
-                      </li>
-                      <li>Copy the key and paste it here:</li>
-                    </ol>
-                    <div className="flex gap-2">
-                      <input
-                        type="password"
-                        value={keyDraft}
-                        onChange={(e) => setKeyDraft(e.target.value)}
-                        placeholder="sk-or-v1-…"
-                        className="flex-1 bg-surface-container-highest border-none rounded-lg text-sm py-2 px-3 focus:ring-1 focus:ring-primary/40"
-                      />
-                      <Button size="sm" onClick={handleManualSave} disabled={testing || !keyDraft.trim()}>
-                        {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Save & test"}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </>
+              <ConnectOpenRouter embedded onKey={(key) => { saveApiKey(key, true); toast.success("OpenRouter connected. You're ready to chat"); }} />
             )}
 
             <div className="pt-1 border-t border-outline-variant/20">
@@ -446,7 +311,7 @@ const SetupWizard: React.FC = () => {
                       })}
                     </div>
                   ) : null}
-                  <Button variant="secondary" size="sm" className="w-full gap-2" onClick={() => window.open("#/models", "_blank")}>
+                  <Button variant="secondary" size="sm" className="w-full gap-2" onClick={() => openModelPicker()}>
                     <span className="material-symbols-outlined text-[18px]">leaderboard</span>
                     Browse all top models
                   </Button>
