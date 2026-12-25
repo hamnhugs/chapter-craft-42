@@ -44,7 +44,7 @@ export const Row: React.FC<{
   const [open, setOpen] = useState(false);
   return (
     <div id={id ? `set-${id}` : undefined} className="px-4 py-3 scroll-mt-4 cc-set-row">
-      <div className={stack ? "space-y-2.5" : "flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"}>
+      <div className={stack ? "space-y-2.5" : "cc-set-line"}>
         <div className="min-w-0 flex-1">
           <div className={`text-sm font-medium flex items-center gap-1 ${danger ? "text-destructive" : "text-foreground"}`}>
             <span className="min-w-0">{label}</span>
@@ -55,7 +55,7 @@ export const Row: React.FC<{
                 onClick={() => setOpen((v) => !v)}
                 aria-expanded={open}
                 aria-label="More about this setting"
-                className={`material-symbols-outlined text-[16px] leading-none rounded-full transition-colors ${
+                className={`cc-tap-32 material-symbols-outlined text-[16px] leading-none rounded-full transition-colors ${
                   open ? "text-primary" : "text-on-surface-variant/50 hover:text-primary"
                 }`}
               >
@@ -66,7 +66,7 @@ export const Row: React.FC<{
           {description && <div className="text-xs text-on-surface-variant mt-0.5 leading-snug">{description}</div>}
         </div>
         {children !== undefined && children !== null && (
-          <div className={stack ? "" : "shrink-0 flex items-center gap-2 sm:max-w-[60%]"}>{children}</div>
+          <div className={stack ? "" : "cc-set-controls"}>{children}</div>
         )}
       </div>
       {more && open && (

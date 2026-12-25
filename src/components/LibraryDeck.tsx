@@ -438,7 +438,7 @@ const BookProfileDialog: React.FC<{
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent
-        className="max-w-2xl max-h-[min(92vh,calc(100dvh-1.5rem))] overflow-y-auto p-0 gap-0"
+        className="max-w-2xl max-h-[min(92dvh,calc(100dvh-1.5rem))] overflow-y-auto p-0 gap-0"
         // Opening must not drop focus (and a focus ring) on the rename pencil.
         onOpenAutoFocus={(e) => e.preventDefault()}
       >

@@ -47,7 +47,7 @@ const fmtDateTime = (iso: string | null) => {
 };
 
 const CenterSpinner: React.FC<{ label?: string }> = ({ label }) => (
-  <div className="flex flex-col items-center justify-center h-screen text-muted-foreground gap-3">
+  <div className="flex flex-col items-center justify-center h-dvh text-muted-foreground gap-3">
     <Loader2 className="w-6 h-6 animate-spin" />
     {label && <span className="text-sm">{label}</span>}
   </div>
@@ -78,7 +78,7 @@ const AdminLogin: React.FC<{ onSuccess: () => void }> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="min-h-dvh flex items-center justify-center bg-background px-4">
       <form
         onSubmit={submit}
         className="w-full max-w-sm bg-surface-container-low border border-outline-variant/15 rounded-2xl p-8 shadow-xl"
@@ -372,7 +372,7 @@ const AdminDashboard: React.FC<{ onSignOut: () => void }> = ({ onSignOut }) => {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       {/* header */}
       <header className="sticky top-0 z-40 bg-background/85 backdrop-blur-xl border-b border-outline-variant/15">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">

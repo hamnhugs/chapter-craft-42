@@ -765,7 +765,7 @@ const SettingsPanel: React.FC = () => {
                   <select value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className={selectCls} aria-label="Chat model">
                     <ModelOptions models={savedModels.filter((m) => (!isEmbeddingModel(m) && !isBatchOnlyModel(m)) || m === selectedModel)} />
                   </select>
-                  <Button size="sm" variant="outline" className="mt-2" onClick={() => openModelPicker()}>Compare models and prices</Button>
+                  <Button size="sm" variant="outline" onClick={() => openModelPicker()}>Compare models and prices</Button>
                 </Row>
               </Group>
 

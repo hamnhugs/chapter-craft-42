@@ -92,6 +92,12 @@
   @media (pointer: fine) {
     html { font-size: 85%; }
   }
+  /* Big monitors: grow back to 100% between 1600 and 2560 wide, so the app
+     isn't small print in the middle of a large screen. The % part keeps the
+     reader's own browser text size in charge. */
+  @media (pointer: fine) and (min-width: 1600px) and (min-height: 800px) {
+    html { font-size: clamp(85%, 60% + 0.25vw, 100%); }
+  }
 
   body {
     @apply bg-background text-foreground font-body antialiased;
@@ -3755,4 +3761,61 @@ html[data-ra-handsfree] [data-mobile-nav] {
   --shiki-token-comment: hsl(var(--on-surface-variant) / 0.85);
   --shiki-token-punctuation: hsl(var(--foreground) / 0.75);
   --shiki-token-link: hsl(var(--primary));
+}
+
+
+/* ── Screen fit (docs/screen-fit/README.md) ────────────────────────────────
+   Icons are words until the icon font arrives ("psychology"), wide enough to
+   run over their labels and push a phone screen sideways. Until main.tsx says
+   the font is in, each one is an empty box of its final size. */
+:root:not(.cc-icons-ready) .material-symbols-outlined:not(button) {
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Popups: an unbroken link or name wraps rather than widening its box. */
+.cc-dialog, .cc-sheet, .cc-menu { overflow-wrap: break-word; }
+
+/* Very short windows (a phone sideways with its keyboard up, 400% zoom): a
+   pinned header and footer leave a slot too thin to use between them, so the
+   popup scrolls as one piece instead. */
+@media (max-height: 359.98px) {
+  .cc-dialog.cc-dialog, .cc-sheet.cc-sheet { overflow-y: auto; }
+  .cc-dialog > *, .cc-sheet > * { flex-shrink: 0; }
+  :is(.cc-dialog, .cc-sheet) > .overflow-y-auto { flex: none; overflow: visible; max-height: none; }
+}
+@media (max-height: 479.98px) {
+  .cc-card-menu.cc-card-menu { max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
+}
+
+/* A settings row lays itself out by its own width, not the window's: beside
+   the section list it has far less room than the window suggests. */
+.cc-set-row { container: setrow / inline-size; }
+.cc-set-line { display: flex; flex-direction: column; gap: 0.5rem; }
+.cc-set-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; }
+.cc-set-controls > select { max-width: 100%; }
+@container setrow (min-width: 30rem) {
+  .cc-set-line { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
+  .cc-set-controls { flex: none; justify-content: flex-end; max-width: 60%; }
+}
+
+/* YouTube importer (VideoTranscript): sized by the dialog it sits in. */
+.cc-yt { container: yt / inline-size; }
+.cc-yt-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
+.cc-yt-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+/* Status colours lean on the theme's own ink, so they read on light and dark. */
+.cc-yt-done { color: color-mix(in oklab, #22c55e 55%, hsl(var(--foreground))); }
+.cc-yt-failed { color: color-mix(in oklab, #ef4444 60%, hsl(var(--foreground))); }
+.cc-yt-wait { color: color-mix(in oklab, #eab308 50%, hsl(var(--foreground))); }
+@container yt (min-width: 26rem) {
+  .cc-yt-form { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* Touch: no button smaller than 24x24 (WCAG 2.2, 2.5.8), whatever its icon or
+   text measures. Links inside a sentence are exempt and stay on the line.
+   :where() so any size a component sets itself still wins. */
+@media (hover: none) {
+  :where(button:not(.underline), [role="button"]) { min-width: 24px; min-height: 24px; }
 }

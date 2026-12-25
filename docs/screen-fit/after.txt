@@ -1,0 +1,19 @@
+library | Admin (screen) | tiny-target | a "Full admin dashboard" | 412x915(140x16) 640x360(140x16) 768x1024(140x16) 844x390(140x16)
+library | Settings (screen) | tiny-target | button "add it" | 640x360(32x17) 768x1024(32x17) 844x390(32x17)
+lab-library | Notes on the Synthesis of Form — Volume, level | popup-outside | div "Actions for Notes on the Synthesis of For | 320x568(-15,291,-167,-158)
+lab-library | Notes on the Synthesis of Form — Volume, level | control-off-side | button "info Info" | 320x568(6)
+lab-library | Notes on the Synthesis of Form — Volume, level | control-off-side | button "auto_storiesContinue" | 320x568(6)
+admin-page | (screen) | tiny-target | a "App" | 320x568(48x20) 360x640(48x20) 412x915(48x20) 640x360(48x20) +2
+memory-guide | (screen) | tiny-target | a "Back" | 320x568(58x20) 360x640(58x20) 412x915(58x20) 640x360(58x20) +2
+settings | (screen) | tiny-target | button "add it" | 640x360(32x17) 768x1024(32x17) 844x390(32x17)
+settings | imageImages & videochevron_right (screen) | tiny-target | a "Browse the image-model explorer →" | 320x568(244x16) 360x640(284x16) 412x915(336x16) 640x360(340x16) +2
+settings | imageImages & videochevron_right (screen) | tiny-target | a "Create a key at fal.ai →" | 320x568(124x17) 360x640(124x17) 412x915(124x17) 640x360(124x17) +2
+settings | imageImages & videochevron_right (screen) | tiny-target | button "Models" | 320x568(42x16) 360x640(42x16) 412x915(42x16) 640x360(42x16) +2
+settings | travel_exploreResearchchevron_right (screen) | tiny-target | button "Models" | 320x568(42x16) 360x640(42x16) 412x915(42x16) 640x360(42x16) +2
+admin-tab | (screen) | tiny-target | a "Full admin dashboard" | 412x915(140x16) 640x360(140x16) 768x1024(140x16) 844x390(140x16)
+models | (screen) | tiny-target | a "Back to Bookworm" | 320x568(148x20) 360x640(148x20) 412x915(148x20) 640x360(148x20) +2
+chat | key Set API Key (screen) | tiny-target | button "add it" | 320x568(32x17) 360x640(32x17) 412x915(32x17) 640x360(32x17) +2
+lab-richchat | (screen) | squeezed | div "Conversation with The Librarian" | 1280x256(63 of 910)
+lab-tables | (screen) | squeezed | div "Conversation with The Librarian" | 1280x256(63 of 980)
+lab-widgets | (screen) | squeezed | div "Conversation with The Librarian" | 1280x256(63 of 701)
+108 views; {'tiny-target': 62, 'popup-outside': 1, 'control-off-side': 2, 'squeezed': 3} ; 14 triggers not reached

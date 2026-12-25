@@ -122,7 +122,7 @@ const ModelExplorer: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background overflow-y-auto">
+    <div className="min-h-dvh bg-background overflow-y-auto">
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 pb-24">
         <Link
           to="/"
