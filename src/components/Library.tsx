@@ -1,3 +1,4 @@
+import { firstBook, useFirstBook } from "@/lib/setupNav";
 import { holdReloads, lazyFresh } from "@/lib/lazyFresh";
 import { paperSession } from "@/lib/paperSession";
 import VaultDropzone, { VaultDropOverlay, dragCarriesBooks } from "@/components/VaultDropzone";
@@ -138,7 +139,7 @@ const OTHER_VIEWS: { id: ViewMode; icon: string; label: string; hint: string }[]
 
 const Library: React.FC = () => {
   const { books, addBook, setBookCover, removeBook, trashAvailable, trashedBooks, trashLoading, refreshTrash, restoreBook, purgeBook, emptyTrash, updateBookTitle, updateBookTags, addChapter, removeChapter, loadBookFile, applyChapterGists, applyBookSummary, loadChapterText,
-    shelves, toggleBookShelf, booksLoading, booksError, retryLoadBooks, loadFocus, setActiveTab } = useApp();
+    shelves, toggleBookShelf, booksLoading, booksError, retryLoadBooks, loadFocus, setActiveTab, addChapters } = useApp();
   // Reading is not a question about notebooks. Opening a book from here opens
   // the reader and leaves what Chat has loaded alone; taking something to
   // Chat is its own button ("Ask Chat") on a book and on a shelf.
@@ -612,7 +613,31 @@ const Library: React.FC = () => {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (files) await takeFiles(files);
+  };
+
+  /** A book the walkthrough handed over is ready once Chat can read it. */
+  const readyForSetup = async (bookId: string | undefined, sentFile: File | undefined, chaptersComing: boolean) => {
+    if (!bookId) { firstBook.set({ phase: "failed", why: "upload" }); return; }
+    const find = () => booksRef.current.find((b) => b.id === bookId);
+    // Chapter detection writes the text Chat reads. It is not worth more than
+    // a minute of anyone's first visit; a slow one finishes behind Chat.
+    for (let i = 0; chaptersComing && i < 120 && !find()?.chapters.length; i++) {
+      const job = structureJobs.get(bookId);
+      if (job?.status === "error" || job?.status === "done") break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const job = structureJobs.get(bookId)?.status;
+    if (sentFile && !find()?.chapters.length && job !== "running" && job !== "queued") {
+      try {
+        const { plainChapters } = await import("@/lib/plainChapters");
+        await addChapters(bookId, await plainChapters(sentFile));
+      } catch (e) { console.warn("The first book's text could not be read:", e); }
+    }
+    firstBook.set({ phase: "ready", bookId, title: find()?.title ?? sentFile?.name ?? "" });
+  };
+
+  const takeFiles = async (files: FileList | File[], forSetup = false) => {
 
     const selectedFiles = Array.from(files);
     const supportedFiles = selectedFiles.filter(isSupportedDocument);
@@ -630,6 +655,7 @@ const Library: React.FC = () => {
     }
 
     if (supportedFiles.length === 0) {
+      if (forSetup) firstBook.set({ phase: "failed", why: "type" });
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -654,6 +680,8 @@ const Library: React.FC = () => {
 
     /** Books handed to chapter detection; these are tagged when it finishes. */
     const structuring = new Set<string>();
+    /** Each book's file as it went up (an EPUB goes up as a PDF). */
+    const sent = new Map<string, File>();
     const processQueueItem = async (item: { id: string; file: File }) => {
       const isEpub = item.file.name.toLowerCase().endsWith(".epub");
       let fileToUpload = item.file;
@@ -721,6 +749,7 @@ const Library: React.FC = () => {
           const finalBookId = await addBook(newBook, fileToUpload);
           updateUploadState(item.id, { status: "success", attempts: attempt, error: undefined });
           addedIds.push(finalBookId);
+          sent.set(finalBookId, fileToUpload);
           uploaded = true;
           // Cover: page one, stored beside the book. Not awaited — a cover
           // arriving a second late must not hold up the next file.
@@ -734,7 +763,8 @@ const Library: React.FC = () => {
           const isPdfUpload = fileToUpload.name.toLowerCase().endsWith(".pdf");
           // Auto-chapterize is a Pro feature (also enforced in the edge function).
           if (planLoaded && !isPaid) {
-            if (isPdfUpload) {
+            // Not in the middle of someone's first minute here.
+            if (isPdfUpload && !forSetup) {
               toast("Auto-chapterize is a Pro feature — upgrade to detect chapters automatically.", { id: "auto-structure-pro" });
             }
           } else if (isPdfUpload && (!priorBook || priorBook.chapters.length === 0)) {
@@ -791,10 +821,21 @@ const Library: React.FC = () => {
 
     setIsUploading(false);
     setJustAdded(addedIds);
+    if (forSetup) void readyForSetup(addedIds[0], sent.get(addedIds[0]), structuring.has(addedIds[0]));
     // Books with no chapter run ahead of them are tagged now, from the title.
     void autoTagArrivals(addedIds.filter((id) => !structuring.has(id)));
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
+
+  const handed = useFirstBook();
+  const takeRef = useRef(takeFiles);
+  takeRef.current = takeFiles;
+  useEffect(() => {
+    if (handed.phase !== "handed") return;
+    const { files } = handed;
+    firstBook.set({ phase: "reading", name: files[0]?.name ?? "" });
+    void takeRef.current(files, true);
+  }, [handed]);
 
   /**
    * File the batch that just landed.

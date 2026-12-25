@@ -2,7 +2,7 @@
 // and how far along the getting-started list is.
 //
 // Three pieces share it (docs/onboarding-and-notebooks.md):
-//   SetupWizard      three screens, once, on first sign-in
+//   SetupWizard      the walkthrough, once, on first sign-in
 //   GettingStarted   the four-step list in the top bar
 //   WormCoach        Bookworm explaining each tab the first time it is opened
 //
@@ -24,6 +24,9 @@ export interface OnboardingState {
   /** Sticky progress the app can't re-derive later. */
   askedCounsel: boolean;
   openedNotebook: boolean;
+  /** The walkthrough: "open" from the moment it starts until it is finished or
+   *  closed, so a page that reloads half way picks it up again. */
+  setup?: "open" | "done";
 }
 
 const fresh = (active: boolean): OnboardingState => ({
@@ -95,6 +98,10 @@ export function noteProgress(what: "askedCounsel" | "openedNotebook") {
   if (state && !state[what]) update({ [what]: true });
 }
 
+export function noteSetup(setup: "open" | "done") {
+  if (state && state.setup !== setup) update({ setup });
+}
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => { listeners.delete(l); };
@@ -135,7 +142,8 @@ export interface ChecklistItem {
 }
 
 export interface ChecklistFacts {
-  hasAiKey: boolean;
+  /** Signed in to a provider AND a model chosen: either alone answers nothing. */
+  hasBrain: boolean;
   bookCount: number;
   askedCounsel: boolean;
   openedNotebook: boolean;
@@ -144,10 +152,10 @@ export interface ChecklistFacts {
 /** The getting-started list, in the order the app's loop runs. */
 export function buildChecklist(f: ChecklistFacts): ChecklistItem[] {
   return [
-    { id: "ai", label: "Connect an AI", hint: "About a minute. There are free ones.", done: f.hasAiKey },
-    { id: "book", label: "Add your first book", hint: "A PDF or EPUB, or a YouTube link.", done: f.bookCount > 0 },
-    { id: "ask", label: "Ask Chat about it", hint: "Any question, typed or spoken.", done: f.askedCounsel },
-    { id: "notebook", label: "Open your notebook", hint: "See what was worth keeping.", done: f.openedNotebook },
+    { id: "ai", label: "Wake me up", hint: "Sign in and pick a brain. It can be free.", done: f.hasBrain },
+    { id: "book", label: "Add a book", hint: "A file you have, or a YouTube link.", done: f.bookCount > 0 },
+    { id: "ask", label: "Ask me about it", hint: "Type it or say it.", done: f.askedCounsel },
+    { id: "notebook", label: "Open your notebook", hint: "See what I saved for you.", done: f.openedNotebook },
   ];
 }
 

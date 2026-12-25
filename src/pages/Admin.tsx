@@ -175,8 +175,8 @@ const VisitChart: React.FC<{ userId: string }> = ({ userId }) => {
 /* edit-settings dialog                                               */
 /* ------------------------------------------------------------------ */
 const FIELD_DEFS: { key: keyof EditForm; label: string; secret?: boolean; placeholder?: string }[] = [
-  { key: "selectedModel", label: "Active chat model", placeholder: "e.g. google/gemini-2.5-flash" },
-  { key: "deepResearchModel", label: "Deep research model", placeholder: "e.g. google/gemini-2.5-pro" },
+  { key: "selectedModel", label: "Active chat model", placeholder: "e.g. google/gemini-3.5-flash" },
+  { key: "deepResearchModel", label: "Deep research model", placeholder: "e.g. google/gemini-3.5-flash" },
   { key: "voiceModel", label: "Voice model (blank = same as chat)", placeholder: "optional" },
   { key: "wikiModel", label: "Notes model — tidy-ups and health checks (blank = default)", placeholder: "optional" },
   { key: "openrouterApiKey", label: "OpenRouter API key", secret: true, placeholder: "sk-or-..." },

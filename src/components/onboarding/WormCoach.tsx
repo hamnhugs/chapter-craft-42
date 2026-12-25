@@ -6,7 +6,8 @@ import { useWormHealth } from "@/lib/equilibriumLink";
 import { useApp } from "@/context/AppContext";
 import { markTipSeen, muteTips, noteProgress, pendingTip, useOnboarding, type TipId } from "@/lib/onboarding";
 import { TAB_TIPS } from "@/lib/onboardingTips";
-import { useSetupWizardOpen } from "@/components/SetupWizard";
+import { useChat } from "@/context/ChatContext";
+import { useFirstBook, useSetup, useStarters } from "@/lib/setupNav";
 
 /**
  * Bookworm explains a tab the first time it is opened.
@@ -54,7 +55,10 @@ function measure(selector: string): Box | null {
 const WormCoach: React.FC = () => {
   const { activeTab, activeBookId } = useApp();
   const ob = useOnboarding();
-  const wizardOpen = useSetupWizardOpen();
+  const wizardOpen = useSetup().open;
+  const starters = useStarters();
+  const adding = useFirstBook().phase !== "none";
+  const { isLoading } = useChat();
   const [tour, setTour] = useState<{ id: TipId; step: number } | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const wormHealth = useWormHealth();
@@ -67,7 +71,9 @@ const WormCoach: React.FC = () => {
   // Open the tab's tour once the tab has had a moment to draw itself.
   // The Read tour is about a book on the desk; with none open it waits (the
   // empty reader already says where books come from).
-  const waiting = wizardOpen || (activeTab === "viewer" && !activeBookId);
+  // Chat's tip is about what the answer just did, so it waits for the first
+  // one instead of covering it.
+  const waiting = wizardOpen || adding || (activeTab === "chat" && (!!starters || isLoading || !ob?.askedCounsel)) || (activeTab === "viewer" && !activeBookId);
   const due = waiting ? null : pendingTip(ob, activeTab);
   useEffect(() => {
     setTour((t) => (t && (t.id !== activeTab || wizardOpen) ? null : t));

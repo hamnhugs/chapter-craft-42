@@ -17,6 +17,6 @@
 .mp-error { color: hsl(var(--destructive)); font-weight: 600; }
 .mp-paste { display: grid; gap: 0.375rem; width: 100%; }
 .mp-paste > div { display: flex; gap: 0.5rem; }
-.mp-connect[data-embedded] { max-width: none; margin: 0; padding: 0; }
+.mp-connect .su-waitbox { display: grid; gap: 0.625rem; }
 @media (prefers-reduced-motion: no-preference) { .mp-waiting-mark { animation: mp-pulse 1.4s ease-in-out infinite; } }
 @keyframes mp-pulse { 50% { opacity: 0.3; transform: scale(0.7); } }

@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
-import { providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
+import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { excerptOf, labelOf } from "@/lib/chapterGists";
 import type { BookDocument } from "@/types/library";
@@ -148,6 +148,7 @@ export async function generateBookSummary(
   onProgress?: (msg: string) => void,
 ): Promise<BookSummaryResult> {
   // ── Pre-flight: everything that should fail BEFORE any model spend ───────
+  if (!settings.model) throw new Error(NO_MODEL_MESSAGE);
   const { adapter, provider, localId } = resolveModel(settings.model);
   if (!providerConfigured(provider, settings.keys)) {
     throw new Error(`Add your ${provider} API key in Settings to generate book summaries.`);

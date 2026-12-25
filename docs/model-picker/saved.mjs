@@ -46,12 +46,14 @@ async function run(theme) {
   try {
     await page.goto(`${ORIGIN}/#/arena-lab?chat`);
     await page.locator(".mp-chip").waitFor({ timeout: 30000 });
-    const chip = () => page.locator(".mp-chip-name").textContent();
-    const before = await chip();
+    // By id or by proper name, whichever the list has loaded for.
+    const chip = async () => (await page.locator(".mp-chip-name").textContent()).toLowerCase().replace(/\W+/g, "");
     await page.locator(".mp-chip").click();
     await page.getByRole("button", { name: "Back to the models" }).click();
     await tab("OpenRouter");
     await page.locator(".mp-row").first().waitFor();
+    await page.waitForTimeout(200);
+    const before = await chip(); // its proper name, now the list is in
     const act = page.locator(".mp-act:not([data-saved])").first();
     const added = (await act.getAttribute("aria-label")).replace("Save ", "");
     await act.click();

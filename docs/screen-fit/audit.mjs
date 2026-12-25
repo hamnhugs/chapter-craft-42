@@ -42,8 +42,9 @@ const PLACES = [
   { n: "lab-tables", hash: "#/arena-lab?tables&tab=Chat", signedOut: 1 },
   { n: "lab-widgets", hash: "#/arena-lab?widgets&tab=Chat", signedOut: 1 },
   { n: "lab-paper", hash: "#/arena-lab?paper", signedOut: 1 },
-  { n: "lab-setup1", hash: "#/arena-lab?onboarding&step=1", signedOut: 1, still: 1 },
-  { n: "lab-setup2", hash: "#/arena-lab?onboarding&step=2", signedOut: 1, still: 1 },
+  { n: "lab-setup1", hash: "#/arena-lab?onboarding&step=connect", signedOut: 1, still: 1 },
+  { n: "lab-setup1-ways", hash: "#/arena-lab?onboarding&step=connect", signedOut: 1, still: 1, prep: [`document.querySelector('.su-other summary')?.click()`] },
+  { n: "lab-setup2", hash: "#/arena-lab?onboarding&step=brain", signedOut: 1, still: 1 },
 ];
 
 const POP = `[role=dialog],[role=alertdialog],[role=menu],[role=listbox]`;
@@ -88,7 +89,7 @@ const PAGE = `(() => {
         if (q.position === 'fixed') { fixed = true; }
         if (p === root && isPop) break;
       }
-      if (!seen || +s.opacity === 0) continue;
+      if (!seen || +s.opacity === 0 || !e.checkVisibility()) continue; // also: inside a closed <details>
       for (const [k, d] of held) add(k, e, d);
       if (!sx && (R > vw + 2 || L < -2)) add(act ? 'control-off-side' : 'text-off-side', e, Math.round(Math.max(R - vw, -L)));
       if (!sy && act && (B > vh + 2 || T < -2)) add('control-off-end', e, Math.round(Math.max(B - vh, -T)));

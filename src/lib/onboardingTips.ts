@@ -1,7 +1,7 @@
 // What Bookworm says the first time each tab is opened.
 //
 // The rules these are written to (docs/onboarding-and-notebooks.md):
-//   · three steps at most — completion falls off a cliff after four
+//   · two steps at most, in words a nine-year-old can read
 //   · each step is one thing you can do right now, on this screen
 //   · a step may point at a real control (`target`, a CSS selector); when the
 //     control isn't on screen the step still reads on its own
@@ -29,91 +29,41 @@ export const TAB_TIPS: Record<TipId, TabTip> = {
   library: {
     name: "Library tour",
     steps: [
-      {
-        title: "Your books live here",
-        body: "Press Add books and pick a PDF or EPUB. Dropping a file anywhere on this page works too, and so does pasting a YouTube link.",
-        target: tourTarget("add-books"),
-      },
-      {
-        title: "Tap a card",
-        body: "A book's card opens it for reading, hands it to Chat, or puts it on a shelf.",
-      },
+      { title: "Your books live here", body: "Tap Add books and pick a file. A YouTube link works too.", target: tourTarget("add-books") },
+      { title: "Tap a book", body: "Then you can read it, or ask me about it." },
     ],
   },
   chat: {
     name: "Chat tour",
     steps: [
-      {
-        title: "Ask me anything",
-        body: "Type a question here, about a book or about anything else. I read your books so the answers can point to the page.",
-        target: tourTarget("composer"),
-      },
-      {
-        title: "I take notes as we go",
-        body: "What's worth keeping is saved to this notebook. Tap + to bring in another, or Just chat to keep nothing.",
-        target: tourTarget("counsel-notebooks"),
-      },
+      { title: "I take notes for you", body: "I save the good parts here. Tap + to use more than one notebook.", target: tourTarget("counsel-notebooks") },
     ],
   },
   viewer: {
     name: "Read tour",
     steps: [
-      {
-        title: "Your reading desk",
-        body: "I keep your place. Whenever you come back, this book opens at the page you left.",
-      },
-      {
-        title: "Select any passage",
-        body: "Drag across some text to highlight it, ask me about it, or save it as a note.",
-      },
-      {
-        title: "Jump around",
-        body: "Contents lists the chapters. Tap one to go straight there.",
-        target: tourTarget("reader-contents"),
-      },
+      { title: "I keep your place", body: "Come back any time. The book opens where you left off." },
+      { title: "Hold and drag on words", body: "You can mark them, ask me about them, or save them." },
     ],
   },
   wikis: {
     name: "Notebooks tour",
     steps: [
-      {
-        title: "One notebook per subject",
-        body: "A book, a project, a question you're chasing. Press New to start one. I fill it as we talk.",
-        target: tourTarget("new-notebook"),
-      },
-      {
-        title: "Notebooks go inside notebooks",
-        body: "Open a notebook's ⋯ menu and choose New notebook inside to keep related ones together.",
-        target: tourTarget("notebook-row-menu"),
-      },
-      {
-        title: "Find any note",
-        body: "Search looks through every notebook at once, by name and by what the notes say.",
-        target: tourTarget("notebook-search"),
-      },
+      { title: "Your notes live here", body: "Make one notebook for each thing you want to learn. Tap New to start.", target: tourTarget("new-notebook") },
+      { title: "Find any note", body: "Type a word here. I look in all of your notebooks.", target: tourTarget("notebook-search") },
     ],
   },
   wiki: {
     name: "Notebook tour",
     steps: [
-      {
-        title: "Notes that know their page",
-        body: "Each note links back to the page it came from. Tap a note to read it, edit it, or jump to the source.",
-      },
-      {
-        title: "Three questions a day",
-        body: "Daily recall asks you about three notes, so what you read stays with you.",
-        target: tourTarget("daily-recall"),
-      },
+      { title: "Tap a note", body: "Read it, change it, or jump to its page in the book." },
+      { title: "Three questions a day", body: "I ask about your notes, so they stay in your head.", target: tourTarget("daily-recall") },
     ],
   },
   settings: {
     name: "Settings tour",
     steps: [
-      {
-        title: "Nothing here is required",
-        body: "AI keys, models, voices and themes are all here when you want them. To see my tips again, go to Account and press Replay.",
-      },
+      { title: "You can skip all this", body: "Look here when you want a new voice, a new look, or a new brain for me." },
     ],
   },
 };

@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
-import { providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
+import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { cleanSummary } from "@/lib/bookSummary";
 import { labelOf } from "@/lib/chapterGists";
@@ -89,6 +89,7 @@ export async function generateShelfDigest(
   settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string } },
   onProgress?: (msg: string) => void,
 ): Promise<ShelfDigestResult> {
+  if (!settings.model) throw new Error(NO_MODEL_MESSAGE);
   const { adapter, provider, localId } = resolveModel(settings.model);
   if (!providerConfigured(provider, settings.keys)) {
     throw new Error(`Add your ${provider} API key in Settings to generate shelf digests.`);

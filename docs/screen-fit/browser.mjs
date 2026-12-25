@@ -26,7 +26,7 @@ const announcements = [{ id: uuid(500), kind: "welcome", title: "Welcome to Book
 
 export const MIN = {
   books, chapters, wikis, knowledge_entries: notes, video_jobs: videoJobs,
-  user_settings: [{ user_id: UID, selected_model: "google/gemini-2.5-flash", saved_models: ["google/gemini-2.5-flash", "deepseek/deepseek-v4.1-flash"] }],
+  user_settings: [{ user_id: UID, selected_model: "google/gemini-3.5-flash", saved_models: ["google/gemini-3.5-flash", "deepseek/deepseek-v4.1-flash"] }],
   book_folders: ["Philosophy", "To read this winter, by the fire", "Work"].map((name, i) => ({ id: uuid(600 + i), user_id: UID, name, created_at: ago(i), position: i })),
   book_shelf_members: books.slice(0, 5).map((b, i) => ({ book_id: b.id, folder_id: uuid(600 + (i % 3)), user_id: UID })),
   wiki_chains: [{ id: uuid(700), user_id: UID, name: "Morning set", created_at: ago(1) }],

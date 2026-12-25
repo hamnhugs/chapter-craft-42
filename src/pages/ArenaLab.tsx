@@ -6,6 +6,7 @@ import { saveLastPage } from "@/hooks/useReaderPrefs";
 import { dayKey, readingLog } from "@/lib/readingLog";
 import { AppContext, useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
+import { useChatSettings } from "@/hooks/useChatSettings";
 import type { BookFolder } from "@/lib/bookFolders";
 import WikiLibrary from "@/components/WikiLibrary";
 import PaperLab from "./PaperLab";
@@ -13,7 +14,7 @@ import WormLab from "./WormLab";
 import WormholeLab from "./WormholeLab";
 import WikiPanel from "@/components/WikiPanel";
 import WormCoach from "@/components/onboarding/WormCoach";
-import { openSetupWizard } from "@/components/SetupWizard";
+import { openSetup, type SetupStep } from "@/lib/setupNav";
 import { beginOnboarding, replayOnboarding } from "@/lib/onboarding";
 import type { NotebookStore, WikiWithStats } from "@/lib/wikisApi";
 import { setLabNotes, type KnowledgeEntry } from "@/lib/knowledgeApi";
@@ -314,7 +315,10 @@ The entropy itself is \`H = -Σ p log p\`. See [the paper](https://example.com) 
 /** `?chat` — the Chat tab with a reply already on it. */
 const ChatLab: React.FC = () => {
   const { injectDisplayMessage } = useChat();
+  const { chooseModel } = useChatSettings();
   useEffect(() => {
+    // The app has no built-in model, so the lab picks one, as a reader would.
+    chooseModel("google/gemini-3.5-flash");
     injectDisplayMessage("Good evening. Which book shall we open?");
     const t = setTimeout(() => injectDisplayMessage(SAMPLE_REPLY), 50);
     return () => clearTimeout(t);
@@ -625,7 +629,7 @@ const OnboardingLab: React.FC = () => {
     const hash = window.location.hash;
     beginOnboarding("lab", "new");
     replayOnboarding();
-    if (!hash.includes("tips")) openSetupWizard(Number(/step=(\d)/.exec(hash)?.[1] ?? 0));
+    if (!hash.includes("tips")) openSetup((/step=(\w+)/.exec(hash)?.[1] as SetupStep) ?? null);
   }, []);
   return <Index />;
 };
