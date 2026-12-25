@@ -139,6 +139,8 @@ const INK_HINT = "#4A3A33";
 
 interface Props {
   active: boolean; // hands-free on
+  /** Untouched this long before it comes down. */
+  idleMs?: number;
   state: string;   // hands-free FSM state, for the dim status glyph
   /** The line being spoken, heard or asked — shown under the worm. */
   caption?: PocketCaption | null;
@@ -153,7 +155,7 @@ interface Props {
   onArmedChange?: (armed: boolean) => void;
 }
 
-const PocketScreen: React.FC<Props> = ({ active, state, caption = null, wormEnabled = true, voiceSource, speakChunk = null, onArmedChange }) => {
+const PocketScreen: React.FC<Props> = ({ active, idleMs = IDLE_ARM_MS, state, caption = null, wormEnabled = true, voiceSource, speakChunk = null, onArmedChange }) => {
   const [armed, setArmed] = useState(false);
   const idleTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef(0);
@@ -172,7 +174,7 @@ const PocketScreen: React.FC<Props> = ({ active, state, caption = null, wormEnab
     if (armed) return; // already guarding; nothing to schedule
     const rearm = () => {
       if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
-      idleTimerRef.current = window.setTimeout(() => setArmed(true), IDLE_ARM_MS);
+      idleTimerRef.current = window.setTimeout(() => setArmed(true), idleMs);
     };
     rearm();
     window.addEventListener("pointerdown", rearm, { passive: true });
@@ -182,7 +184,7 @@ const PocketScreen: React.FC<Props> = ({ active, state, caption = null, wormEnab
       window.removeEventListener("scroll", rearm, { capture: true } as EventListenerOptions);
       if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
     };
-  }, [active, touch, armed]);
+  }, [active, touch, armed, idleMs]);
 
   const guarding = active && touch && armed;
 

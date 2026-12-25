@@ -3,6 +3,9 @@ import { toast } from "sonner";
 import type { SpeakEndReason } from "@/hooks/useReadAloud";
 import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { isNativeShell, nativeHandsFree, onNative } from "@/lib/nativeShell";
+import { listenForTurn, type TurnListener } from "@/lib/turnListener";
+import { readPatience, turnWaitMs } from "@/lib/turnEnd";
+import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
 
 // Hands-free voice conversation, modeled as an explicit finite-state machine.
 //
@@ -21,8 +24,13 @@ import { isNativeShell, nativeHandsFree, onNative } from "@/lib/nativeShell";
 //     engine — incl. the PDF reader — and unpaused audio elements), deferring
 //     in 300ms steps with a 20s safety valve. Transcripts arriving outside
 //     the listening state are discarded as a backstop.
-//   • Per-utterance recognition (continuous = false) lets the browser's own
-//     endpointing close each turn — no fragile silence timers.
+//   • A PAUSE IS NOT THE END: the browser closing a recogniser used to end the
+//     turn, so a breath mid-sentence was sent as a message. lib/turnListener
+//     keeps the words across recognisers and lib/turnEnd decides, from the
+//     words, how much quiet means "finished".
+//   • IT OUTLIVES THE CHAT SCREEN: the session belongs to VoiceProvider
+//     (context/VoiceContext.tsx), above the tabs. It used to live in ChatPanel,
+//     so the AI opening a notebook unmounted it and killed the conversation.
 //   • Toggling hands-free OFF closes the MIC, not the voice (the
 //     Gemini/ChatGPT convention) — an in-flight reply keeps playing and is
 //     never replayed; the speaker button / Read Aloud toggle silence it.
@@ -63,6 +71,11 @@ interface UseHandsFreeOpts {
    *  `ctl.endSession()` ends hands-free once that reply has been spoken —
    *  how the model honours "that's all, stop listening". */
   onUtterance: (text: string, ctl: { endSession: () => void }) => Promise<string>;
+  /** Obey a command on the spot ("switch to the chat tab"). Returns what to
+   *  say ("" for nothing), or null when it is a message for the model.
+   *  `isCommand` is the same test without doing anything. */
+  localCommand?: (text: string) => string | null;
+  isCommand?: (text: string) => boolean;
   /** Speak the reply; onDone settles exactly once on every terminal path. */
   speak: (text: string, opts?: { onDone?: (r: { reason: SpeakEndReason }) => void }) => void;
   /** Stop any in-flight speech (settles its session "stopped"). */
@@ -81,7 +94,14 @@ const POST_TTS_COOLDOWN_MS = 700; // speaker-tail guard after REAL audio end (in
 const BARGE_GRACE_MS = 900;       // ignore the assistant's opening words so they don't self-trigger
 const LISTEN_RETRY_MS = 300;      // re-check interval while audio is still audible
 const LISTEN_DEFER_MAX_MS = 20000; // safety valve: never defer the mic forever
+const COMMAND_WAIT_MS = 700;      // "stop hands-free", "go to chat": whole as said, so barely wait
+const DEAD_MIC_RETRY_MS = 900;    // a recogniser that closed at once: don't hammer it (Android beeps each time)
+const VERIFY_GIVE_UP_MS = 4000;   // barge-in: no words by now = a cough, carry on talking
 const SILENCE_STOP_MS = 5 * 60_000; // hands-free ends itself after this much total quiet
+
+const UA = typeof navigator !== "undefined" ? navigator.userAgent : "";
+const IS_ANDROID_WEB = /android/i.test(UA) && !isNativeShell;
+const IS_IOS = /iphone|ipad|ipod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
 
 // Lazy-loaded VAD (only when barge-in is enabled) — kept off the main bundle.
 const VAD_BASE = "https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.22/dist/";
@@ -148,7 +168,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const [state, setState] = useState<HandsFreeState>("idle");
   const [interim, setInterim] = useState("");
 
-  const recRef = useRef<any>(null);
+  const recRef = useRef<TurnListener | null>(null);
   const activeRef = useRef(false);
   const busyRef = useRef(false); // true while thinking or speaking (recognizer must stay closed)
   // Session generation: bumped by stopAll. A turn captured under an older
@@ -157,7 +177,6 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   // stale turn's reply speak over the new session's open mic.
   const generationRef = useRef(0);
   const stateRef = useRef<HandsFreeState>("idle");
-  const finalRef = useRef("");
   const wakeLockRef = useRef<any>(null);
   const cooldownRef = useRef<number | null>(null);
   const deferralStartRef = useRef(0);
@@ -185,7 +204,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const scheduleListenRef = useRef<(delayMs: number) => void>(() => {});
   const handleUtteranceRef = useRef<(t: string) => void>(() => {});
   const stopAllRef = useRef<() => void>(() => {});
-  const openRecognizerRef = useRef<(onText: (text: string) => void) => boolean>(() => false);
+  const openRecognizerRef = useRef<(onText: (text: string) => void, giveUpMs?: number) => boolean>(() => false);
 
   const setFsm = useCallback((s: HandsFreeState) => {
     stateRef.current = s;
@@ -195,13 +214,8 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   }, []);
 
   const teardownRecognition = useCallback(() => {
-    const rec = recRef.current;
-    if (rec) {
-      rec.onstart = rec.onresult = rec.onerror = rec.onend = null;
-      try { rec.stop(); } catch { /* no-op */ }
-      try { rec.abort?.(); } catch { /* no-op */ }
-      recRef.current = null;
-    }
+    recRef.current?.cancel();
+    recRef.current = null;
   }, []);
 
   // ---- Barge-in VAD lifecycle -------------------------------------------
@@ -255,56 +269,40 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   }, []);
 
   // ---- Recognition ------------------------------------------------------
-  /** Open a one-shot recognizer; `onText` receives the final transcript
-   *  ("" for silence) when the browser endpoints the utterance. Used for
-   *  normal listening AND barge-in verification. */
-  const openRecognizer = useCallback((onText: (text: string) => void): boolean => {
+  /** Listen for one turn; `onText` receives all of it ("" when nobody spoke)
+   *  once the speaker is finished. Used for normal listening AND barge-in
+   *  verification. */
+  const openRecognizer = useCallback((onText: (text: string) => void, giveUpMs?: number): boolean => {
     if (!SR || recRef.current) return false;
-    finalRef.current = "";
     setInterim("");
-
-    const rec = new SR();
-    rec.continuous = false;      // one utterance per session → browser endpoints the turn
-    rec.interimResults = true;
-    rec.lang = "en-US";
-    if (localAsrAvailable) {
-      try { rec.processLocally = true; } catch { /* pre-139 Chrome */ }
-    }
-
-    rec.onstart = () => setFsm("listening");
-    rec.onresult = (e: any) => {
-      // Backstop: a transcript arriving while the assistant is audibly
-      // speaking or thinking can only be echo/stale — discard it. (The
-      // recognizer shouldn't even exist in those states.)
-      if (stateRef.current === "speaking" || stateRef.current === "thinking") return;
-      let finalText = "";
-      let interimText = "";
-      for (let i = 0; i < e.results.length; i++) {
-        const t = String(e.results[i][0]?.transcript || "");
-        if (e.results[i].isFinal) finalText += t;
-        else interimText += t;
-      }
-      if (finalText) finalRef.current = `${finalRef.current} ${finalText}`.trim();
-      if (finalText || interimText) lastActivityRef.current = Date.now();
-      setInterim(interimText);
-    };
-    rec.onerror = (e: any) => {
-      const benign = e.error === "no-speech" || e.error === "aborted" || e.error === "audio-capture";
-      if (!benign) {
-        toast.error(`Mic error: ${e.error}`);
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") stopAllRef.current();
-      }
-    };
-    rec.onend = () => {
-      recRef.current = null;
-      const text = finalRef.current.trim();
-      finalRef.current = "";
-      setInterim("");
-      onText(text);
-    };
-
-    recRef.current = rec;
-    try { rec.start(); } catch { /* start can throw if called too soon; onend retries */ }
+    const listener = listenForTurn({
+      SR,
+      waitMs: (text) =>
+        isStopHandsFreeCommand(text) || optsRef.current.isCommand?.(text)
+          ? COMMAND_WAIT_MS
+          : turnWaitMs(text, readPatience()),
+      processLocally: localAsrAvailable,
+      repeats: IS_ANDROID_WEB,
+      continuous: !IS_IOS,
+      native: isNativeShell,
+      giveUpMs,
+      onOpen: () => setFsm("listening"),
+      onText: (text) => {
+        lastActivityRef.current = Date.now();
+        setInterim(text);
+      },
+      onError: (error) => {
+        if (error === "audio-capture") return; // the mic is briefly elsewhere; retried
+        toast.error(`Mic error: ${error}`);
+        if (error === "not-allowed" || error === "service-not-allowed") stopAllRef.current();
+      },
+      onDone: (text) => {
+        recRef.current = null;
+        setInterim("");
+        onText(text);
+      },
+    });
+    recRef.current = listener;
     return true;
   }, [setFsm]);
 
@@ -317,10 +315,11 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const startListening = useCallback(() => {
     if (!activeRef.current || busyRef.current || !SR) return;
     if (recRef.current) return; // already listening (or a verifier is closing)
+    const openedAt = Date.now();
     openRecognizer((text) => {
       if (!activeRef.current) { setFsm("idle"); return; }
       if (text) handleUtteranceRef.current(text);
-      else if (!busyRef.current) scheduleListenRef.current(0); // no speech — keep listening
+      else if (!busyRef.current) scheduleListenRef.current(Date.now() - openedAt < 400 ? DEAD_MIC_RETRY_MS : 0); // no speech — keep listening
     });
   }, [openRecognizer, setFsm]);
 
@@ -338,6 +337,16 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         return;
       }
       const now = Date.now();
+      if (appAudioBusy()) {
+        // A book being read aloud, a video: known sound, for as long as it
+        // takes. No valve, or the mic would open over the narrator. It also
+        // counts as activity: listening to a chapter is not five quiet minutes.
+        deferralStartRef.current = 0;
+        lastActivityRef.current = now;
+        if (stateRef.current !== "idle") setFsm("idle");
+        cooldownRef.current = window.setTimeout(attempt, LISTEN_RETRY_MS);
+        return;
+      }
       if (optsRef.current.isAudioActive?.()) {
         if (!deferralStartRef.current) deferralStartRef.current = now;
         if (now - deferralStartRef.current < LISTEN_DEFER_MAX_MS) {
@@ -351,7 +360,16 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       startListeningRef.current();
     };
     cooldownRef.current = window.setTimeout(attempt, Math.max(0, delayMs));
-  }, []);
+  }, [setFsm]);
+
+  // Something started playing while the mic was open (Listen on the Read tab):
+  // close it, and let the gate above reopen it when the sound stops.
+  useEffect(() => onAppAudio((busy) => {
+    if (!busy || !activeRef.current || busyRef.current) return;
+    teardownRecognition();
+    setInterim("");
+    scheduleListenRef.current(0);
+  }), [teardownRecognition]);
 
   // ---- One full turn: send → speak (interruptible) → resume -------------
   const handleUtterance = useCallback(async (text: string) => {
@@ -375,7 +393,10 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     // AFTER the reply has played, so its goodbye is heard and never cut off.
     let endRequested = false;
     try {
-      const reply = await optsRef.current.onUtterance(text, { endSession: () => { endRequested = true; } });
+      const said = optsRef.current.localCommand?.(text) ?? null;
+      const reply = said !== null
+        ? said
+        : await optsRef.current.onUtterance(text, { endSession: () => { endRequested = true; } });
       // activeRef alone is not enough: hands-free may have been toggled OFF
       // and ON again while the model was thinking — activeRef is true again,
       // but this turn belongs to the dead session and must not speak its
@@ -431,7 +452,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
                   optsRef.current.resumeSpeaking?.();
                   armTimer = window.setTimeout(armBarge, 400);
                 }
-              });
+              }, VERIFY_GIVE_UP_MS);
               if (!opened) {
                 verifyingRef.current = false;
                 setFsm("speaking");

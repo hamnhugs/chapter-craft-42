@@ -1,0 +1,112 @@
+import React, { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { useApp } from "@/context/AppContext";
+import { useChat } from "@/context/ChatContext";
+import { useChatSettings } from "@/hooks/useChatSettings";
+import { useReadAloud, type ReadAloudController } from "@/hooks/useReadAloud";
+import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
+import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
+
+/**
+ * The app's voice: replies read aloud, and the hands-free conversation.
+ *
+ * It sits ABOVE the tabs on purpose. Both used to live in ChatPanel, which is
+ * only mounted while Chat is the tab on screen, so when the AI opened a
+ * notebook the panel unmounted, its cleanup ran, and hands-free was switched
+ * off mid-conversation. Here a tab change is just a tab change.
+ */
+interface VoiceApi {
+  readAloud: ReadAloudController;
+  handsFree: HandsFreeController;
+}
+
+const VoiceContext = createContext<VoiceApi | null>(null);
+
+export function useVoice(): VoiceApi {
+  const v = useContext(VoiceContext);
+  if (!v) throw new Error("useVoice needs a VoiceProvider above it");
+  return v;
+}
+
+export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { activeTab, activeBookId, setActiveTab } = useApp();
+  const { sendMessage } = useChat();
+  const { voiceModel, handsFreeTtsRate } = useChatSettings();
+  const readAloud = useReadAloud();
+  const { speak, stop, pause, resume, isAudioActive } = readAloud;
+
+  // Set in Settings. Leaving Settings changes the tab, which re-reads it.
+  const bargeIn = useMemo(
+    () => { try { return localStorage.getItem("hands_free_barge_in") === "true"; } catch { return false; } },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeTab],
+  );
+
+  // "Go back": the tab before this one.
+  const tabsRef = useRef({ now: activeTab, before: null as typeof activeTab | null });
+  if (tabsRef.current.now !== activeTab) tabsRef.current = { now: activeTab, before: tabsRef.current.now };
+
+  const readNav = (text: string): VoiceNav | null => {
+    const nav = parseVoiceNav(text, { reading: activeTab === "viewer" && !!activeBookId });
+    // Nowhere to go back to: let the model make sense of it.
+    return nav?.kind === "back" && !tabsRef.current.before ? null : nav;
+  };
+
+  const obey = (text: string): string | null => {
+    const nav = readNav(text);
+    if (!nav) return null;
+    switch (nav.kind) {
+      case "tab":
+        setActiveTab(nav.tab);
+        return TAB_SPOKEN[nav.tab];
+      case "back": {
+        const to = tabsRef.current.before!;
+        setActiveTab(to);
+        return TAB_SPOKEN[to as VoiceTab] ?? "Back.";
+      }
+      case "scroll":
+        return scrollByVoice(nav.to) ? "" : "There's nothing to scroll here.";
+      case "page":
+      case "page-number":
+        window.dispatchEvent(new CustomEvent(READER_TURN_EVENT, {
+          detail: nav.kind === "page" ? { delta: nav.delta } : { page: nav.page },
+        }));
+        return "";
+    }
+  };
+
+  const handsFree = useHandsFree({
+    // endSession lets Chat close hands-free when asked to (end_hands_free).
+    onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
+    localCommand: obey,
+    isCommand: (text) => readNav(text) !== null,
+    // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
+    speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
+    stopSpeaking: stop,
+    pauseSpeaking: pause,
+    resumeSpeaking: resume,
+    isAudioActive,
+    bargeIn,
+  });
+
+  // Wake phrase (Android app): "activate hands free mode" was heard, on any
+  // tab. The confirmation is spoken BEFORE start() so the session's first
+  // listen waits behind it (the mic gate) instead of hearing it.
+  const latest = useRef({ handsFree, speak, rate: handsFreeTtsRate });
+  latest.current = { handsFree, speak, rate: handsFreeTtsRate };
+  useEffect(() => {
+    if (!isNativeShell) return;
+    const startFromWake = () => {
+      if (!takePendingWake()) return;
+      const v = latest.current;
+      if (v.handsFree.active) return;
+      try { v.speak("Hands-free is on.", { rate: v.rate || undefined }); } catch { /* still start */ }
+      v.handsFree.start();
+    };
+    startFromWake(); // heard before the app had finished loading
+    window.addEventListener(WAKE_PHRASE_EVENT, startFromWake);
+    return () => window.removeEventListener(WAKE_PHRASE_EVENT, startFromWake);
+  }, []);
+
+  return <VoiceContext.Provider value={{ readAloud, handsFree }}>{children}</VoiceContext.Provider>;
+};

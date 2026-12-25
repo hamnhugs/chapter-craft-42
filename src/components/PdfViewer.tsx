@@ -1,3 +1,4 @@
+import { READER_TURN_EVENT } from "@/lib/voiceNav";
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -427,6 +428,19 @@ const PdfViewer: React.FC = () => {
 
   const goToPage = useCallback((page: number) => {
     setCurrentPage((p) => (page >= 1 && page <= numPages ? page : p));
+  }, [numPages]);
+
+  // "Next page", said to hands-free (lib/voiceNav.ts).
+  useEffect(() => {
+    const onTurn = (e: Event) => {
+      const d = (e as CustomEvent<{ delta?: number; page?: number }>).detail;
+      setCurrentPage((p) => {
+        const to = d?.page ?? p + (d?.delta ?? 0);
+        return to >= 1 && to <= numPages ? to : p;
+      });
+    };
+    window.addEventListener(READER_TURN_EVENT, onTurn);
+    return () => window.removeEventListener(READER_TURN_EVENT, onTurn);
   }, [numPages]);
 
   // A note's "open page" link (lib/openPassage.ts) for the book already open.
@@ -1143,7 +1157,7 @@ const PdfViewer: React.FC = () => {
     <div
       ref={setRootEl}
       className={overlay ? "fixed inset-0 z-40 flex flex-col bg-background" : "relative flex flex-col h-full animate-fade-in"}
-      style={overlay ? { height: "100dvh" } : undefined}
+      style={overlay ? { top: "var(--cc-hf-h)", height: "calc(100dvh - var(--cc-hf-h))" } : undefined}
       data-reader-focus={focused || undefined}
     >
       {/* The bar with a mouse: one row above the page. */}

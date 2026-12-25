@@ -2,6 +2,8 @@ import { lazyFresh, lazyFreshPreload, refreshOnReturn, whenIdle } from "@/lib/la
 import React, { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
 import ChatPanel from "@/components/ChatPanel";
+import HandsFreeStrip from "@/components/HandsFreeStrip";
+import { VoiceProvider } from "@/context/VoiceContext";
 import WikiQuickSwitcher from "@/components/WikiQuickSwitcher";
 import WorkspaceFilingPrompt from "@/components/WorkspaceFilingPrompt";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
@@ -153,7 +155,7 @@ const ArenaDock: React.FC<{
   );
 };
 
-const Index: React.FC = () => {
+const Shell: React.FC = () => {
   const { activeTab, setActiveTab, activeWiki, activeWikis } = useApp();
   const modelPicker = useModelPicker();
   const { isAdmin } = useIsAdmin();
@@ -164,8 +166,8 @@ const Index: React.FC = () => {
   const { themeId } = useTheme();
   const isFruitStripe = themeId === "fruit-stripe";
   useVisitTracker();
-  // "Activate hands free mode", heard on any tab (Android app only): hands-free
-  // lives in Chat, so go there — Chat starts the session when it mounts.
+  // "Activate hands free mode", heard on any tab (Android app only): go to
+  // Chat, where the conversation is. VoiceProvider starts the session.
   useEffect(() => {
     if (!isNativeShell) return;
     const onWake = () => setActiveTab("chat");
@@ -253,6 +255,7 @@ const Index: React.FC = () => {
       </header>
       {isFruitStripe && <StripeBar thickness={4} />}
       <AdBanner />
+      <HandsFreeStrip />
 
       {/* The page. `cc-dock-clearance` pads it by the dock's real height plus
           the home-indicator inset (styles/arena.css) — a flat padding once
@@ -312,5 +315,12 @@ const Index: React.FC = () => {
     </div>
   );
 };
+
+/** Voice wraps the whole shell, so hands-free outlives any one tab. */
+const Index: React.FC = () => (
+  <VoiceProvider>
+    <Shell />
+  </VoiceProvider>
+);
 
 export default Index;

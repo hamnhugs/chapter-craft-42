@@ -26,6 +26,14 @@
 :root.cc-has-dock.cc-reader-shell-hidden { --cc-dock-h: 0px; }
 :root.cc-reader-shell-hidden [data-app-header] { transform: translateY(-110%); opacity: 0; pointer-events: none; }
 :root.cc-reader-shell-hidden .cc-dock { transform: translateY(110%); opacity: 0; pointer-events: none; }
+/* Hands-free on another tab (HandsFreeStrip): an open microphone is never
+   hidden, so the full-screen reader starts below the strip, and the strip
+   takes the top of the screen when the app bar has slid away. */
+:root { --cc-hf-h: 0px; }
+:root.cc-has-hf { --cc-hf-h: 3rem; }
+:root.cc-has-hf.cc-reader-shell-hidden { --cc-hf-h: calc(3rem + env(safe-area-inset-top, 0px)); }
+.cc-hf-strip { position: relative; z-index: 45; height: 3rem; }
+:root.cc-reader-shell-hidden .cc-hf-strip { position: fixed; inset: 0 0 auto; height: var(--cc-hf-h); padding-top: env(safe-area-inset-top, 0px); }
 @media (prefers-reduced-motion: reduce) {
   [data-app-header], .cc-dock { transition: none; }
 }
