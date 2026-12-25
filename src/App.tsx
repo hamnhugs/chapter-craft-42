@@ -55,14 +55,14 @@ const queryClient = new QueryClient();
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
-  if (loading) return <div className="flex items-center justify-center h-screen text-muted-foreground">Loading…</div>;
+  if (loading) return <div className="flex items-center justify-center h-dvh text-muted-foreground">Loading…</div>;
   if (!user) return <Navigate to="/auth" replace />;
   return <>{children}</>;
 };
 
 const AuthRoute: React.FC = () => {
   const { user, loading } = useAuth();
-  if (loading) return <div className="flex items-center justify-center h-screen text-muted-foreground">Loading…</div>;
+  if (loading) return <div className="flex items-center justify-center h-dvh text-muted-foreground">Loading…</div>;
   if (user) return <Navigate to="/" replace />;
   return <Auth />;
 };
@@ -79,7 +79,7 @@ const App = () => (
           <AppProvider>
             <ChatProvider>
               {/* Fallback mirrors the ProtectedRoute loading state so chunk loads look identical */}
-              <Suspense fallback={<div className="flex items-center justify-center h-screen text-muted-foreground">Loading…</div>}>
+              <Suspense fallback={<div className="flex items-center justify-center h-dvh text-muted-foreground">Loading…</div>}>
               <Routes>
                 <Route path="/auth" element={<AuthRoute />} />
                 {/* /admin has its own self-contained login gate — not wrapped in ProtectedRoute */}

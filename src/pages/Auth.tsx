@@ -123,7 +123,7 @@ const Auth: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background p-6 relative overflow-hidden">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-6 relative overflow-hidden">
       {/* Background glow */}
       <div className="absolute inset-0 z-0 opacity-20 pointer-events-none" style={{ backgroundImage: "radial-gradient(circle at 50% 50%, hsl(43 100% 50%) 0%, transparent 70%)" }} />
 

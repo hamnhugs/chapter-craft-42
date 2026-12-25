@@ -1,0 +1,80 @@
+lab-library | cleaning_servicesTidy up 7 | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-library | cleaning_servicesTidy up 7 | squeezed | ul "Attention Is All You NeedNot used in 13 mo | 1280x256(32 of 486)
+lab-library | More library actions | popup-outside | div "view_listView as a listA table you can so | 1280x256(937,106,-26,25)
+lab-library | More library actions | control-off-end | div "deleteTrashDeleted books, restorable for  | 1280x256(20)
+lab-library | More library actions › deleteTrashDeleted book | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-library | More ways to add | popup-outside | div "upload_fileUpload files…photo_cameraScan  | 320x568(0,176,19,-230) 1280x256(863,106,-78,12)
+lab-library | More ways to add | control-off-side | div "upload_fileUpload files…" | 320x568(14)
+lab-library | More ways to add | control-off-side | div "photo_cameraScan a paper book…Snap pages  | 320x568(14)
+lab-library | More ways to add | control-off-side | div "smart_displayFrom YouTube…" | 320x568(14)
+lab-library | More ways to add | text-off-side | p "Or drop files anywhere on the Library, or " | 320x568(14)
+lab-library | Notes on the Synthesis of Form — Volume, level | popup-outside | div "Actions for Notes on the Synthesis of For | 320x568(-15,291,-167,-158)
+lab-library | Notes on the Synthesis of Form — Volume, level | control-off-side | button "info Info" | 320x568(6)
+lab-library | Notes on the Synthesis of Form — Volume, level | control-off-side | button "auto_storiesContinue" | 320x568(6)
+lab-library | Shelf: Reading now. Choose another shelf | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-library | Take a look | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-library | Take a look | squeezed | ul "Attention Is All You NeedNot used in 13 mo | 1280x256(32 of 486)
+setup | (screen) | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+admin-page | (screen) | tiny-target | a "App" | 320x568(48x20) 360x640(48x20) 412x915(48x20) 640x360(48x20) +2
+lab-notebooks | (screen) | tiny-target | button "Collapse all" | 320x568(66x16) 360x640(66x16) 412x915(66x16) 640x360(66x16) +2
+lab-notebooks | More for Dune lore | popup-outside | div "New notebook inside…Rename, recolor or mo | 1280x256(790,149,-290,8)
+lab-notebooks | More for Dune lore | control-off-end | div "Delete…" | 1280x256(3)
+lab-notebooks | More for Dune lore › New notebook inside… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for Dune lore › New notebook inside… | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | More for Dune lore › Rename, recolor or move… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for Dune lore › Rename, recolor or move… | squeezed | div "NameKeep it insideNothing — top levelMy n | 1280x256(52 of 316)
+lab-notebooks | More for My notes › New notebook inside… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for My notes › New notebook inside… | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | More for My notes › Rename, recolor or move… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for My notes › Rename, recolor or move… | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | More for Programming craft › New notebook insi | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for Programming craft › New notebook insi | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | More for Programming craft › Rename, recolor o | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for Programming craft › Rename, recolor o | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | More for Startup strategy › New notebook insid | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for Startup strategy › New notebook insid | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | More for Startup strategy › Rename, recolor or | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | More for Startup strategy › Rename, recolor or | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | New | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-notebooks | New | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-notebooks | SICP exercisesInside Programming craft. 27 not | tiny-target | button "Notebooks" | 320x568(65x16) 360x640(65x16) 412x915(65x16) 640x360(65x16) +2
+lab-notebooks | SICP exercisesInside Programming craft. 27 not | tiny-target | button "Programming craft" | 320x568(109x16) 360x640(109x16) 412x915(109x16) 640x360(109x16) +2
+notebooks | More for Medicine › New notebook inside… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | More for Medicine › New notebook inside… | squeezed | div "NameKeep it insideNothing — top levelMedi | 1280x256(52 of 316)
+notebooks | More for Medicine › Rename, recolor or move… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | More for Medicine › Rename, recolor or move… | squeezed | div "NameKeep it insideNothing — top levelPhys | 1280x256(52 of 316)
+notebooks | More for Physics › New notebook inside… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | More for Physics › New notebook inside… | squeezed | div "NameKeep it insideNothing — top levelMedi | 1280x256(52 of 316)
+notebooks | More for Physics › Rename, recolor or move… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | More for Physics › Rename, recolor or move… | squeezed | div "NameKeep it insideNothing — top levelMedi | 1280x256(52 of 316)
+notebooks | More for Recipes › New notebook inside… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | More for Recipes › New notebook inside… | squeezed | div "NameKeep it insideNothing — top levelMedi | 1280x256(52 of 316)
+notebooks | More for Recipes › Rename, recolor or move… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | More for Recipes › Rename, recolor or move… | squeezed | div "NameKeep it insideNothing — top levelMedi | 1280x256(52 of 316)
+notebooks | New | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+notebooks | New | squeezed | div "NameKeep it insideNothing — top levelMedi | 1280x256(52 of 316)
+admin-tab | (screen) | sideways | div "Admin Server-verified access — content re | 320x568(26) 360x640(6)
+admin-tab | (screen) | tiny-target | a "Full admin dashboard" | 412x915(140x16) 640x360(140x16) 768x1024(140x16) 844x390(140x16)
+lab-paper | Paper bookRead a real book with Chat | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-richnotes | (screen) | tiny-target | button "Notebooks" | 320x568(65x16) 360x640(65x16) 412x915(65x16) 640x360(65x16) +2
+lab-richnotes | (screen) | tiny-target | button "Stoics" | 320x568(36x16) 360x640(36x16) 412x915(36x16) 640x360(36x16) +2
+lab-richnotes | A diagram that will not draw<b raw html shows  | tiny-target | button "More — where it came from" | 320x568(200x20) 360x640(200x20) 412x915(200x20) 640x360(200x20) +2
+lab-richnotes | All notebooks (screen) | tiny-target | button "Collapse all" | 320x568(66x16) 360x640(66x16) 412x915(66x16) 640x360(66x16) +2
+lab-richnotes | Book 5 — on rising early (screen) | tiny-target | button "Notebooks" | 320x568(65x16) 360x640(65x16) 412x915(65x16) 640x360(65x16) +2
+lab-richnotes | Book 5 — on rising early (screen) | tiny-target | button "Stoics" | 320x568(36x16) 360x640(36x16) 412x915(36x16) 640x360(36x16) +2
+lab-richnotes | Book 5 — on rising early (screen) | tiny-target | button "Meditations" | 320x568(68x16) 360x640(68x16) 412x915(68x16) 640x360(68x16) +2
+lab-richnotes | Compound interest in Seneca's termsSeneca's po | tiny-target | button "More — where it came from" | 320x568(200x20) 360x640(200x20) 412x915(200x20) 640x360(200x20) +2
+lab-richnotes | High-Oxalate Superfoods Catalog (Toxic Superfo | tiny-target | button "More — where it came from" | 320x568(200x20) 360x640(200x20) 412x915(200x20) 640x360(200x20) +2
+lab-richnotes | How a Stoic judges an eventFrom Epictetus, Enc | tiny-target | button "More — where it came from" | 320x568(200x20) 360x640(200x20) 412x915(200x20) 640x360(200x20) +2
+lab-richnotes | Memento moriRemember you will die — not as glo | tiny-target | button "More — where it came from" | 320x568(200x20) 360x640(200x20) 412x915(200x20) 640x360(200x20) +2
+lab-richnotes | Notebook menu › Rename, recolor or move… | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-richnotes | Notebook menu › Rename, recolor or move… | squeezed | div "NameKeep it insideNothing — top levelDune | 1280x256(52 of 316)
+lab-richnotes | Notebooks (screen) | tiny-target | button "Collapse all" | 320x568(66x16) 360x640(66x16) 412x915(66x16) 640x360(66x16) +2
+lab-richnotes | The three Stoics comparedAt a glance · Writer  | tiny-target | button "More — where it came from" | 320x568(200x20) 360x640(200x20) 412x915(200x20) 640x360(200x20) +2
+lab-setup1 | (screen) | tiny-target | button "Or use NVIDIA's free models instead" | 320x568(206x16) 360x640(206x16) 412x915(206x16) 640x360(206x16) +2
+lab-setup1 | (screen) | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-setup2 | (screen) | tiny-target | button "No book handy? Just start chatting" | 320x568(254x16) 360x640(294x16) 412x915(346x16) 640x360(452x16) +2
+lab-setup2 | (screen) | tiny-target | button "Close" | 320x568(16x16) 360x640(16x16) 412x915(16x16) 640x360(16x16) +2
+lab-setup2 | (screen) | sideways | div "Now give me something to readAdd a book a | 640x360(3) 1280x256(3)
+models | (screen) | tiny-target | a "Back to Bookworm" | 320x568(148x20) 360x640(148x20) 412x915(148x20) 640x360(148x20) +2
+77 views; {'tiny-target': 274, 'squeezed': 19, 'popup-outside': 5, 'control-off-end': 2, 'control-off-side': 5, 'text-off-side': 1, 'sideways': 4} ; 4 triggers not reached

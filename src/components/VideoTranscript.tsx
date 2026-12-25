@@ -167,9 +167,9 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
   };
 
   const statusColor = (status: VideoJob["status"]) => {
-    if (status === "completed") return "text-green-400";
-    if (status === "failed") return "text-red-400";
-    return "text-yellow-400";
+    if (status === "completed") return "cc-yt-done";
+    if (status === "failed") return "cc-yt-failed";
+    return "cc-yt-wait";
   };
 
   const statusIcon = (status: VideoJob["status"]) => {
@@ -179,102 +179,99 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Format for Chapterization toggle */}
-      <div className="bg-surface border border-border rounded-2xl p-4 flex flex-col gap-2">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={formatForChapterize}
-          onClick={() => setFormatForChapterize((v) => !v)}
-          className="flex items-center gap-3 w-full text-left group"
-        >
-          <div
-            className={`relative w-10 h-6 rounded-full transition-colors flex-shrink-0 ${
-              formatForChapterize ? "bg-accent" : "bg-border"
-            }`}
-          >
-            <span
-              className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
-                formatForChapterize ? "translate-x-4" : "translate-x-0"
-              }`}
-            />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-primary">Format for Chapterization</p>
-            <p className="text-xs text-secondary mt-0.5">
-              Uses AI to divide the transcript into labeled sections, making it much easier to detect and name chapters afterward.
-            </p>
-          </div>
-        </button>
-        {formatForChapterize && (
-          <p className="text-xs text-accent pl-13 ml-[52px]">
-            The transcript will be organized into titled sections with a table of contents. Processing takes a few extra seconds.
-          </p>
-        )}
-      </div>
-
-      {/* Submit form */}
-      <form onSubmit={handleSubmit} className="flex gap-3">
+    <div className="cc-yt">
+      <div className="flex flex-col gap-4">
+      {/* The link first: it is what the dialog is for, and it must be in view in the shortest window. */}
+      <form onSubmit={handleSubmit} className="cc-yt-form pt-1">
         <input
           type="url"
+          inputMode="url"
+          aria-label="YouTube link"
           placeholder="https://youtube.com/watch?v=..."
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          className="flex-1 bg-surface border border-border rounded-xl px-4 py-3 text-sm text-primary placeholder:text-secondary focus:outline-none focus:ring-2 focus:ring-accent"
+          className="min-w-0 min-h-11 bg-surface-container-high border border-outline-variant/40 rounded-xl px-4 py-2.5 text-base [@media(pointer:fine)]:text-sm text-foreground placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-ring"
           disabled={submitting}
         />
         <button
           type="submit"
           disabled={submitting || !url.trim()}
-          className="bg-accent text-on-primary-container font-medium text-sm px-5 py-3 rounded-xl transition-all active:scale-95 disabled:opacity-50"
+          className="min-h-11 bg-primary-container text-on-primary-container font-semibold text-sm px-5 py-2.5 rounded-xl transition-transform active:scale-95 disabled:opacity-50"
         >
           {submitting ? "Submitting…" : "Extract"}
         </button>
       </form>
 
       {error && (
-        <p className="text-red-400 text-sm bg-red-400/10 px-4 py-3 rounded-xl">{error}</p>
+        <p role="alert" className="text-destructive text-sm bg-destructive/10 px-4 py-3 rounded-xl [overflow-wrap:anywhere]">{error}</p>
       )}
 
+      <button
+        type="button"
+        role="switch"
+        aria-checked={formatForChapterize}
+        onClick={() => setFormatForChapterize((v) => !v)}
+        className="flex w-full items-start gap-3 rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-left"
+      >
+        {/* divs, not spans: themes style a switch's direct <span> as its knob. */}
+        <div
+          aria-hidden
+          className={`relative mt-0.5 h-6 w-10 shrink-0 rounded-full ring-1 ring-inset ring-foreground/25 transition-colors ${
+            formatForChapterize ? "bg-primary-container" : "bg-surface-container-highest"
+          }`}
+        >
+          <span
+            className={`absolute left-1 top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+              formatForChapterize ? "translate-x-4" : "translate-x-0"
+            }`}
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-foreground">Format for Chapterization</p>
+          <p className="mt-0.5 text-xs text-on-surface-variant text-pretty">
+            {formatForChapterize
+              ? "The transcript will be organized into titled sections with a table of contents. Processing takes a few extra seconds."
+              : "Uses AI to divide the transcript into labeled sections, making it much easier to detect and name chapters afterward."}
+          </p>
+        </div>
+      </button>
+
       {/* Job list */}
-      <div className="flex flex-col gap-3 overflow-y-auto">
+      <div className="flex flex-col gap-2.5">
         {jobs.length === 0 && (
-          <p className="text-secondary text-sm text-center py-12">
+          <p className="text-on-surface-variant text-sm text-center py-6">
             No jobs yet. Paste a YouTube URL above to start.
           </p>
         )}
         {jobs.map((job) => (
           <div
             key={job.id}
-            className="bg-surface border border-border rounded-2xl p-4 flex flex-col gap-2"
+            className="bg-surface-container-low border border-outline-variant/30 rounded-xl p-3 flex flex-col gap-1.5"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex-1 min-w-0">
-                <p className="text-primary text-sm font-medium truncate">
+            <div className="flex items-start gap-2">
+              <span aria-hidden className={`material-symbols-outlined shrink-0 text-xl ${statusColor(job.status)}`}>
+                {statusIcon(job.status)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p title={job.title || job.video_url} className={`text-foreground text-sm font-medium ${job.title ? "line-clamp-2" : "truncate"}`}>
                   {job.title || job.video_url}
                 </p>
                 {job.title && (
-                  <p className="text-secondary text-xs truncate mt-0.5">{job.video_url}</p>
+                  <p className="text-on-surface-variant text-xs truncate mt-0.5">{job.video_url}</p>
                 )}
               </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <span className={`material-symbols-outlined text-xl ${statusColor(job.status)}`}>
-                  {statusIcon(job.status)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(job.id)}
-                  aria-label="Delete entry"
-                  title="Delete entry"
-                  className="text-secondary hover:text-red-400 transition-colors p-1 rounded-lg"
-                >
-                  <span className="material-symbols-outlined text-lg">delete</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleDelete(job.id)}
+                aria-label="Delete entry"
+                title="Delete entry"
+                className="cc-tap-44 -mr-1 -mt-1 shrink-0 p-1 rounded-lg text-on-surface-variant hover:text-destructive transition-colors"
+              >
+                <span className="material-symbols-outlined text-lg">delete</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-secondary">
+            <div className="cc-yt-foot text-xs text-on-surface-variant">
               <span className={`font-semibold uppercase tracking-wide ${statusColor(job.status)}`}>
                 {job.status}
               </span>
@@ -283,11 +280,11 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
             </div>
 
             {job.status === "pending" || job.status === "processing" ? (
-              <p className="text-yellow-400 text-xs animate-pulse">Extracting transcript… this may take 1–3 minutes.</p>
+              <p className="cc-yt-wait text-xs motion-safe:animate-pulse">Extracting transcript… this may take 1–3 minutes.</p>
             ) : null}
 
             {job.status === "failed" && job.error && (
-              <p className="text-red-400 text-xs">{job.error}</p>
+              <p className="cc-yt-failed text-xs [overflow-wrap:anywhere]">{job.error}</p>
             )}
 
             {job.status === "completed" && (
@@ -313,7 +310,7 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
                     alert(e instanceof Error ? e.message : "Download failed");
                   }
                 }}
-                className="inline-flex items-center gap-1 text-accent text-sm font-medium hover:underline self-start"
+                className="inline-flex min-h-8 items-center gap-1 text-primary text-sm font-medium hover:underline self-start text-left"
               >
                 <span className="material-symbols-outlined text-base">article</span>
                 Download Transcript HTML
@@ -321,6 +318,7 @@ const VideoTranscript: React.FC<{ initialUrl?: string }> = ({ initialUrl = "" })
             )}
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

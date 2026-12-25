@@ -1149,7 +1149,7 @@ const Library: React.FC = () => {
                     {filing ? "Filing…" : "Choose a shelf"}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-44 max-h-72 overflow-y-auto">
+                <DropdownMenuContent align="end" className="min-w-44 max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))]">
                   {shelves.map((f) => (
                     <DropdownMenuItem key={f.id} onSelect={() => fileJustAdded(f.id)}>
                       <span className="material-symbols-outlined text-base mr-2 shrink-0" aria-hidden>shelves</span>
@@ -1503,10 +1503,11 @@ const Library: React.FC = () => {
 
         {/* YouTube import (the former Reel tab) */}
         <Dialog open={youtubeOpen} onOpenChange={setYoutubeOpen}>
-          <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="font-headline text-2xl text-primary">Import from YouTube</DialogTitle>
-              <DialogDescription>
+          {/* Title and ✕ stay put; the rest scrolls. */}
+          <DialogContent className="flex max-w-2xl max-h-[min(calc(100dvh-1.5rem),46rem)] flex-col gap-0 overflow-hidden p-0">
+            <DialogHeader className="shrink-0 px-4 pb-3 pr-14 pt-4 text-left sm:px-6 sm:pt-5 [@media(max-height:479.98px)]:pb-2 [@media(max-height:479.98px)]:pt-3">
+              <DialogTitle className="font-headline text-xl sm:text-2xl text-primary">Import from YouTube</DialogTitle>
+              <DialogDescription className="text-pretty [@media(max-height:479.98px)]:sr-only">
                 Paste a YouTube URL to extract the full transcript as a readable book — it lands in your Library automatically.
               </DialogDescription>
             </DialogHeader>
@@ -1518,7 +1519,9 @@ const Library: React.FC = () => {
                   </div>
                 }
               >
-                <VideoTranscript initialUrl={youtubeInitialUrl} />
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 sm:pb-6">
+                  <VideoTranscript initialUrl={youtubeInitialUrl} />
+                </div>
               </Suspense>
             </LazyErrorBoundary>
           </DialogContent>

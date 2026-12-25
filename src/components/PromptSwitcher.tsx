@@ -134,7 +134,7 @@ const PromptSwitcher: React.FC<{
           <span className="truncate">{label}</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-[220px] max-h-[60dvh] overflow-y-auto">
+      <DropdownMenuContent align="start" className="min-w-[220px] max-h-[min(60dvh,var(--radix-dropdown-menu-content-available-height))]">
         <DropdownMenuLabel className="text-[10px] uppercase tracking-widest text-on-surface-variant">
           Prompt
         </DropdownMenuLabel>

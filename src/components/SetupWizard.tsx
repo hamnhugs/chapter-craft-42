@@ -141,7 +141,7 @@ const SetupWizard: React.FC = () => {
       {/* Only the step scrolls: the progress dots and Next stay on screen
           however short the window is. */}
       <DialogContent className="max-w-lg w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-1.5rem)] flex flex-col gap-3 p-5 sm:p-6">
-        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden -mx-1 px-1">
         {step === 0 && (
           <div className="space-y-3">
             <WormSays mood="cheer" size={72}>

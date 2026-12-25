@@ -81,13 +81,13 @@ export function fontLinks(): Plugin {
       handler(html) {
         if (!html.includes(MARKER)) throw new Error(`font-links: index.html has lost its ${MARKER} marker.`);
         const names = usedIconNames(root);
-        let iconHref = `${ICON_FONT}&icon_names=${names.join(",")}&display=swap`;
+        let iconHref = `${ICON_FONT}&icon_names=${names.join(",")}&display=block`;
         if (names.length > MAX_ICONS) {
           console.warn(
             `font-links: ${names.length} icons in use, over ${MAX_ICONS} — loading the full 1.1 MB icon font. ` +
               `Tighten the scan in scripts/fontLinks.ts.`,
           );
-          iconHref = `${ICON_FONT}&display=swap`;
+          iconHref = `${ICON_FONT}&display=block`;
         }
         const tags = [
           `<link rel="preconnect" href="https://fonts.googleapis.com" />`,

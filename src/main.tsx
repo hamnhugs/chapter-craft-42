@@ -142,4 +142,13 @@ if (/^#eq=/.test(rawHash)) {
   }
 }
 
+// Icons are ligatures: until their font is in, each one is a long English word.
+// index.css keeps them as empty boxes until this says the font has arrived.
+const iconsReady = () => document.documentElement.classList.add("cc-icons-ready");
+if (document.fonts?.load) {
+  document.fonts.load('24px "Material Symbols Outlined"', "menu_book").then((faces) => {
+    if (faces.length > 0) iconsReady();
+  }, () => { /* no icon font: empty boxes beat words over the labels */ });
+} else iconsReady();
+
 createRoot(document.getElementById("root")!).render(<App />);

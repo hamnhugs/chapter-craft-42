@@ -125,6 +125,12 @@
   .mp-source { display: none; }
 }
 
+/* Shorter than its own toolbar plus three rows: the column scrolls as one. */
+@container mp (max-height: 299.98px) {
+  .mp-list { overflow-y: auto; }
+  .mp-list > * { flex: none; }
+}
+
 /* ── The rooms ────────────────────────────────────────────────────────── */
 /* Neon: the chosen row is a lit sign. */
 [data-theme="bookworm-studio"] .mp-title { text-shadow: 0 0 14px rgb(255 61 154 / 0.7); }

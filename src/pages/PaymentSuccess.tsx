@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
  */
 const PaymentSuccess: React.FC = () => {
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-background px-6 text-center gap-5">
+    <div className="flex flex-col items-center justify-center min-h-dvh bg-background px-6 text-center gap-5">
       <span
         className="material-symbols-outlined text-6xl text-primary"
         style={{ fontVariationSettings: "'FILL' 1" }}
