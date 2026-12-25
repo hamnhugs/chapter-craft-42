@@ -5,7 +5,7 @@ import { useChatSettings } from "@/hooks/useChatSettings";
 import { useReadAloud, type ReadAloudController } from "@/hooks/useReadAloud";
 import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
 import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
-import { parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
+import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
 /**
  * The app's voice: replies read aloud, and the hands-free conversation.
@@ -30,7 +30,7 @@ export function useVoice(): VoiceApi {
 
 export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { activeTab, activeBookId, setActiveTab } = useApp();
-  const { sendMessage } = useChat();
+  const { sendMessage, messages } = useChat();
   const { voiceModel, handsFreeTtsRate } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
@@ -48,7 +48,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const readNav = (text: string): VoiceNav | null => {
     const nav = parseVoiceNav(text, { reading: activeTab === "viewer" && !!activeBookId });
-    // Nowhere to go back to: let the model make sense of it.
+    // Nowhere to go back to, or nothing said yet: let the model make sense of it.
+    if (nav?.kind === "repeat" && !lastReply(messages)) return null;
     return nav?.kind === "back" && !tabsRef.current.before ? null : nav;
   };
 
@@ -64,6 +65,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setActiveTab(to);
         return TAB_SPOKEN[to as VoiceTab] ?? "Back.";
       }
+      case "repeat":
+        // Spoken like any reply; useReadAloud still has its audio.
+        return lastReply(messages)!.text;
       case "scroll":
         return scrollByVoice(nav.to) ? "" : "There's nothing to scroll here.";
       case "page":

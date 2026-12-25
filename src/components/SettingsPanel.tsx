@@ -540,6 +540,13 @@ const SettingsPanel: React.FC = () => {
     }
   };
 
+  /** The saved list for one job's menu. The model the job runs on now is
+   *  always there, even once it has been taken off the list. */
+  const jobModels = (now: string) => {
+    const list = savedModels.filter((m) => !isBatchOnlyModel(m) || m === now);
+    return now && !list.includes(now) ? [now, ...list] : list;
+  };
+
   const handleAddModel = () => {
     const raw = localModelId(newModelInput.trim());
     if (!raw) return;
@@ -769,7 +776,7 @@ const SettingsPanel: React.FC = () => {
                 <Row id="role-voice" label="Voice replies" description={!roleUsable(voiceModel || selectedModel) ? <span className="text-destructive">No key for this provider — spoken turns will fail</span> : "Spoken replies and hands-free. A fast model feels snappier."}>
                   <select value={voiceModel || ""} onChange={(e) => setVoiceModel(e.target.value)} className={selectCls} aria-label="Voice replies model">
                     <option value="">Same as chat</option>
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === voiceModel)} />
+                    <ModelOptions models={jobModels(voiceModel)} />
                   </select>
                 </Row>
                 <Row
@@ -780,17 +787,17 @@ const SettingsPanel: React.FC = () => {
                 >
                   <select value={visionModel || ""} onChange={(e) => setVisionModel(e.target.value)} className={selectCls} aria-label="Vision model">
                     <option value="">Same as chat</option>
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === visionModel)} />
+                    <ModelOptions models={jobModels(visionModel)} />
                   </select>
                 </Row>
                 <Row id="role-deep" label="Deep Research" description={!roleUsable(deepResearchModel) ? <span className="text-destructive">No key for this provider — research turns will fail</span> : "Used when Deep Research is on. Pick a strong reasoner."}>
                   <select value={deepResearchModel} onChange={(e) => setDeepResearchModel(e.target.value)} className={selectCls} aria-label="Deep Research model">
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === deepResearchModel)} />
+                    <ModelOptions models={jobModels(deepResearchModel)} />
                   </select>
                 </Row>
                 <Row id="role-quick" label="Quick search" description="Sums up background search results. Lightweight is best.">
                   <select value={voiceQuickSearchModel || selectedModel} onChange={(e) => setVoiceQuickSearchModel(e.target.value)} className={selectCls} aria-label="Quick search model">
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === voiceQuickSearchModel)} />
+                    <ModelOptions models={jobModels(voiceQuickSearchModel)} />
                   </select>
                 </Row>
                 <Row
@@ -801,7 +808,7 @@ const SettingsPanel: React.FC = () => {
                 >
                   <select value={utilityModel || ""} onChange={(e) => setUtilityModel(e.target.value)} className={selectCls} aria-label="Background model">
                     <option value="">Automatic (low-cost)</option>
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === utilityModel)} />
+                    <ModelOptions models={jobModels(utilityModel)} />
                   </select>
                 </Row>
                 <Row
@@ -917,7 +924,7 @@ const SettingsPanel: React.FC = () => {
                       />
                       <Button size="sm" onClick={handleAddModel}>Add</Button>
                     </div>
-                    {(["nvidia", "openrouter"] as const).map((p) => {
+                    {allProviders().map((p) => {
                       const group = savedModels.filter((m) => modelProvider(m) === p);
                       if (group.length === 0) return null;
                       return (

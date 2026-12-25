@@ -64,10 +64,12 @@ describe("every live-role picker filters the class", () => {
   const SETTINGS = src("src/components/SettingsPanel.tsx");
 
   it("all six model dropdowns exclude batch-only ids", () => {
-    // Five keep the currently-set value visible (so a select never silently
-    // jumps off a mis-set value); the wiki dropdown has no such value risk.
-    const filters = SETTINGS.match(/isBatchOnlyModel\(m\)/g) || [];
-    expect(filters.length).toBeGreaterThanOrEqual(6);
+    // The job menus share jobModels(), which keeps the currently-set value
+    // visible so a select never silently jumps off a mis-set value.
+    expect(SETTINGS).toMatch(/const jobModels = [\s\S]{0,80}savedModels\.filter\(\(m\) => !isBatchOnlyModel\(m\)/);
+    const menus = SETTINGS.match(/<ModelOptions models=.*/g) || [];
+    expect(menus.length).toBeGreaterThanOrEqual(6);
+    for (const menu of menus) expect(menu).toMatch(/isBatchOnlyModel\(m\)|jobModels\(/);
   });
 
   it("saved-model chips explain WHY a batch id is greyed, in the tooltip", () => {

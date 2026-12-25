@@ -6,7 +6,7 @@ import { useChatSettings } from "@/hooks/useChatSettings";
 import { closeModelPicker, useModelPicker } from "@/lib/modelPickerNav";
 import {
   ageDays, ago, cachedMarket, compareCost, fetchCategory, fetchGeminiMarket, fetchHosts, fetchMarket, fetchNvidiaMarket,
-  findModels, fullDate, isNew, perMillion, priceLine, replyCost, resolveSaved, tokens, TYPICAL, usd,
+  findModels, fullDate, isNew, perMillion, priceLine, replyCost, resolveSaved, tokens, typedModelId, TYPICAL, usd,
   type Host, type Market, type MarketModel, type MarketSort,
 } from "@/lib/modelMarket";
 import { fetchAccount, fetchHistory, momentum, type AccountInfo, type UsageHistory } from "@/lib/openrouterAccount";
@@ -36,9 +36,21 @@ const categoryLabel = (c: string) => (c === "marketing/seo" ? "SEO" : c[0].toUpp
 const sym = (name: string) => <span className="material-symbols-outlined" aria-hidden>{name}</span>;
 const domId = (id: string) => `mp-${id.replace(/[^a-zA-Z0-9]/g, "_")}`;
 
-const Row = React.memo<{ m: MarketModel; place: number | null; on: boolean; current: boolean; sort: MarketSort; onPick: (m: MarketModel) => void }>(
-  ({ m, place, on, current, sort, onPick }) => (
-    <div role="option" id={domId(m.id)} aria-selected={on} className="mp-row" data-on={on || undefined} data-current={current || undefined} onClick={() => onPick(m)}>
+interface RowProps {
+  m: MarketModel; place: number | null; on: boolean; current: boolean; saved: boolean;
+  /** On the Saved tab the button deletes; elsewhere it is a bookmark. */
+  bin: boolean;
+  sort: MarketSort; onPick: (m: MarketModel) => void; onToggle: (m: MarketModel) => void;
+}
+/* The button sits beside the option, not in it, and the option names it with
+   aria-actions (ARIA 1.3, the APG's listbox-actions pattern). Few browsers
+   read that yet, so it is not a tab stop: S and Delete do the same from the
+   list, and the model's own page has the button in full. */
+const Row = React.memo<RowProps>(
+  ({ m, place, on, current, saved, bin, sort, onPick, onToggle }) => (
+    <div role="presentation" className="mp-line">
+    <div role="option" id={domId(m.id)} aria-selected={on} className="mp-row" data-on={on || undefined} data-current={current || undefined} onClick={() => onPick(m)}
+      {...{ "aria-actions": `${domId(m.id)}-act` }}>
       <span className="mp-place">{place ?? "–"}</span>
       <span className="mp-row-main">
         <span className="mp-row-name">
@@ -56,6 +68,11 @@ const Row = React.memo<{ m: MarketModel; place: number | null; on: boolean; curr
         ) : <span>{m.price === "varies" ? "Varies" : "–"}</span>}
         {sort === "smart" && m.intelligence !== null && <span className="mp-iq">{m.intelligence} / 100</span>}
       </span>
+    </div>
+    <button type="button" id={`${domId(m.id)}-act`} tabIndex={-1} className="mp-act" data-saved={saved || undefined} onClick={() => onToggle(m)}
+      aria-label={saved ? `Remove ${m.name} from saved` : `Save ${m.name}`} title={saved ? "Remove from saved" : "Save to your list"}>
+      {sym(!saved ? "bookmark_add" : bin ? "delete" : "bookmark_added")}
+    </button>
     </div>
   ),
 );
@@ -96,6 +113,11 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
   const [pending, setPending] = useState<MarketModel | null>(null);
   const [chosenTick, setChosenTick] = useState(0);
   const [hosts, setHosts] = useState<{ id: string; list: Host[] } | null>(null);
+  /** What just happened to the saved list. Stays until the next thing does:
+   *  an Undo that times out is one some people never reach. */
+  const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -150,6 +172,19 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     return sort === "used" ? inIt.sort((a, b) => at.get(a.id)! - at.get(b.id)!) : inIt;
   }, [source, savedModels, lists, nvidia, gemini, market, sort, q, free, vision, categoryIds]);
 
+  // Looking something up on the Saved tab finds the rest of the market too,
+  // so adding a model never means leaving the list it goes on.
+  const more = useMemo(() => {
+    if (source !== "saved" || !q.trim()) return [];
+    const have = new Set(savedModels);
+    return findModels(lists.flat(), "used", { q, free, vision }).filter((x) => !have.has(x.id)).slice(0, 30);
+  }, [source, q, savedModels, lists, free, vision]);
+  const all = useMemo(() => (more.length ? [...rows, ...more] : rows), [rows, more]);
+  const typed = useMemo(() => {
+    const id = source === "saved" || source === "openrouter" ? typedModelId(q) : null;
+    return id && market && !savedModels.includes(id) && !lists.some((l) => l.some((x) => x.id === id)) ? id : null;
+  }, [q, source, market, savedModels, lists]);
+
   const m = useMemo(() => resolveSaved(focusId, lists), [focusId, lists]);
   const spend = useMemo(() => readSpend(user?.id), [user?.id]);
   const mine = useMemo(() => averageReply(spend), [spend]);
@@ -180,6 +215,37 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     setChosenTick((n) => n + 1);
   };
 
+  const latest = useRef({ s, lists });
+  latest.current = { s, lists };
+  const toggleSaved = useCallback((x: MarketModel) => {
+    const { s, lists } = latest.current;
+    if (!s.savedModels.includes(x.id)) {
+      s.saveModel(x.id);
+      setNote({ text: `Saved ${x.name}.` });
+      return;
+    }
+    const gone = s.dropModel(x.id);
+    if (!gone) { setNote({ text: `${x.name} is the only model you have for Chat. Save another first, then remove it.` }); return; }
+    setNote({
+      text: `Removed ${x.name}.${gone.nowUsing ? ` Chat now uses ${resolveSaved(gone.nowUsing, lists).name}.` : ""}`,
+      undo: () => { gone.undo(); setNote({ text: `${x.name} is back on your list.` }); },
+    });
+  }, []);
+
+  const saveTyped = async (id: string) => {
+    setChecking(true);
+    try {
+      await fetchHosts(id);
+      s.saveModel(id);
+      setFocusId(id);
+      setQ("");
+      setSource("saved");
+      setNote({ text: `Saved ${id}.` });
+    } catch (e) {
+      setNote({ text: e instanceof Error && e.message === "404" ? `OpenRouter has no model called ${id}. Check the spelling.` : "OpenRouter didn't answer, so nothing was saved. Try again." });
+    } finally { setChecking(false); }
+  };
+
   const onKey = (key: string) => {
     s.saveApiKey(key, true);
     setConnect(false);
@@ -192,13 +258,20 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
   };
 
   const move = (e: React.KeyboardEvent) => {
-    const i = rows.findIndex((r) => r.id === focusId);
-    const to = e.key === "ArrowDown" ? Math.min(rows.length - 1, i + 1) : e.key === "ArrowUp" ? Math.max(0, i - 1) : -1;
-    if (to >= 0 && rows[to]) {
+    const i = all.findIndex((r) => r.id === focusId);
+    const to = e.key === "ArrowDown" ? Math.min(all.length - 1, i + 1) : e.key === "ArrowUp" ? Math.max(0, i - 1) : -1;
+    const typing = e.target instanceof HTMLInputElement;
+    const isSaved = i >= 0 && savedModels.includes(all[i].id);
+    if (!typing && i >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey && (isSaved ? e.key === "Delete" || e.key === "Backspace" : e.key.toLowerCase() === "s")) {
       e.preventDefault();
-      setFocusId(rows[to].id);
+      toggleSaved(all[i]);
+      // Off the Saved list, its row goes: carry on from the next one.
+      if (isSaved && source === "saved" && savedModels.length > 1) setFocusId((all[i + 1] ?? all[i - 1] ?? all[i]).id);
+    } else if (to >= 0 && all[to]) {
+      e.preventDefault();
+      setFocusId(all[to].id);
       setConnect(false);
-      document.getElementById(domId(rows[to].id))?.scrollIntoView({ block: "nearest" });
+      document.getElementById(domId(all[to].id))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" && i >= 0) {
       e.preventDefault();
       setPage("model");
@@ -249,8 +322,8 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
           <div className="mp-search">
             {sym("search")}
             <input
-              value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={move} placeholder="Find a model or maker"
-              role="combobox" aria-expanded aria-controls="mp-listbox" aria-activedescendant={rows.some((r) => r.id === focusId) ? domId(focusId) : undefined}
+              ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={move} placeholder={source === "saved" ? "Find a model to use or add" : "Find a model or maker"}
+              role="combobox" aria-expanded aria-controls="mp-listbox" aria-activedescendant={all.some((r) => r.id === focusId) ? domId(focusId) : undefined}
               aria-label="Find a model" autoComplete="off" spellCheck={false}
             />
           </div>
@@ -270,12 +343,16 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
             )}
           </div>
         </div>
-        <div className="mp-rows" id="mp-listbox" role="listbox" aria-label="Models" tabIndex={0} ref={listRef} onKeyDown={move}>
-          {rows.map((r, i) => (
-            <Row key={r.id} m={r} place={categoryIds && sort === "used" && source === "openrouter" ? i + 1 : r.rank}
+        <div className="mp-rows" id="mp-listbox" role="listbox" aria-label="Models" tabIndex={0} ref={listRef} onKeyDown={move}
+          aria-activedescendant={all.some((r) => r.id === focusId) ? domId(focusId) : undefined}>
+          {all.map((r, i) => (
+            <React.Fragment key={r.id}>
+            {more.length > 0 && i === rows.length && <p role="presentation" className="mp-more">{rows.length ? "Not on your list yet" : "Not on your list yet. Save one to add it."}</p>}
+            <Row m={r} saved={savedModels.includes(r.id)} bin={source === "saved"} onToggle={toggleSaved} place={categoryIds && sort === "used" && source === "openrouter" ? i + 1 : r.rank}
               on={r.id === focusId && !connect} current={r.id === selectedModel} sort={source === "openrouter" ? sort : "used"} onPick={pickRow} />
+            </React.Fragment>
           ))}
-          {rows.length === 0 && (
+          {all.length === 0 && !typed && (
             <div className="mp-empty">
               {source === "openrouter" && error ? (
                 <><p>{error}</p><Button variant="outline" size="sm" onClick={() => loadMarket(true)}>Try again</Button></>
@@ -289,6 +366,15 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
             </div>
           )}
         </div>
+        {typed ? (
+          <button type="button" className="mp-add" disabled={checking} onClick={() => void saveTyped(typed)}>
+            {sym("bookmark_add")} <span className="mp-clip">{checking ? "Checking with OpenRouter…" : `Save ${typed}`}</span>
+          </button>
+        ) : source === "saved" && !q.trim() ? (
+          <button type="button" className="mp-add" onClick={() => { setSource("openrouter"); listRef.current?.scrollTo({ top: 0 }); searchRef.current?.focus(); }}>
+            {sym("add")} Add models
+          </button>
+        ) : null}
         <p className="mp-source">
           {market?.stale ? "Couldn't refresh. Prices are from " + new Date(market.at).toLocaleString() : "Prices per million tokens. Ranked by a week of use on OpenRouter."}
         </p>
@@ -392,6 +478,9 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
               </div>
             </div>
             <footer className="mp-foot">
+              <Button variant="outline" className="mp-save" aria-pressed={savedModels.includes(m.id)} aria-label={savedModels.includes(m.id) ? `Remove ${m.name} from saved` : `Save ${m.name}`} onClick={() => toggleSaved(m)}>
+                {sym(savedModels.includes(m.id) ? "bookmark_added" : "bookmark_add")} {savedModels.includes(m.id) ? "Saved" : "Save"}
+              </Button>
               {!usable && m.provider !== "openrouter" ? (
                 <>
                   <span className="mp-fine">Needs a {providerLabel(m.provider)} key. <a href={providerKeyUrl(m.provider)} target="_blank" rel="noreferrer">Get one</a></span>
@@ -409,6 +498,15 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
           </>
         )}
       </section>
+      <div className="mp-note" role="status" data-empty={!note || undefined}>
+        {note && (
+          <>
+            <span>{note.text}</span>
+            {note.undo && <button type="button" onClick={() => { note.undo!(); listRef.current?.focus(); }}>Undo</button>}
+            <button type="button" className="mp-note-x" aria-label="Dismiss" onClick={() => setNote(null)}>{sym("close")}</button>
+          </>
+        )}
+      </div>
     </div>
   );
 };

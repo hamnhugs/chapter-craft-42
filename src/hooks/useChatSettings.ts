@@ -2,7 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { isEmbeddingModel } from "@/lib/utils";
+import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { INWORLD_DELIVERIES, type InworldDelivery } from "@/lib/inworldTts";
 import { modelProvider, providerConfigured, providerLabel } from "@/lib/providers/registry";
 
@@ -796,13 +796,47 @@ export function useChatSettings() {
     });
   }, [update]);
 
-  const removeModel = useCallback((model: string) => {
+  /** Keep a model on the list without changing which one answers. Quiet: the
+   *  screen that asked says so itself. */
+  const saveModel = useCallback((model: string) => {
+    const id = model.trim();
     const cur = getSnapshot().settings;
-    if (cur.savedModels.length <= 1) { toast.error("You need at least one model"); return; }
-    const next = cur.savedModels.filter(m => m !== model);
-    const sel = cur.selectedModel === model ? next[0] : cur.selectedModel;
-    update({ savedModels: next, selectedModel: sel });
+    if (!id || cur.savedModels.includes(id)) return;
+    update({ savedModels: [...cur.savedModels, id] });
   }, [update]);
+
+  /** Take a model off the list. If it was answering in Chat, the next saved
+   *  one that can really chat takes over. Returns that model's id, "" when
+   *  nothing had to change, or null when it can't go (nothing would be left
+   *  to answer). `undo` puts the list and the choice back. */
+  const dropModel = useCallback((model: string): { nowUsing: string; undo: () => void } | null => {
+    const { savedModels, selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = getSnapshot().settings;
+    const at = savedModels.indexOf(model);
+    if (at < 0) return null;
+    const next = savedModels.filter((m) => m !== model);
+    let nowUsing = "";
+    if (selectedModel === model) {
+      const chat = next.filter((m) => !isEmbeddingModel(m) && !isBatchOnlyModel(m));
+      nowUsing = chat.find((m) => providerConfigured(modelProvider(m), { apiKey, geminiApiKey, nvidiaKeyLast4 })) ?? chat[0] ?? "";
+      if (!nowUsing) return null;
+    }
+    if (!next.length) return null;
+    update({ savedModels: next, ...(nowUsing ? { selectedModel: nowUsing } : {}) });
+    return {
+      nowUsing,
+      undo: () => {
+        const cur = getSnapshot().settings;
+        const list = cur.savedModels.filter((m) => m !== model);
+        list.splice(Math.min(at, list.length), 0, model);
+        // Only if they haven't picked another one since.
+        update({ savedModels: list, ...(nowUsing && cur.selectedModel === nowUsing ? { selectedModel: model } : {}) });
+      },
+    };
+  }, [update]);
+
+  const removeModel = useCallback((model: string) => {
+    if (!dropModel(model)) toast.error("Chat needs at least one model. Add another first.");
+  }, [dropModel]);
 
   return {
     ...settings,
@@ -897,6 +931,8 @@ export function useChatSettings() {
     setChatToolPermissions: (perms: Record<string, boolean>) => update({ chatToolPermissions: perms }),
     addModel,
     chooseModel,
+    saveModel,
+    dropModel,
     removeModel,
     setNewModelInput: undefined, // handled in component
   };
