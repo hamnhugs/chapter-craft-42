@@ -13,6 +13,7 @@ import {
 } from "@/lib/paperBook";
 import { PROBLEM_COPY } from "@/lib/pagePhoto";
 import { cameraTrip, paperSession } from "@/lib/paperSession";
+import { useReadingTimer } from "@/hooks/useReadingTimer";
 import PaperCamera, { inPageCameraUsable } from "@/components/PaperCamera";
 import { tokenizeWords, wordAtOffset, type SourceWord } from "@/lib/readAlong";
 import { ReadAlongPlayer, type ReadAlongStatus, type ReadAlongVoice } from "@/lib/readAlongPlayer";
@@ -236,6 +237,7 @@ const PaperDesk: React.FC<{ bookId: string | null }> = ({ bookId }) => {
   const textHost = useRef<HTMLDivElement>(null);
   const litWord = useRef<HTMLElement | null>(null);
   useWakeLock(status === "playing" || status === "loading");
+  useReadingTimer({ bookId, ready: !!bookId, page: null, listening: status === "playing" });
 
   /** Shown once, when the first page of a sitting lands: the two things to do with it. */
   const [nudge, setNudge] = useState(false);

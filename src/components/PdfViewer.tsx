@@ -38,6 +38,7 @@ import { locateQuote, pageSearchOrder, pdfItemsText, takePendingLocate } from "@
 import { HighlightOverlay } from "@/lib/highlightOverlay";
 import { buildTextMap, paintHighlight } from "@/lib/readAlongDom";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { useReadingTimer } from "@/hooks/useReadingTimer";
 import { useReaderHighlights, type HighlightHit } from "@/hooks/useReaderHighlights";
 import { pdfPageSource, type PageSource } from "@/lib/bookPages";
 
@@ -156,6 +157,14 @@ const PdfViewer: React.FC = () => {
   const phone = useMediaQuery(PHONE_QUERY);
   const { focused, enter: enterFocus, exit: exitFocus, toggle: toggleFocus } = useReaderFocus();
   useWakeLock(focused || readStatus === "playing");
+  useReadingTimer({
+    bookId: activeBookId,
+    ready: isHtmlBook ? !!htmlContent : numPages > 0,
+    page: isHtmlBook ? null : currentPage,
+    listening: readStatus === "playing",
+    frame: iframeRef,
+    frameVersion: textVersion,
+  });
 
   // ── Highlights: saved marks with their own glow, made from selections ───
   const [highlightHit, setHighlightHit] = useState<HighlightHit | null>(null);

@@ -110,13 +110,19 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // roster is the size it was. It folds into nothing: no other verb leaves the
 // app for money records.
 //
+// +1 (reading activity): library_activity. The user asked Chat which of four
+// books they had opened and for how long, and it could not say. It folds into
+// no sibling: list_books' definition is pinned by the E2 certification, so it
+// could carry the numbers but never say so, and a whole library of them would
+// pass the 24,000-character result cap. One object (the reading log), one intent.
+//
 // +1 (wormholes): search_by_meaning. "Which of my books disagree with this?"
 // has no words to search for, so search_book_text (exact words, and the
 // loaded books first) can't answer it, and folding it in would give one verb
 // two meanings of "match". On the roster only once Bookworm has read the
 // library on this device (off_library_unread), so for everyone else the
 // roster is the size it was.
-const ROSTER_BUDGET = 90;
+const ROSTER_BUDGET = 91;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

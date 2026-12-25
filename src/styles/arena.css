@@ -1255,3 +1255,108 @@
   .cc-pick, .cc-pick:not([data-picked]), .cc-pick[data-picked], .cc-pick[data-picked] .cc-pick-badge { transform: none !important; }
   .cc-pick[data-picked] .cc-card-art::after { display: none; }
 }
+
+/* ── How much a book is used ─────────────────────────────────────────────
+   Not opened: a paper band still round the cover. Quiet: the colour has
+   drained out and there is a moon on it. In use: the card as it always was. */
+.cc-card-band {
+  position: absolute;
+  inset: auto 0 12% 0;
+  z-index: 1;
+  min-height: 0.5rem;
+  padding: 0.16rem 0.2rem;
+  text-align: center;
+  font-size: 0.6rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: hsl(var(--background));
+  -webkit-text-fill-color: hsl(var(--background));
+  background: hsl(var(--foreground) / 0.92);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+}
+.cc-card[data-use="quiet"] .cc-card-art > :is(img, svg) { filter: saturate(0.2) brightness(0.72); }
+.cc-card-moon {
+  position: absolute;
+  left: 0.3rem;
+  bottom: 0.3rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  background: rgb(0 0 0 / 0.65);
+}
+.cc-card-moon .material-symbols-outlined { font-size: 0.9rem; }
+.cc-card-use {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0 0.45rem 0.4rem;
+  margin-top: -0.15rem;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: hsl(var(--on-surface-variant));
+  -webkit-text-fill-color: hsl(var(--on-surface-variant));
+}
+.cc-list-use { color: hsl(var(--on-surface-variant)); }
+.cc-list-use[data-use="unopened"] { color: hsl(var(--foreground)); font-weight: 700; }
+
+.cc-use-row {
+  display: flex;
+  gap: 0.4rem;
+  margin: -0.35rem 0 0.75rem;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cc-use-row::-webkit-scrollbar { display: none; }
+.cc-use-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.25rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: hsl(var(--on-surface-variant));
+  background: hsl(var(--surface-container-high));
+  box-shadow: inset 0 0 0 1px hsl(var(--outline-variant) / 0.35);
+}
+.cc-use-chip .material-symbols-outlined { font-size: 1rem; }
+.cc-use-chip:hover:not(:disabled) { color: hsl(var(--foreground)); }
+.cc-use-chip:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; }
+.cc-use-chip:disabled { opacity: 0.45; }
+.cc-use-chip[aria-pressed="true"] { color: hsl(var(--foreground)); background: hsl(var(--accent) / 0.22); box-shadow: inset 0 0 0 1.5px hsl(var(--accent)); }
+.cc-use-chip[data-tidy] { margin-left: auto; }
+@media (pointer: coarse) { .cc-use-chip { min-height: 2.75rem; } }
+
+/* The library asking about books that are not being used. */
+.cc-tidy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.9rem;
+  background: hsl(var(--surface-container-high));
+  box-shadow: inset 0 0 0 1px hsl(var(--outline-variant) / 0.35);
+}
+.cc-tidy-fan { display: flex; padding-left: 0.6rem; }
+.cc-tidy-fan > span, .cc-tidy-thumb {
+  position: relative;
+  flex: none;
+  width: 2rem;
+  height: 2.6rem;
+  overflow: hidden;
+  border-radius: 0.3rem;
+  box-shadow: 0 0 0 1.5px hsl(var(--surface-container-high));
+}
+.cc-tidy-fan > span { margin-left: -0.6rem; }
+.cc-tidy-fan > span:nth-child(2) { transform: translateY(-2px); }
+.cc-tidy-book { display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; border-radius: 0.5rem; }
+.cc-tidy-book:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; }

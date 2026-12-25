@@ -491,8 +491,11 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Re-captured 2026-12-21 (found in a book): notes are saved only when the
   // user asks, with plain titles and no ids; pages come from tool results,
   // never the book's index or contents (+352).
-  const BASELINE_LENGTH = 27298;
-  const BASELINE_DIGEST = "1410d5cb";
+  // Re-captured 2026-12-25 (reading activity): one gated line says what the user
+  // opened and for how long is recorded per book, needs no notebook, and comes
+  // from `library_activity` (+256).
+  const BASELINE_LENGTH = 27554;
+  const BASELINE_DIGEST = "423b1a00";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

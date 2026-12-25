@@ -3,6 +3,7 @@ import Index from "./Index";
 import LibraryDeck from "@/components/LibraryDeck";
 import type { BookDocument } from "@/types/library";
 import { saveLastPage } from "@/hooks/useReaderPrefs";
+import { dayKey, readingLog } from "@/lib/readingLog";
 import { AppContext, useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
 import type { BookFolder } from "@/lib/bookFolders";
@@ -102,6 +103,23 @@ function fixtureBooks(): BookDocument[] {
       folderIds: [],
     };
   });
+}
+
+/** A reading log to match the fixtures: some in use, some gone quiet, some
+ *  never opened. Books with a saved page but no days here are "opened before". */
+function seedActivity(): void {
+  const now = Date.now();
+  const DAY = 86_400_000;
+  // book → [days since it was last used, minutes read, minutes listened, times opened]
+  const USED: Record<number, [number, number, number, number]> = {
+    1: [0, 340, 45, 12], 2: [3, 610, 0, 21], 3: [130, 25, 0, 2], 4: [200, 95, 0, 5], 5: [9, 130, 220, 9], 7: [75, 18, 0, 1], 9: [1, 480, 60, 17], 12: [400, 40, 0, 3],
+  };
+  const books = Object.fromEntries(Object.entries(USED).map(([i, [ago, read, listen, opens]]) => {
+    const at = now - ago * DAY;
+    return [`lab-book-${i}`, { [dayKey(at)]: { opens, readMs: read * 60_000, listenMs: listen * 60_000, firstAt: at, lastAt: at, rev: 1 } }];
+  }));
+  try { localStorage.setItem("cc_reading_log_anon", JSON.stringify({ v: 1, device: "lab", since: now - 10 * DAY, books, keeps: {} })); } catch { /* storage blocked */ }
+  readingLog.init(null);
 }
 
 const DeckLab: React.FC = () => {
@@ -225,6 +243,7 @@ const LAB_MEMBERS: Record<number, number[]> = { 0: [0], 12: [0], 14: [0], 4: [1]
  *  be created, renamed, deleted and filled — all in memory. */
 const LibraryLab: React.FC = () => {
   const real = useApp();
+  React.useState(seedActivity);
   const [shelves, setShelves] = React.useState<BookFolder[]>(() => LAB_SHELVES.map((name, i) => ({
     id: `lab-shelf-${i}`, user_id: "lab", name, sort_index: i, created_at: "", updated_at: "",
   })));
@@ -255,6 +274,8 @@ const LibraryLab: React.FC = () => {
       setShelves((prev) => prev.filter((s) => s.id !== id));
       setBooks((prev) => prev.map((b) => ({ ...b, folderIds: b.folderIds.filter((x) => x !== id) })));
     },
+    trashAvailable: true,
+    removeBook: async (id: string) => { setBooks((prev) => prev.filter((b) => b.id !== id)); return { ok: true as const, trashed: true } as Awaited<ReturnType<typeof real.removeBook>>; },
     updateBookTitle: (id: string, title: string) => setBooks((prev) => prev.map((b) => (b.id === id ? { ...b, title } : b))),
     // The real loader navigates the real (signed-out) shell; point it at the lab's tab.
     loadFocus: async (action: Parameters<typeof real.loadFocus>[0]) => {
