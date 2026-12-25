@@ -1,3 +1,6 @@
+import { dayKey, readingLog } from "@/lib/readingLog";
+import { bookUse, timeSpent, worthAsking } from "@/lib/bookUse";
+import { loadLastPage } from "@/hooks/useReaderPrefs";
 import { supabase } from "@/integrations/supabase/client";
 import { tavilySearch } from "@/lib/tavilySearch";
 import { modelProvider, providerLabel } from "@/lib/providers/registry";
@@ -797,6 +800,22 @@ export const CHAT_TOOL_DEFINITIONS = [
           even_if_loaded: { type: "boolean", description: "Required to delete a book that is open in the reader or loaded in the conversation." },
         },
         required: ["book"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "library_activity",
+      description:
+        "The user's own reading record for every book: whether they have opened it, how many times, how long they have spent reading and listening, the page they are on, when they last used it and how long it has sat idle. Works with no notebook and no book loaded. Use it for 'which of these have I opened', 'how long have I spent on X', 'what have I been reading', 'what am I not using'. Pass books for particular ones, or show to filter; with neither it lists the whole library, most recently used first. show 'unused' is what the library itself would suggest clearing out. Time is counted only from tracking_since: report it as it comes and never estimate.",
+      parameters: {
+        type: "object",
+        properties: {
+          books: { type: "array", items: { type: "string" }, description: "Book ids or exact titles. Omit for the whole library." },
+          show: { type: "string", enum: ["all", "opened", "unopened", "quiet", "unused"], description: "Default all. quiet = opened once, but not used for 60 days or more." },
+          limit: { type: "number", description: "Most books to return (default 40, max 80)." },
+        },
       },
     },
   },
@@ -3814,6 +3833,74 @@ export async function executeChatTool(
               : `Deleted "${book.title}" permanently (${manifest.chapters} chapter${manifest.chapters === 1 ? "" : "s"})`,
             ok: true,
           },
+        };
+      }
+      case "library_activity": {
+        const books = deps.getBooks?.() ?? deps.books;
+        if (books.length === 0) {
+          return { result: { error: "The library has not loaded yet, or has no books in it. Try again in a moment.", retriable: true }, event: { name, summary: "No books to look up", ok: false } };
+        }
+        // Another device may have been read on since this one last looked.
+        await Promise.race([readingLog.sync(), new Promise((r) => setTimeout(r, 4000))]);
+        const refs = Array.isArray(args.books) ? args.books.slice(0, 80) : [];
+        const notFound: string[] = [];
+        let chosen = books;
+        if (refs.length > 0) {
+          const hit = new Map<string, BookDocument>();
+          for (const ref of refs) {
+            const r = resolveBookRef(deps, ref);
+            if ("book" in r) hit.set(r.book.id, r.book);
+            else notFound.push(r.error);
+          }
+          chosen = [...hit.values()];
+        }
+        const now = Date.now();
+        const since = readingLog.since();
+        const laNonce = fenceNonce();
+        const on = (t: number | null) => (t ? dayKey(t) : null);
+        const all = chosen.map((b) => {
+          const a = readingLog.get(b.id);
+          const page = Math.max(loadLastPage(b.id), a.lastPage);
+          return { b, a, page, use: bookUse(a, { addedAt: b.addedAt, since, lastPage: page, now }) };
+        });
+        const show = String(args.show ?? "all");
+        const rows = all
+          .filter(({ b, use }) => show === "opened" ? use.state !== "unopened"
+            : show === "unopened" ? use.state === "unopened"
+            : show === "quiet" ? use.state === "quiet"
+            : show === "unused" ? worthAsking(use) && readingLog.keptUntil(b.id) < now
+            : true)
+          .sort((x, y) => (show === "quiet" || show === "unused" ? y.use.idleDays - x.use.idleDays : (y.use.lastUsedAt ?? 0) - (x.use.lastUsedAt ?? 0)));
+        const limit = Math.min(80, Math.max(1, Math.floor(Number(args.limit)) || 40));
+        const unopened = all.filter((x) => x.use.state === "unopened").length;
+        return {
+          result: {
+            today: dayKey(now),
+            tracking_since: dayKey(since),
+            counts: { books: all.length, opened: all.length - unopened, unopened, quiet: all.filter((x) => x.use.state === "quiet").length },
+            books: rows.slice(0, limit).map(({ b, a, page, use }) => ({
+              id: b.id,
+              title: sanitizeInline(b.title, laNonce, 120),
+              opened: use.state !== "unopened",
+              ...(use.state !== "unopened" ? {
+                times_opened: a.opens,
+                time_reading: timeSpent(a.readMs),
+                time_listening: timeSpent(a.listenMs),
+                time_last_7_days: timeSpent(a.weekMs),
+                ...(b.pageCount > 0 && page > 1 ? { page: Math.min(page, b.pageCount), of_pages: b.pageCount } : {}),
+                last_opened: on(a.lastOpenedAt) ?? "before tracking began, date unknown",
+                ...(a.openedBefore ? { also_opened_before_tracking: true } : {}),
+              } : {}),
+              added: dayKey(b.addedAt),
+              ...(a.lastChatAt ? { last_used_in_chat: on(a.lastChatAt) } : {}),
+              idle_days: use.idleDays,
+            })),
+            ...(rows.length > limit ? { not_shown: rows.length - limit } : {}),
+            ...(notFound.length > 0 ? { not_found: notFound } : {}),
+            note: "Reading before tracking_since was not timed: for books marked as opened before tracking, say the earlier time is unknown, not zero."
+              + (readingLog.storage === "account" ? "" : " These numbers are from this device only."),
+          },
+          event: { name, summary: `Looked up reading activity for ${rows.length} book(s)`, ok: true },
         };
       }
       case "restore_book": {

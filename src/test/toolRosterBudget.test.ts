@@ -109,7 +109,13 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // (off_covered_unlinked in toolAvailability.ts), so for everyone else the
 // roster is the size it was. It folds into nothing: no other verb leaves the
 // app for money records.
-const ROSTER_BUDGET = 89;
+//
+// +1 (reading activity): library_activity. The user asked Chat which of four
+// books they had opened and for how long, and it could not say. It folds into
+// no sibling: list_books' definition is pinned by the E2 certification, so it
+// could carry the numbers but never say so, and a whole library of them would
+// pass the 24,000-character result cap. One object (the reading log), one intent.
+const ROSTER_BUDGET = 90;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

@@ -620,6 +620,7 @@ export async function buildChatSystemPrompt({
     ...ifTools(["manage_shelf", "list_books"], "Shelves organise the library; `list_books` shows them with ids and which books sit where. `manage_shelf` makes, renames or fills a shelf (adding and removing are deltas — say exactly what changed from the result); deleting one needs the user to say its name."),
     ...ifTools(["save_to_library"], "When the user asks to save something you wrote as a book or PDF in their library, call `save_to_library` with source this_reply or last_reply (headings become chapters) — never re-type the document into the call. Say it's saved and where; don't paste it back."),
     ...ifTools(["delete_book"], "`delete_book` normally moves a book to the Trash, where it can be restored for 30 days — a clear request is enough. Read the result: if it says the deletion is permanent, name the book, get a clear yes, and call again with confirm_title. Tell the user which of the two actually happened."),
+    ...ifTools(["library_activity"], "What the user has opened, how long they spent on it, what they are reading and what they never touch is recorded per book and needs no notebook: call `library_activity` and answer from it. Never say you cannot see this, and never ask for a notebook first."),
     ...ifTools(["restore_book"], "If they change their mind about a delete — \"put that back\", \"undo that\" — call `restore_book` with the book's title; it comes back with its chapters, shelves and anchors."),
   ];
 
