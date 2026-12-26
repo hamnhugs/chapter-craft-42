@@ -51,6 +51,8 @@ function answer(url, req, opts) {
     let rows = (t === "announcements" && opts.welcome ? announcements : MIN[t]) ?? [];
     if (t === "books" && u.searchParams.get("deleted_at")?.startsWith("not")) rows = books.slice(0, 4).map((b) => ({ ...b, deleted_at: ago(2) }));
     for (const [k, v] of u.searchParams) if (v.startsWith("eq.") && rows[0] && k in rows[0]) rows = rows.filter((r) => String(r[k]) === v.slice(3));
+    const by = /^created_at\.(asc|desc)/.exec(u.searchParams.get("order") ?? "");
+    if (by) rows = [...rows].sort((a, b) => (by[1] === "asc" ? 1 : -1) * (Date.parse(a.created_at) - Date.parse(b.created_at)));
     const off = Number(u.searchParams.get("offset") ?? 0);
     const page = rows.slice(off);
     const one = /vnd\.pgrst\.object/.test(req.headers.Accept ?? req.headers.accept ?? "");
