@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // the hands free was disabled". Real hook, real provider, real strip; only the
 // contexts, the voice and the browser's recogniser are stand-ins.
 const h = vi.hoisted(() => {
-  const h = { recs: [] as any[], spoken: [] as Array<{ text: string; done?: () => void }>, setTab: (_: string) => {}, reply: null as any, messages: [] as any[] };
+  const h = { recs: [] as any[], spoken: [] as Array<{ text: string; done?: () => void }>, setTab: (_: string) => {}, reply: null as any, messages: [] as any[], takeBack: (() => true) as any };
   class FakeSR {
     onstart: any; onresult: any; onerror: any; onend: any; aborted = false;
     start() { h.recs.push(this); this.onstart?.(); }
@@ -29,7 +29,7 @@ vi.mock("@/context/AppContext", async () => {
     },
   };
 });
-vi.mock("@/context/ChatContext", () => ({ useChat: () => ({ sendMessage, messages: h.messages }) }));
+vi.mock("@/context/ChatContext", () => ({ useChat: () => ({ sendMessage, takeBackTurn: () => h.takeBack(), messages: h.messages }) }));
 vi.mock("@/hooks/useChatSettings", () => ({ useChatSettings: () => ({ voiceModel: "", handsFreeTtsRate: 1 }) }));
 vi.mock("@/components/PocketScreen", () => ({ default: () => null }));
 vi.mock("@/hooks/useReadAloud", () => ({
@@ -134,6 +134,53 @@ describe("hands-free on every tab", () => {
     act(() => h.setTab("library"));
     await click(box.querySelector('[aria-label="Stop hands-free"]'));
     expect(find("Listening. Just talk.")).toBeUndefined();
+    expect(mic().aborted).toBe(true);
+  });
+});
+
+describe("carrying on after a pause that was taken for the end", () => {
+  const FIRST = "I want to know why the miller leaves his house";
+  beforeEach(() => { h.takeBack = vi.fn(() => true); });
+
+  it("the message is taken back and sent again whole", async () => {
+    await say(FIRST);
+    await tick(2200);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const open = mic();
+    expect(open.aborted).toBe(false); // still listening while it thinks
+    await say(`${FIRST} and what his brother says`);
+    expect(h.takeBack).toHaveBeenCalledTimes(1);
+    expect(find("mic listening")).toBeTruthy();
+    await act(async () => { h.reply("Reply to half a question."); });
+    expect(h.spoken).toEqual([]); // the old turn never speaks
+    await tick(3200);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(sendMessage.mock.calls[1][0]).toBe(`${FIRST} and what his brother says`);
+    await act(async () => { h.reply("Because of the flood."); });
+    expect(h.spoken.map((x) => x.text)).toEqual(["Because of the flood."]);
+    expect(mic().aborted).toBe(true); // closed before any sound
+  });
+
+  it("when the first half already did something, only the rest is sent, however often it happens", async () => {
+    h.takeBack = vi.fn(() => false);
+    await say(FIRST);
+    await tick(2200);
+    await say(`${FIRST} and his brother stays`);
+    await tick(3500);
+    expect(sendMessage.mock.calls[1][0]).toBe("and his brother stays");
+    h.takeBack = vi.fn(() => true);
+    await say(`${FIRST} and his brother stays at the gate`);
+    await tick(5000);
+    expect(sendMessage.mock.calls[2][0]).toBe("and his brother stays at the gate");
+  });
+
+  it("tidied-up words are not more words, and the mic closes a few seconds after the send", async () => {
+    await say(FIRST);
+    await tick(2200);
+    await say("I want to know why the Miller leaves his house.");
+    expect(h.takeBack).not.toHaveBeenCalled();
+    expect(find("mic thinking")).toBeTruthy();
+    await tick(4100);
     expect(mic().aborted).toBe(true);
   });
 });

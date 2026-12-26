@@ -1,0 +1,47 @@
+/* The bar the worm sits on (components/ContextMeter.tsx). One slim row between
+   the conversation and the composer. */
+.cc-ctx {
+  /* Green, amber, red in every theme: a theme's own accent can be red. */
+  --meter: 152 62% 42%;
+  position: relative; flex: none;
+  display: flex; align-items: center; gap: 0.75rem;
+  min-height: 1.5rem;
+  color: hsl(var(--on-surface-variant));
+  font: 500 0.75rem/1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+[data-level="filling"] { --meter: 36 95% 50%; }
+[data-level="nearly-full"] { --meter: 356 80% 56%; }
+/* 40px to a thumb. It grows down, away from the conversation. */
+.cc-ctx::after { content: ""; position: absolute; inset: 0 0 -8px; }
+.cc-ctx:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; border-radius: 4px; }
+
+.cc-ctx-track {
+  flex: 1; min-width: 3rem; height: 8px; overflow: hidden;
+  border-radius: 999px;
+  background: hsl(var(--surface-container-highest));
+  box-shadow: inset 0 0 0 1px hsl(var(--on-surface-variant) / 0.35);
+}
+.cc-ctx-fill {
+  display: block; height: 100%;
+  background: hsl(var(--meter));
+  transform-origin: left; transition: transform 0.6s ease-out, background-color 0.3s;
+}
+.cc-ctx-text { display: flex; gap: 0.75rem; white-space: nowrap; }
+.cc-ctx-text b { font-weight: 700; color: hsl(var(--foreground)); }
+.cc-ctx:hover .cc-ctx-text { color: hsl(var(--foreground)); }
+
+.cc-ctx-parts { display: grid; gap: 0.625rem; font-size: 0.875rem; }
+.cc-ctx-parts { --meter: var(--primary); }
+.cc-ctx-parts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; color: hsl(var(--foreground)); font-variant-numeric: tabular-nums; }
+.cc-ctx-parts i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: hsl(var(--meter)); }
+.cc-ctx-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 0.75rem; }
+.cc-ctx-facts dt { font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+.cc-ctx-facts dd { font-weight: 700; color: hsl(var(--foreground)); font-variant-numeric: tabular-nums; }
+
+[data-theme="desolate-lab"] .cc-ctx-track, [data-theme="dexters-lab"] .cc-ctx-track { border-radius: 1px; }
+@media (max-width: 359.98px) { .cc-ctx, .cc-ctx-text { gap: 0.5rem; } }
+@media (prefers-reduced-motion: reduce) { .cc-ctx-fill { transition: none; } }
+/* Typing in a half-screen window: every row counts (see arena.css). */
+@media (max-height: 479.98px) { :root.cc-keyboard-open .cc-ctx { display: none; } }

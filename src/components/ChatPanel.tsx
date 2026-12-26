@@ -66,6 +66,7 @@ import BookContextPicker from "@/components/BookContextPicker";
 import CounselToolsSheet from "@/components/CounselToolsSheet";
 import CopyTextSheet from "@/components/CopyTextSheet";
 import ThemedWorm from "@/components/ThemedWorm";
+import ContextMeter from "@/components/ContextMeter";
 import { useWormHealth } from "@/lib/equilibriumLink";
 import { useBookWorm } from "@/hooks/useBookWorm";
 import { executeQuickSearch, BURPLEXITY_BOT_ASK_URL, pickCitations, isSearchRateLimited } from "@/lib/chatTools";
@@ -83,13 +84,23 @@ const VOICE_QUICK_SEARCH_KEY = "voice_quick_search";
 const SEARCH_INTENT_RE =
   /\b(search|look up|look for|find|google|what is|what are|who is|who are|tell me about|research|check online|latest|current|news about)\b/i;
 
+/** One message, drawn again only when something in `deps` changes. Chat renders
+ *  on every spoken word, keystroke and streamed token, and used to redraw every
+ *  bubble each time: with 1,000 messages a phone-speed page was stuck two
+ *  thirds of the time someone was talking. Everything `draw` READS has to be in
+ *  `deps`; handlers go through `rowActs`, which is always current. */
+const MessageRow = React.memo(
+  function MessageRow({ draw }: { deps: unknown[]; draw: () => React.ReactElement }) { return draw(); },
+  (a, b) => a.deps.length === b.deps.length && a.deps.every((d, i) => Object.is(d, b.deps[i])),
+);
+
 const ChatPanel: React.FC = () => {
   const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook } = useApp();
   const { user } = useAuth();
   const starters = useStarters();
   const {
     apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
-    chatToolPermissions,
+    chatToolPermissions, voiceModel,
     setSelectedModel, setAutoReadReplies,
   } = useChatSettings();
   const { messages, isLoading, chatDeepResearch, setChatDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount } = useChat();
@@ -1174,6 +1185,10 @@ const ChatPanel: React.FC = () => {
     if (files.length > 0) { e.preventDefault(); addImagesFromFiles(files); }
   };
 
+  const rowNow = { handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, startLongPress, countBubbleTap, openNotebook };
+  const rowActs = useRef(rowNow);
+  rowActs.current = rowNow;
+
   return (
     <div className="flex h-full overflow-hidden">
       <div className="flex flex-col h-full flex-1 min-w-0 relative">
@@ -1318,12 +1333,12 @@ const ChatPanel: React.FC = () => {
 
       {/* Messages */}
       <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-hidden relative">
-        {/* The BookWorm sits on the floor of the transcript, above the
-            composer and below the text. `relative` on the parent is what it
+        {/* The BookWorm sits on the context bar just below, at the floor of
+            the transcript. `relative` on the parent is what it
             anchors to; pointer-events are off inside the component, so it can
             never eat a tap meant for a bubble behind it. */}
         {worm.enabled && !pocketArmed && (
-          <div className="absolute bottom-0 right-1 z-10 pointer-events-none select-none">
+          <div className="cc-counsel-mx absolute inset-x-0 bottom-0 z-10 flex justify-end pointer-events-none select-none">
             <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
@@ -1365,7 +1380,14 @@ const ChatPanel: React.FC = () => {
             unbroken width (the whole transcript scrolled sideways on a tiled
             window); the <pre> scrolls inside the bubble instead. */}
         {messages.map((msg, i) => (
-          <div key={msg.id || i} data-bubble-id={bubbleId(msg, i)} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} max-w-[85%] min-w-0 ${msg.role === "user" ? "ml-auto" : ""} group`}>
+          <MessageRow
+            key={msg.id || i}
+            deps={[
+              msg, i, speakingId === bubbleId(msg, i), downloadableTtsId === bubbleId(msg, i), handsFree.active,
+              liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", contextBookIds, widgetHostFor, openFigurePage, setActiveTab,
+            ]}
+            draw={() => (
+          <div data-bubble-id={bubbleId(msg, i)} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} max-w-[85%] min-w-0 ${msg.role === "user" ? "ml-auto" : ""} group`}>
             <div className="flex items-center gap-2 mb-2 mx-4">
               {msg.role === "assistant" && <span className="material-symbols-outlined text-primary-container text-lg">auto_stories</span>}
               <span className={`font-headline font-bold text-sm tracking-wide ${msg.role === "user" ? "text-primary" : "text-secondary"}`}>
@@ -1389,7 +1411,7 @@ const ChatPanel: React.FC = () => {
             <div
               className={`relative group max-w-full min-w-0 [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto ${msg.role === "user" ? "message-bubble-user bg-primary-container text-on-primary-container" : "message-bubble-ai bg-surface-container-high text-foreground border-l-2 border-primary-container/20"} p-5 shadow-sm leading-relaxed select-text`}
               style={{ WebkitTouchCallout: "none" } as React.CSSProperties}
-              onTouchStart={(e) => startLongPress(stripFigureMarkers(msg.content), e)}
+              onTouchStart={(e) => rowActs.current.startLongPress(stripFigureMarkers(msg.content), e)}
               // The fired flag must be CONSUMED here, not just read: media frames
               // stop touchstart propagation (so startLongPress never re-arms and
               // resets it), and a stale true would preventDefault — i.e. kill —
@@ -1398,7 +1420,7 @@ const ChatPanel: React.FC = () => {
               onTouchMove={trackLongPress}
               onTouchCancel={cancelLongPress}
               onContextMenu={(e) => { if (longPressFiredRef.current) e.preventDefault(); }}
-              onClick={(e) => countBubbleTap(bubbleId(msg, i), stripFigureMarkers(msg.content), e)}
+              onClick={(e) => rowActs.current.countBubbleTap(bubbleId(msg, i), stripFigureMarkers(msg.content), e)}
             >
               {msg.role === "assistant" ? (
                 <>
@@ -1494,7 +1516,7 @@ const ChatPanel: React.FC = () => {
                   </PageLinkScope>
                   {msg.artifact && (
                     <button
-                      onClick={() => openArtifactInWorkspace(msg)}
+                      onClick={() => rowActs.current.openArtifactInWorkspace(msg)}
                       className="flex items-center gap-3 w-full text-left rounded-xl bg-surface-container-high/60 border border-outline-variant/20 p-3 hover:border-primary-container/50 transition-colors mt-1"
                     >
                       <span className="material-symbols-outlined text-primary-container text-2xl">deployed_code</span>
@@ -1527,7 +1549,7 @@ const ChatPanel: React.FC = () => {
               )}
               {msg.content && (
                 <button
-                  onClick={() => handleSpeak(msg, i)}
+                  onClick={() => rowActs.current.handleSpeak(msg, i)}
                   title={speakingId === bubbleId(msg, i) ? "Stop reading" : "Read aloud"}
                   className={`absolute top-1/2 -translate-y-1/2 ${msg.role === "user" ? "-left-3" : "-right-3"} w-7 h-7 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-all opacity-70 hover:opacity-100`}
                 >
@@ -1538,7 +1560,7 @@ const ChatPanel: React.FC = () => {
               )}
               {msg.content && (
                 <button
-                  onClick={() => openCopyPanel(stripFigureMarkers(msg.content))}
+                  onClick={() => rowActs.current.openCopyPanel(stripFigureMarkers(msg.content))}
                   title="Copy text"
                   aria-label="Copy text"
                   // On the bottom edge, not beside the speaker: that one sits
@@ -1552,7 +1574,7 @@ const ChatPanel: React.FC = () => {
               )}
               {msg.content && downloadableTtsId === bubbleId(msg, i) && (
                 <button
-                  onClick={() => handleDownloadAudio(msg, i)}
+                  onClick={() => rowActs.current.handleDownloadAudio(msg, i)}
                   title="Download audio"
                   aria-label="Download audio"
                   className={`absolute top-1/2 -translate-y-[calc(50%+2.25rem)] ${msg.role === "user" ? "-left-3" : "-right-3"} w-7 h-7 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-all opacity-70 hover:opacity-100`}
@@ -1561,7 +1583,7 @@ const ChatPanel: React.FC = () => {
                 </button>
               )}
               <button
-                onClick={() => saveBubbleToNotes(stripFigureMarkers(msg.content))}
+                onClick={() => rowActs.current.saveBubbleToNotes(stripFigureMarkers(msg.content))}
                 className="hidden md:flex absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center w-7 h-7 rounded-full bg-surface-container-highest text-on-surface-variant hover:text-primary shadow-md"
                 title="Save to notes"
                 aria-label="Save to notes"
@@ -1576,7 +1598,7 @@ const ChatPanel: React.FC = () => {
             ) : null)}
             {msg.role === "assistant" && (() => {
               const saved = viewToolEvents(msg.toolEvents).saved;
-              return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => openNotebook(id)} /> : null;
+              return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => rowActs.current.openNotebook(id)} /> : null;
             })()}
             {msg.role === "assistant" && hasReplyDetails(msg) && (
               <ReplyDetails>
@@ -1691,6 +1713,8 @@ const ChatPanel: React.FC = () => {
               </ReplyDetails>
             )}
           </div>
+            )}
+          />
         ))}
 
         {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
@@ -1713,6 +1737,7 @@ const ChatPanel: React.FC = () => {
         <div ref={messagesEndRef} />
         </div>
       </div>
+      {loaded && selectedModel && <ContextMeter model={(handsFree.active && voiceModel) || selectedModel} />}
 
       {/* TTS mini-player: docked above the composer so the seek controls stay
           one thumb-reach away however long the bubble is — the bubble's side

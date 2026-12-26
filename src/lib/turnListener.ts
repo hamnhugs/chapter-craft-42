@@ -13,7 +13,7 @@
 //   • The BookWorm app: no live words, only "speech started" and then the
 //     finished text of each stretch, ~0.9 s after the voice stopped.
 
-import { isOnlyFiller, normalizeSpeech } from "@/lib/turnEnd";
+import { isOnlyFiller, normalizeSpeech, wordsAfter } from "@/lib/turnEnd";
 
 export interface TurnListenerOpts {
   /** The SpeechRecognition constructor. */
@@ -25,8 +25,12 @@ export interface TurnListenerOpts {
   onText?: (text: string) => void;
   /** Permission or engine trouble worth telling someone about. */
   onError?: (error: string) => void;
-  /** Exactly once: the whole turn, or "" when nobody spoke. */
+  /** The whole turn, or "" when nobody spoke. Once, unless `onMore` is given. */
   onDone: (text: string) => void;
+  /** With this, the mic stays open after onDone until `cancel`. More words mean
+   *  the turn was not over: onMore is called, and then onDone again with
+   *  everything from the start. */
+  onMore?: () => void;
   /** Stop waiting for a first word after this long (barge-in checks). */
   giveUpMs?: number;
   /** On-device recognition, where the browser has it. */
@@ -42,6 +46,8 @@ export interface TurnListenerOpts {
 export interface TurnListener {
   /** Close the mic and drop the turn. onDone is not called. */
   cancel: () => void;
+  /** A voice is being heard whose words are not in yet. */
+  hearing: () => boolean;
 }
 
 /** The app reports a stretch of speech once its own pause has passed
@@ -52,6 +58,14 @@ export const NATIVE_PAUSE_MS = 900;
 const NATIVE_STUCK_MS = 12_000;
 /** A recogniser that dies this fast never really opened. */
 const DEAD_SESSION_MS = 400;
+/** A recogniser opened mid-turn needs this long before silence from it means
+ *  anything: someone talking across the gap has not been heard yet. */
+const REOPEN_MS = 1000;
+/** It heard a voice start; its first words can take this long. */
+const FIRST_WORDS_MS = 2500;
+/** A timer this late means the page was stuck, and words may be queued behind
+ *  it. Let them in before deciding the speaker has finished. */
+const LATE_MS = 250;
 const MAX_DEAD_SESSIONS = 3;
 
 const join = (a: string, b: string) => `${a} ${b}`.replace(/\s+/g, " ").trim();
@@ -81,6 +95,8 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
   let openedAt = 0;
   let dead = 0;
   let broken = false;
+  let notBefore = 0; // no verdict before this, whatever the words say
+  let sent: string | null = null; // what onDone was given, while the mic stays open
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const full = () => foldTranscript(committed, session, !!o.repeats);
@@ -90,15 +106,20 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     const r = rec;
     rec = null;
     if (!r) return;
-    r.onstart = r.onresult = r.onerror = r.onend = r.onspeechend = null;
+    r.onstart = r.onresult = r.onerror = r.onend = r.onspeechstart = r.onspeechend = null;
     try { if (r.abort) r.abort(); else r.stop(); } catch { /* already closed */ }
   };
 
   const finish = () => {
     if (over) return;
     const text = full();
-    over = true;
     clear();
+    if (o.onMore && !broken && !isOnlyFiller(text)) {
+      sent = text;
+      o.onDone(text);
+      return;
+    }
+    over = true;
     release();
     o.onDone(isOnlyFiller(text) ? "" : text);
   };
@@ -106,7 +127,7 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
   /** Wait out the rest of the quiet this text needs, then send it. */
   const arm = () => {
     clear();
-    if (over) return;
+    if (over || sent !== null) return;
     if (speaking) {
       timer = setTimeout(() => {
         // `stop` makes the app transcribe what it has; onend picks it up.
@@ -119,7 +140,11 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     }
     const text = full();
     if (!text) return;
-    timer = setTimeout(finish, Math.max(0, lastWordAt + o.waitMs(text) - Date.now()));
+    const due = Math.max(lastWordAt + o.waitMs(text), notBefore, Date.now());
+    timer = setTimeout(() => {
+      if (Date.now() - due > LATE_MS) timer = setTimeout(finish, LATE_MS);
+      else finish();
+    }, due - Date.now());
   };
 
   const open = () => {
@@ -158,6 +183,15 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
       if (normalizeSpeech(after) !== normalizeSpeech(before)) {
         lastWordAt = Date.now() - (o.native ? NATIVE_PAUSE_MS : 0);
         dead = 0;
+        notBefore = 0;
+      }
+      if (sent !== null) {
+        // Already sent. The recogniser tidying up its last words is not
+        // someone carrying on; new ones are.
+        if (!wordsAfter(after, sent)) return;
+        sent = null;
+        o.onMore?.();
+        if (over) return;
       }
       o.onText?.(after);
       arm();
@@ -167,6 +201,12 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
       r.onspeechend = () => {
         if (rec !== r || over || !speaking) return;
         speaking = false;
+        arm();
+      };
+    } else {
+      r.onspeechstart = () => {
+        if (rec !== r || over || session || !committed) return;
+        notBefore = Date.now() + FIRST_WORDS_MS;
         arm();
       };
     }
@@ -184,8 +224,11 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
       speaking = false;
       dead = Date.now() - openedAt < DEAD_SESSION_MS ? dead + 1 : 0;
       // Nothing said: the caller decides whether to listen again.
-      if (!committed || broken || dead >= MAX_DEAD_SESSIONS) { finish(); return; }
+      const giveUp = broken || dead >= MAX_DEAD_SESSIONS;
+      if (sent !== null) { if (giveUp) over = true; else open(); return; }
+      if (!committed || giveUp) { broken = true; finish(); return; }
       open(); // mid-turn: carry on behind the browser's back
+      notBefore = Math.max(notBefore, Date.now() + REOPEN_MS);
       arm();
     };
     try { r.start(); } catch { /* onend, or the caller's next attempt */ }
@@ -198,5 +241,6 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
 
   return {
     cancel: () => { if (over) return; over = true; clear(); release(); },
+    hearing: () => !over && speaking,
   };
 }
