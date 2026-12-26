@@ -34,26 +34,34 @@ jobs:
       - name: Download speech engine and models
         run: android/fetch-voice-assets.sh
 
-      - name: Generate signing keystore
+      # One permanent key, so an update installs over the app already on a phone.
+      - name: Get the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore android/android.keystore \
-            -alias android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass bookworm2026 \
-            -keypass bookworm2026 \
-            -dname "CN=BookWorm,OU=App,O=BookWorm,L=US,ST=US,C=US"
-          echo "Keystore created"
+          [ -n "$KEYSTORE" ] || { echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          (umask 077; echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/bookworm.keystore")
 
       - name: Build release APK
         working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_android.injected.signing.store.password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_android.injected.signing.key.password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file=${{ github.workspace }}/android/android.keystore \
-            -Pandroid.injected.signing.store.password=bookworm2026 \
-            -Pandroid.injected.signing.key.alias=android \
-            -Pandroid.injected.signing.key.password=bookworm2026
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/bookworm.keystore" \
+            -Pandroid.injected.signing.key.alias=bookworm
+
+      - name: Check it was signed with the permanent key
+        run: |
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$signer" verify --print-certs android/app/build/outputs/apk/release/*.apk | tee /tmp/certs
+          grep -q cc6d2d765ad609d1b2899bee52d4dccda231c2073c1939211c3ee893f7e5d131 /tmp/certs
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bookworm.keystore"
 
       - name: Find APK
         run: |

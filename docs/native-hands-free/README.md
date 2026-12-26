@@ -101,7 +101,7 @@ It's a fresh session, not Chrome's: Supabase refresh tokens are single-use, and 
 ## Install / test on the phone
 
 1. Actions → *Build & Release BookWorm APK* → run on `native-hands-free` (or merge, then run on main). Download the `BookWorm-APK` artifact.
-2. **Uninstall the old BookWorm app first.** CI signs every build with a fresh key, so Android refuses to update over the old one. Uninstalling also clears its sign-in.
+2. **Coming from 4.2 or older, uninstall the old BookWorm app first.** Those builds were signed with throwaway keys. Uninstalling also clears its sign-in.
 3. Install and sign in. Allow the microphone and notifications when asked.
 4. **Test checklist:**
    - [ ] Settings → Wake phrase on. From the Library tab, say "activate hands free mode". It should go to Chat and say "Hands-free is on."
@@ -119,5 +119,5 @@ It's a fresh session, not Chrome's: Supabase refresh tokens are single-use, and 
 - **WebView behaviour with the screen off is the biggest unknown.** I'm confident the WebView keeps running JS and playing `<audio>` (the app has a foreground service, the renderer is held at IMPORTANT, and the WebView is never paused), but it hasn't been seen on a device.
   - If Inworld audio stops with the screen off, the fallback is to turn Inworld off in hands-free, which uses the phone voice, which plays from the app.
 - **The wake phrase is native-only.** In a normal browser the setting says it needs the app. A browser version would need a custom sherpa-onnx WASM build: no official KWS bundle exists.
-- **The signing key changes every CI build.** A fixed keystore in a repository secret would let updates install over each other.
+- **Signing:** since 4.2.1 every build uses one permanent key (secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`), so updates install over each other.
 - **Downloads from the page:** `<a download>` blob saves go to the phone's Downloads through the app. Other download kinds are untested.

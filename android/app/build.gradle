@@ -17,8 +17,8 @@ android {
         applicationId 'io.github.hamnhugs.twa'
         minSdk 26        // TextToSpeech word ranges (onRangeStart) need 26
         targetSdk 35
-        versionCode 4
-        versionName '4.2-native'
+        versionCode 5
+        versionName '4.2.1-native'
         ndk {
             // Phones only. The speech engine is ~36 MB per ABI; x86 would
             // only serve emulators (-Pabi=x86_64 builds for one).
