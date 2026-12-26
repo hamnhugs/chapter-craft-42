@@ -1,4 +1,6 @@
 import { recordSpend } from "@/lib/modelSpend";
+import { charsOf, contextMeter } from "@/lib/contextMeter";
+import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { askedNotToSave, askedToSave, savesAutomatically } from "@/lib/saveIntent";
@@ -228,6 +230,10 @@ interface ChatContextValue {
   injectDisplayMessage: (content: string, toolEvents?: ToolEvent[]) => void;
   clearChat: () => Promise<void>;
   abort: () => void;
+  /** Hands-free: the speaker had not finished. Stops the turn in progress and,
+   *  if it had not done anything yet, removes its message as if never sent
+   *  (true). A turn that already ran a tool stays (false). */
+  takeBackTurn: () => boolean;
   /** Keyset-page older history above the loaded window. Resolves with the
    *  number of messages prepended (0 = nothing older / call superseded). */
   loadEarlier: () => Promise<number>;
@@ -632,6 +638,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     migrate(customSystemPrompt);
   }, [customSystemPrompt, migrate]);
   const abortRef = useRef<AbortController | null>(null);
+  /** The turn in progress, for takeBackTurn. */
+  const turnRef = useRef<{ abort: AbortController; userId: string; assistantId?: string; acted: boolean; saved: Promise<void> } | null>(null);
+  /** Ids taken back: the realtime echo of their insert must not restore them. */
+  const takenBackRef = useRef(new Set<string>());
   const loadedRef = useRef(false);
   const summaryRef = useRef<RollingSummary>({ summary: "", covered: 0 });
   const summaryBackoffRef = useRef({ failures: 0, retryAtLength: 0 });
@@ -761,6 +771,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const promptRouteRef = useRef({ sends: 0, lastSwitchSend: -Infinity });
   useEffect(() => {
     userIdRef.current = user?.id ?? null;
+    contextMeter.setUser(user?.id ?? null);
+    void chatStats.load(user?.id ?? null);
     workspaceStore.setUser(user?.id ?? null);
   }, [user]);
 
@@ -886,6 +898,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const m: any = payload.new;
           if (!m) return;
           if (m.role !== "user" && m.role !== "assistant") return;
+          if (!takenBackRef.current.has(m.id)) chatStats.note(m.id, m.role, Date.parse(m.created_at));
           setMessages((prev) => {
             // Our own inserts echo back here too — messages carry their DB id
             // from birth (client-generated), so the id check always catches
@@ -893,7 +906,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // rendered expanded (not `restored`). Skipping on a matched id
             // also skips the row's derived artifact bubbles — the live path
             // already rendered its own.
-            if (prev.some((x) => x.id === m.id)) return prev;
+            if (takenBackRef.current.has(m.id) || prev.some((x) => x.id === m.id)) return prev;
             return [...prev, ...rowsToMessages(m, false)];
           });
         }
@@ -984,6 +997,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setHasEarlier(false);
     cursorRef.current = null;
     summaryRef.current = { summary: "", covered: 0 };
+    chatStats.clear();
+    contextMeter.clear(user?.id ?? null);
     if (user) {
       try { localStorage.removeItem(SUMMARY_STORE_KEY(user.id)); } catch { /* ignore */ }
       const { error } = await supabase.from("chat_messages").delete().eq("user_id", user.id);
@@ -994,6 +1009,24 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const abort = useCallback(() => {
     abortRef.current?.abort();
+  }, []);
+
+  const takeBackTurn = useCallback((): boolean => {
+    const t = turnRef.current;
+    if (!t || t.abort.signal.aborted) return false;
+    turnRef.current = null;
+    t.abort.abort();
+    setIsLoading(false);
+    if (t.acted) return false;
+    takenBackRef.current.add(t.userId);
+    setMessages((prev) => prev.filter((m) => m.id !== t.userId && m.id !== t.assistantId));
+    chatStats.drop(t.userId);
+    // After its insert, or the delete finds nothing and the row stays.
+    void t.saved.then(async () => {
+      const { error } = await supabase.from("chat_messages").delete().eq("id", t.userId);
+      if (error) console.error("Failed to take back a chat message:", error);
+    });
+    return true;
   }, []);
 
   const sendMessage = useCallback(
@@ -1027,7 +1060,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .filter((r): r is ChatImageRef => !!r);
       const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
       setMessages((prev) => [...prev, userMsg]);
-      void persistMessage(userMsg.id!, "user", trimmed, activeBookId, uploadRefs.length > 0 ? uploadRefs : undefined);
+      const saved = persistMessage(userMsg.id!, "user", trimmed, activeBookId, uploadRefs.length > 0 ? uploadRefs : undefined);
+      chatStats.note(userMsg.id!, "user", Date.now());
+      // From the very start, so a turn can be stopped while notes and books are
+      // still being looked up. Everything below uses THIS controller: abortRef
+      // moves on when the next message is sent.
+      const turnAbort = new AbortController();
+      abortRef.current = turnAbort;
+      const turnSignal = turnAbort.signal;
+      const thisTurn: NonNullable<typeof turnRef.current> = { abort: turnAbort, userId: userMsg.id!, acted: false, saved };
+      turnRef.current = thisTurn;
 
       setIsLoading(true);
 
@@ -1451,6 +1493,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // on, a turn finishing on another device appends a bubble at the end
       // mid-stream, and last-assistant targeting would overwrite it.
       const assistantId = crypto.randomUUID();
+      thisTurn.assistantId = assistantId;
       setMessages((prev) => [...prev, { id: assistantId, role: "assistant", content: "", toolEvents: [], usedMemories: usedMemories.length > 0 ? usedMemories : undefined }]);
 
       const updateAssistant = () => {
@@ -1551,11 +1594,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           bookCtxMode = "full";
         }
       }
-      // The turn's AbortController exists BEFORE hydration, and the fetches
-      // carry its signal — otherwise the Stop button is dead for the whole
-      // whole-book download stall and the provider request fires anyway.
-      abortRef.current = new AbortController();
-      const turnSignal = abortRef.current.signal;
+      // Stopped or taken back while notes were being looked up.
+      if (turnSignal.aborted) {
+        setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+        if (abortRef.current === turnAbort) setIsLoading(false);
+        return "";
+      }
       let bookBlock: ReturnType<typeof buildBookContextBlock> = null;
       if (contextBooks.length > 0) {
         try {
@@ -1581,8 +1625,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // The user stopped the send during hydration — withdraw the empty
             // streaming bubble and end the turn quietly.
             setMessages((prev) => prev.filter((m) => m.id !== assistantId));
-            setIsLoading(false);
-            return;
+            if (abortRef.current === turnAbort) setIsLoading(false);
+            return "";
           }
           // The turn proceeds without the block; the missing receipt is the
           // honest signal that no book text was sent.
@@ -1629,6 +1673,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...(turnPromptBlock ? [{ role: "system", content: turnPromptBlock }] : []),
       ];
       const workingMessages: any[] = [...leadingSystem, ...historyWithContext];
+      // What this request is made of, for the meter above the composer.
+      const sentSizes = {
+        total: charsOf(workingMessages),
+        books: bookBlock?.message.length ?? 0,
+        rules: systemPrompt.length + (turnPromptBlock?.length ?? 0) + (toolDefs ? JSON.stringify(toolDefs).length : 0),
+        pinned: focusBlock?.message.length ?? 0,
+        notes: turnContextSuffix.length,
+        summary: summaryNote?.length ?? 0,
+        chat: charsOf(historyForModel),
+        wholeMessages: historyForModel.length,
+        summarised: baseHistory.length - historyForModel.length,
+      };
       /** Where Anthropic-style explicit caches may mark "reusable up to here":
        *  the end of the stable system block (the rolling summary and the
        *  switchable prompt are both excluded — they churn), the end of the
@@ -1827,6 +1883,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // Native finish reason of the last finish event this iteration.
           let finishNative: string | undefined;
 
+          contextMeter.sending(userIdRef.current, model, {
+            ...sentSizes,
+            lookups: Math.max(0, charsOf(workingMessages) - sentSizes.total),
+          });
           const stream = adapter.streamChat({
             model: localId,
             // Toolless retry: a rebuilt, call-history-free conversation with
@@ -1835,7 +1895,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             tools: toollessRound ? undefined : toolDefs,
             // Final round: declared-but-not-invokable — see the loop header.
             toolChoice: finalRound ? "none" : undefined,
-            signal: abortRef.current.signal,
+            signal: turnSignal,
             apiKey: providerKey(turnProviderId, providerKeys),
             extraBody: turnExtraBody,
             // Legacy single breakpoint, kept for adapters that read only it.
@@ -1932,6 +1992,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               finishNative = ev.native ?? ev.reason;
             } else if (ev.type === "usage") {
               turnUsage = addUsage(turnUsage, ev.usage);
+              if (ev.usage.inputTokens) contextMeter.measured(ev.usage.inputTokens);
               recordSpend(userIdRef.current, model, assistantId, ev.usage);
               updateAssistant();
             }
@@ -2221,6 +2282,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const visionPayloads: string[] = [];
           const roundCalls: Array<{ name: string; ok: boolean }> = [];
 
+          // Stopped between the model asking and the tool running: don't run it.
+          if (turnSignal.aborted) throw new DOMException("Stopped", "AbortError");
+          if (toolCalls.length > 0) thisTurn.acted = true;
           for (let i = 0; i < toolCalls.length; i++) {
             const t = toolCalls[i];
             const callId = t.id || `call_${iteration}_${i}`;
@@ -2514,6 +2578,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // insert dedupes against it by id. Artifacts and tool-event chips
           // ride the same row so the transcript survives reload — including
           // the FAILURE chips, which are the audit trail of a repair loop.
+          chatStats.note(assistantId, "assistant", Date.now());
           await persistMessage(
             assistantId, "assistant", assistantText, activeBookId,
             turnImages.length > 0 ? turnImages : undefined,
@@ -2698,7 +2763,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateAssistant();
         throw err;
       } finally {
-        setIsLoading(false);
+        if (abortRef.current === turnAbort) setIsLoading(false);
+        if (turnRef.current === thisTurn) turnRef.current = null;
       }
     },
     // `messages` is deliberately ABSENT (read via messagesRef) — see the note
@@ -2785,13 +2851,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       injectDisplayMessage,
       clearChat,
       abort,
+      takeBackTurn,
       loadEarlier,
       hasEarlier,
       loadingEarlier,
       toolGatesForTurn,
       approvedToolCount,
     }),
-    [messages, isLoading, chatDeepResearch, voiceDeepResearch, setChatDeepResearch, setVoiceDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount],
+    [messages, isLoading, chatDeepResearch, voiceDeepResearch, setChatDeepResearch, setVoiceDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, takeBackTurn, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount],
   );
 
   return (

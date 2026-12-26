@@ -30,7 +30,7 @@ export function useVoice(): VoiceApi {
 
 export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { activeTab, activeBookId, setActiveTab } = useApp();
-  const { sendMessage, messages } = useChat();
+  const { sendMessage, takeBackTurn, messages } = useChat();
   const { voiceModel, handsFreeTtsRate } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
@@ -82,6 +82,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const handsFree = useHandsFree({
     // endSession lets Chat close hands-free when asked to (end_hands_free).
     onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
+    takeBack: takeBackTurn,
     localCommand: obey,
     isCommand: (text) => readNav(text) !== null,
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).

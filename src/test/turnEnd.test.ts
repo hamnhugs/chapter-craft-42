@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { guessTurn, isOnlyFiller, turnWaitMs } from "@/lib/turnEnd";
+import { guessTurn, isOnlyFiller, turnWaitMs, wordsAfter } from "@/lib/turnEnd";
 
 describe("is the speaker finished?", () => {
   it.each([
@@ -32,5 +32,20 @@ describe("is the speaker finished?", () => {
   it("um is not a message", () => {
     for (const t of ["um", "Uh, um.", "hmm", ""]) expect(isOnlyFiller(t), t).toBe(true);
     for (const t of ["um yes", "a", "ham"]) expect(isOnlyFiller(t), t).toBe(false);
+  });
+});
+
+describe("patience grows with the message", () => {
+  const long = Array(40).fill("word").join(" ");
+  it("short requests are as quick as before, long ones wait longer, up to a limit", () => {
+    expect(turnWaitMs("tell me about frogs")).toBe(2000);
+    expect(turnWaitMs(long)).toBe(3200);
+    expect(turnWaitMs("tell me about frogs", "normal", 1.3)).toBe(2600);
+    expect(turnWaitMs(`${long} and the`, "patient", 2)).toBe(8000);
+  });
+  it("knows added words from corrected ones", () => {
+    expect(wordsAfter("Three frogs, please.", "tree frogs please")).toBe("");
+    expect(wordsAfter("tree frogs please um", "tree frogs please")).toBe("");
+    expect(wordsAfter("tree frogs please and toads", "tree frogs please")).toBe("and toads");
   });
 });

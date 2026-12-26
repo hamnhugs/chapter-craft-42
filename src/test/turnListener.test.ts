@@ -4,7 +4,7 @@ import { turnWaitMs } from "@/lib/turnEnd";
 
 let open: any[] = [];
 class FakeSR {
-  onstart: any; onresult: any; onerror: any; onend: any; onspeechend: any;
+  onstart: any; onresult: any; onerror: any; onend: any; onspeechstart: any; onspeechend: any;
   aborted = false; stopped = false;
   start() { open.push(this); this.onstart?.(); }
   stop() { this.stopped = true; }
@@ -130,5 +130,35 @@ describe("listenForTurn", () => {
     expect(last().stopped).toBe(true);
     vi.advanceTimersByTime(2100);
     expect(b.onDone).toHaveBeenCalled();
+  });
+});
+
+describe("not deciding on silence nobody could have filled", () => {
+  it("a recogniser reopened mid-turn gets time to hear someone still talking", () => {
+    const { onDone } = listen();
+    last().say(["what does the miller do", true]);
+    vi.advanceTimersByTime(1400);
+    last().onend(); // closed 0.1 s before the turn would have been sent
+    vi.advanceTimersByTime(900);
+    expect(onDone).not.toHaveBeenCalled();
+    last().onspeechstart(); // a voice; its words are still on the way
+    vi.advanceTimersByTime(2000);
+    expect(onDone).not.toHaveBeenCalled();
+    last().say(["when the river rises", true]);
+    vi.advanceTimersByTime(2600);
+    expect(onDone).toHaveBeenCalledWith("what does the miller do when the river rises");
+  });
+
+  it("words queued behind a stuck page are let in before the turn ends", () => {
+    const { onDone } = listen();
+    last().say(["tell me about frogs", false]);
+    vi.setSystemTime(Date.now() + 3000); // the page froze: the timer comes late
+    vi.advanceTimersByTime(2000);
+    expect(onDone).not.toHaveBeenCalled();
+    last().say(["tell me about frogs that glow", false]);
+    vi.advanceTimersByTime(1900);
+    expect(onDone).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(onDone).toHaveBeenCalledWith("tell me about frogs that glow");
   });
 });

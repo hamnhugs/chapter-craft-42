@@ -570,7 +570,7 @@ describe("book context block: built from the frozen roster, first on the wire, h
     const call = CTX.slice(hydrateAt, CTX.indexOf(")", hydrateAt) + 1);
     expect(call).toContain("signal");
     // The controller must already exist at that point.
-    const controllerAt = CTX.indexOf("abortRef.current = new AbortController()");
+    const controllerAt = CTX.indexOf("abortRef.current = turnAbort");
     expect(controllerAt).toBeGreaterThan(-1);
     expect(controllerAt).toBeLessThan(hydrateAt);
   });
