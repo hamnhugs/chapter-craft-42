@@ -549,6 +549,9 @@ export class WormAnimator {
     if (m === this.mood) return;
     const was = this.mood;
     this.mood = m;
+    // Cut off mid-syllable, nobody samples the voice again: the last loudness
+    // would stand for ever and the worm would never come to rest.
+    if (m !== "speak") this.voiceTarget = 0;
     // Waking is a beat in itself: a creature that merely un-coils has not woken,
     // it has been re-posed.
     if (was === "sleep") {
