@@ -177,7 +177,13 @@ if (isNativeShell) {
 
   onNative("info", (msg) => {
     shellInfo = { background: msg.wakeBackground === true, assistant: msg.assistant === true };
-    // The app restarts its own state with each page load; tell it ours.
+    // The app remembers the setting: it may have been killed before our copy
+    // was saved, or been told Stop while no page was there. Older apps, and a
+    // new install, don't know it yet, so they are told ours.
+    try {
+      if (typeof msg.wakeOn === "boolean") localStorage.setItem(WAKE_PHRASE_KEY, String(msg.wakeOn));
+      if (typeof msg.wakeBackgroundOn === "boolean") localStorage.setItem(WAKE_BACKGROUND_KEY, String(msg.wakeBackgroundOn));
+    } catch { /* private mode */ }
     sendWake(false);
   });
 

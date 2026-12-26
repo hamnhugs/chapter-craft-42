@@ -60,8 +60,8 @@ object VoiceHub {
         if (appContext != null) return
         val app = ctx.applicationContext
         appContext = app
-        // The page is the setting's home, but after a restart the service
-        // needs the answer before any page has loaded.
+        // The app remembers the setting: after a restart it is needed before
+        // any page has loaded, and the page's own copy reaches the disk late.
         wakeEnabled = prefs(app).getBoolean("wake", false)
         wakeBackground = prefs(app).getBoolean("wakeBackground", false)
     }
@@ -72,19 +72,18 @@ object VoiceHub {
         wakeEnabled = enabled
         wakeBackground = background
         prefs(ctx).edit()
-            .putBoolean("wake", enabled).putBoolean("wakeBackground", background)
-            .remove("stoppedHere").apply()
+            .putBoolean("wake", enabled).putBoolean("wakeBackground", background).apply()
         sync(ctx)
     }
 
     /** Stop on the notification: the page may not be there to be told now. */
     fun wakeOffFromNotification(ctx: Context) {
         setWake(ctx, enabled = false, background = wakeBackground)
-        prefs(ctx).edit().putBoolean("stoppedHere", true).apply()
         emit("wake-disabled")
     }
 
-    fun wasStoppedHere(ctx: Context) = prefs(ctx).getBoolean("stoppedHere", false)
+    /** False until the page has ever sent the setting. */
+    fun wakeKnown(ctx: Context) = prefs(ctx).contains("wake")
 
     fun emit(type: String, vararg fields: Pair<String, Any?>) {
         val msg = JSONObject().put("type", type)

@@ -3,13 +3,13 @@
   audio.py record out.wav    save what the phone plays until interrupted
 PYTHONPATH must hold emulator_controller_pb2*.py, made from the emulator's own
 lib/emulator_controller.proto (README.md)."""
-import signal, sys, time, wave
+import os, signal, sys, time, wave
 import grpc
 import emulator_controller_pb2 as pb
 import emulator_controller_pb2_grpc as rpc
 
 RATE = 16000
-stub = rpc.EmulatorControllerStub(grpc.insecure_channel("127.0.0.1:8554"))
+stub = rpc.EmulatorControllerStub(grpc.insecure_channel("127.0.0.1:" + os.environ.get("GRPC_PORT", "8554")))
 fmt = pb.AudioFormat(samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16)
 
 def say(path):

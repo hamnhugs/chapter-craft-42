@@ -40,10 +40,16 @@ describe("the wake phrase with the app closed", () => {
   it("stays off after Stop on the notification while no page was there", async () => {
     (await load()).setWakePhraseEnabled(true);
     const shell = await load();
-    fromApp({ type: "wake-disabled" }); // the app says so before "info"
-    fromApp({ type: "info", wakeBackground: true });
+    fromApp({ type: "info", wakeBackground: true, wakeOn: false, wakeBackgroundOn: true });
     expect(lastWake()).toMatchObject({ enabled: false });
     expect(shell.wakePhraseEnabled()).toBe(false);
+  });
+
+  it("stays on when the app was killed before the page's copy was saved", async () => {
+    const shell = await load(); // nothing in localStorage
+    fromApp({ type: "info", wakeBackground: true, wakeOn: true, wakeBackgroundOn: false });
+    expect(lastWake()).toMatchObject({ enabled: true, background: false, ask: false });
+    expect(shell.wakePhraseEnabled()).toBe(true);
   });
 
   it("knows an older app can't do it", async () => {

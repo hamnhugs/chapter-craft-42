@@ -208,9 +208,11 @@ object WebHost {
                 VoiceHub.pageReset()
                 tts?.stop()
                 VoiceHub.sync(ctx)
-                if (VoiceHub.wasStoppedHere(ctx)) reply("wake-disabled") // before "info", which reads the setting back
+                val known = VoiceHub.wakeKnown(ctx) // null fields are left out
                 reply(
                     "info", "version" to BuildConfig.VERSION_NAME, "wake" to true, "wakeBackground" to true,
+                    "wakeOn" to VoiceHub.wakeEnabled.takeIf { known },
+                    "wakeBackgroundOn" to VoiceHub.wakeBackground.takeIf { known },
                     "assistant" to AssistantService.active, "recognition" to "moonshine-tiny",
                 )
                 pendingSession?.let { post(it) }
