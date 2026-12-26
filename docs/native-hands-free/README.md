@@ -1,5 +1,7 @@
 # Hands-free with the screen off, and the wake phrase
 
+**Since app 4.2 the wake phrase also works with the screen off and the app closed: see docs/wake-anywhere/README.md.**
+
 **Status (2026-12-12):**
 - Built on the `native-hands-free` branch.
 - Web side: tested in headless Chromium with a fake app bridge.
@@ -116,7 +118,6 @@ It's a fresh session, not Chrome's: Supabase refresh tokens are single-use, and 
 
 - **WebView behaviour with the screen off is the biggest unknown.** I'm confident the WebView keeps running JS and playing `<audio>` (the app has a foreground service, the renderer is held at IMPORTANT, and the WebView is never paused), but it hasn't been seen on a device.
   - If Inworld audio stops with the screen off, the fallback is to turn Inworld off in hands-free, which uses the phone voice, which plays from the app.
-- **The wake phrase only listens while the app is on screen.** That's by design, for battery. Android shows the mic indicator meanwhile.
 - **The wake phrase is native-only.** In a normal browser the setting says it needs the app. A browser version would need a custom sherpa-onnx WASM build: no official KWS bundle exists.
 - **The signing key changes every CI build.** A fixed keystore in a repository secret would let updates install over each other.
 - **Downloads from the page:** `<a download>` blob saves go to the phone's Downloads through the app. Other download kinds are untested.

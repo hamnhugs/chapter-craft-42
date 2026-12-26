@@ -3,4 +3,5 @@
     <string name="app_name">BookWorm</string>
     <string name="channel_name">Hands-free</string>
     <string name="channel_description">Shown while BookWorm is listening — hands-free conversations and the wake phrase.</string>
+    <string name="channel_again_name">Start listening again</string>
 </resources>

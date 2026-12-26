@@ -17,12 +17,12 @@ android {
         applicationId 'io.github.hamnhugs.twa'
         minSdk 26        // TextToSpeech word ranges (onRangeStart) need 26
         targetSdk 35
-        versionCode 3
-        versionName '4.1-native'
+        versionCode 4
+        versionName '4.2-native'
         ndk {
             // Phones only. The speech engine is ~36 MB per ABI; x86 would
-            // only serve emulators.
-            abiFilters 'arm64-v8a'
+            // only serve emulators (-Pabi=x86_64 builds for one).
+            abiFilters((findProperty('abi') ?: 'arm64-v8a') as String)
         }
         buildConfigField 'String', 'START_URL', '"https://bookwormstudio.com/"'
     }
@@ -32,6 +32,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // -PstartUrl points a test build at a site on this computer.
+            if (findProperty('startUrl')) buildConfigField 'String', 'START_URL', "\"${findProperty('startUrl')}\""
+        }
         release {
             // sherpa-onnx's JNI reads its Kotlin config classes by field name;
             // shrinking would rename them. The app code itself is tiny.

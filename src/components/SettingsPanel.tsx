@@ -1,7 +1,7 @@
 import { trackAudio } from "@/lib/appAudio";
 import { readPatience, savePatience, type Patience } from "@/lib/turnEnd";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isNativeShell, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
+import { isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -428,6 +428,8 @@ const SettingsPanel: React.FC = () => {
   const [patience, setPatience] = useState<Patience>(readPatience);
   const [pocketScreen, setPocketScreen] = useState(() => localStorage.getItem(POCKET_SCREEN_KEY) !== "false");
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
+  const [wakeBackground, setWakeBackground] = useState(() => wakeBackgroundEnabled());
+  const wakeAnywhere = nativeInfo().background; // the installed app may be older
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_KEY, String(voiceQuickSearch)); }, [voiceQuickSearch]);
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_MODEL_KEY, voiceQuickSearchModel); }, [voiceQuickSearchModel]);
   useEffect(() => { localStorage.setItem(BARGE_IN_KEY, String(bargeInEnabled)); }, [bargeInEnabled]);
@@ -1315,9 +1317,9 @@ const SettingsPanel: React.FC = () => {
                   id="wake-phrase"
                   label="Wake phrase"
                   description={isNativeShell
-                    ? (wakePhrase ? "Say “activate hands free mode” while the app is open." : "Off — start hands-free from the mic button.")
+                    ? (wakePhrase ? (wakeAnywhere && wakeBackground ? "Say “activate hands free mode” any time." : "Say “activate hands free mode” while the app is open.") : "Off — start hands-free from the mic button.")
                     : "Needs the BookWorm Android app."}
-                  more="While the app is on screen, the phone listens for “activate hands free mode” and starts hands-free from any tab. The phrase is recognised on the phone itself — no audio leaves it — but the microphone stays open whenever the app is showing, so Android shows its mic indicator. In the app, hands-free keeps going with the screen off."
+                  more="The phone listens for “activate hands free mode” and starts hands-free. The phrase is recognised on the phone itself, and no audio leaves it. The microphone stays open while it listens, so Android shows its mic indicator and a notification, which also has a Stop button."
                 >
                   <Switch
                     checked={isNativeShell && wakePhrase}
@@ -1326,6 +1328,35 @@ const SettingsPanel: React.FC = () => {
                     aria-label="Wake phrase"
                   />
                 </Row>
+                {isNativeShell && wakePhrase && (
+                  <Row
+                    id="wake-background"
+                    label="Hear it with the app closed"
+                    description={!wakeAnywhere
+                      ? "Needs the newest BookWorm app."
+                      : wakeBackground ? "Also with the screen off." : "Off: only while the app is on screen."}
+                    more="Listening all day uses some battery. After a phone restart, tap BookWorm's notification once so it can hear you again."
+                  >
+                    <Switch
+                      checked={wakeAnywhere && wakeBackground}
+                      disabled={!wakeAnywhere}
+                      onCheckedChange={(on) => { setWakeBackground(on); setWakeBackgroundEnabled(on); }}
+                      aria-label="Hear it with the app closed"
+                    />
+                  </Row>
+                )}
+                {wakePhrase && wakeAnywhere && wakeBackground && (
+                  <Row
+                    id="wake-assistant"
+                    label="Listen again after a restart"
+                    description={nativeInfo().assistant ? "On: BookWorm is this phone's assistant app." : "Optional: make BookWorm the phone's assistant app."}
+                    more="Android only lets the phone's assistant app start listening by itself after a restart. Choosing BookWorm replaces Gemini or whichever assistant you use now, and holding the power button then starts hands-free. You can change it back on the same screen."
+                  >
+                    <Button size="sm" variant="outline" onClick={openAssistantSettings}>
+                      {nativeInfo().assistant ? "Change" : "Choose"}
+                    </Button>
+                  </Row>
+                )}
               </Group>
             </>
           )}

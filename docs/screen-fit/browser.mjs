@@ -39,7 +39,7 @@ const RPC = {
   admin_list_users: Array.from({ length: 6 }, (_, i) => ({ user_id: uuid(800 + i), id: uuid(800 + i), email: `a.very.long.reader.address.${i}@example-university.edu`, created_at: ago(i * 9), last_sign_in_at: ago(i), book_count: i, wiki_count: i, entry_count: i * 7, total_visits: 40 })),
 };
 
-function answer(url, req, opts) {
+export function answer(url, req, opts) {
   const u = new URL(url);
   const p = u.pathname;
   const user = { id: UID, aud: "authenticated", role: "authenticated", email: "reader@example.com", app_metadata: { provider: "email" }, user_metadata: {}, created_at: ago(100) };
