@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SpeakEndReason } from "@/hooks/useReadAloud";
 import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
-import { isNativeShell, nativeHandsFree, onNative } from "@/lib/nativeShell";
+import { holdReloads } from "@/lib/lazyFresh";
+import { isNativeShell, nativeHandsFree, onNative, wakePhraseEnabled } from "@/lib/nativeShell";
 import { listenForTurn, type TurnListener } from "@/lib/turnListener";
 import { readPatience, turnWaitMs } from "@/lib/turnEnd";
 import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
@@ -64,6 +65,10 @@ const SR: any =
     ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     : null;
 
+/** With the wake phrase on, the way back is to say it: the screen may be off. */
+const offNotice = (text: string) =>
+  isNativeShell && wakePhraseEnabled() ? text.replace("Tap the mic", "Say the phrase") : text;
+
 export type HandsFreeState = "idle" | "listening" | "thinking" | "speaking";
 
 interface UseHandsFreeOpts {
@@ -97,6 +102,7 @@ const LISTEN_DEFER_MAX_MS = 20000; // safety valve: never defer the mic forever
 const COMMAND_WAIT_MS = 700;      // "stop hands-free", "go to chat": whole as said, so barely wait
 const DEAD_MIC_RETRY_MS = 900;    // a recogniser that closed at once: don't hammer it (Android beeps each time)
 const VERIFY_GIVE_UP_MS = 4000;   // barge-in: no words by now = a cough, carry on talking
+const RELOAD_AFTER_MS = 15_000;   // let the goodbye finish before a waiting reload
 const SILENCE_STOP_MS = 5 * 60_000; // hands-free ends itself after this much total quiet
 
 const UA = typeof navigator !== "undefined" ? navigator.userAgent : "";
@@ -186,6 +192,10 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   // with no speech in either direction the session ends itself — with a
   // spoken notice, since the user may not be looking.
   const lastActivityRef = useRef(0);
+  // A new build must not reload the page under a conversation. Said to the
+  // Android app with the screen off, the wake phrase brings the page back into
+  // view, which is exactly when it looks for one (lazyFresh's refreshOnReturn).
+  const releaseReloadsRef = useRef<(() => void) | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
 
   // Latest caller-provided functions — recognizer/VAD callbacks always call
@@ -381,7 +391,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (isStopHandsFreeCommand(text)) {
       const speakFn = optsRef.current.speak;
       stopAllRef.current();
-      try { speakFn?.(HANDS_FREE_OFF_NOTICE); } catch { /* no-op */ }
+      try { speakFn?.(offNotice(HANDS_FREE_OFF_NOTICE)); } catch { /* no-op */ }
       return;
     }
     const gen = generationRef.current;
@@ -536,6 +546,10 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     setInterim("");
     setFsm("idle");
     setActive(false);
+    if (releaseReloadsRef.current) {
+      window.setTimeout(releaseReloadsRef.current, RELOAD_AFTER_MS);
+      releaseReloadsRef.current = null;
+    }
     if (silenceTimerRef.current) { window.clearInterval(silenceTimerRef.current); silenceTimerRef.current = null; }
     if (isNativeShell) nativeHandsFree.stop(); // releases the app's mic service
     try { wakeLockRef.current?.release?.(); } catch { /* no-op */ }
@@ -561,6 +575,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (!SR) { toast.error("Hands-free needs speech recognition — try Chrome or Edge."); return; }
     if (activeRef.current) return;
     activeRef.current = true;
+    releaseReloadsRef.current = holdReloads();
     setActive(true);
     // Dismiss any open soft keyboard: entering voice mode is a modality
     // switch — the composer must not keep focus (Gemini Live / ChatGPT voice
@@ -574,7 +589,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       if (Date.now() - lastActivityRef.current >= SILENCE_STOP_MS) {
         const speakFn = optsRef.current.speak;
         stopAllRef.current();
-        try { speakFn?.("Hands-free is off after five minutes of quiet. Tap the mic when you need me."); } catch { /* no-op */ }
+        try { speakFn?.(offNotice("Hands-free is off after five minutes of quiet. Tap the mic when you need me.")); } catch { /* no-op */ }
       }
     }, 30000);
     if (isNativeShell) {

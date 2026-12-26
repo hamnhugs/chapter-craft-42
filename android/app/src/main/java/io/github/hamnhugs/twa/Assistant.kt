@@ -1,0 +1,64 @@
+package io.github.hamnhugs.twa
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.service.voice.VoiceInteractionService
+import android.service.voice.VoiceInteractionSession
+import android.service.voice.VoiceInteractionSessionService
+import android.speech.RecognitionService
+import android.speech.SpeechRecognizer
+
+/**
+ * BookWorm as the phone's assistant app. Entirely optional (Settings → Voice).
+ *
+ * Android keeps the chosen assistant's service running from boot on and lets
+ * it open the microphone from the background, which no other app may do. So
+ * with this chosen, the wake phrase is back by itself after a restart. The
+ * assistant gesture (hold the power button) starts hands-free too.
+ */
+class AssistantService : VoiceInteractionService() {
+    companion object {
+        @Volatile var active = false
+            private set
+
+        fun isChosen(ctx: Context) = isActiveService(ctx, ComponentName(ctx, AssistantService::class.java))
+    }
+
+    override fun onReady() {
+        super.onReady()
+        active = true
+        VoiceHub.init(this)
+        ListenAgain.clear(this)
+        VoiceHub.sync(this)
+    }
+
+    override fun onLaunchVoiceAssistFromKeyguard() { VoiceHub.wakeHeard() }
+
+    override fun onShutdown() { active = false; super.onShutdown() }
+
+    override fun onDestroy() { active = false; super.onDestroy() }
+}
+
+class AssistantSessionService : VoiceInteractionSessionService() {
+    override fun onNewSession(args: Bundle?) = object : VoiceInteractionSession(this) {
+        override fun onPrepareShow(args: Bundle?, showFlags: Int) { setUiEnabled(false) }
+        override fun onShow(args: Bundle?, showFlags: Int) {
+            super.onShow(args, showFlags)
+            VoiceHub.init(this@AssistantSessionService)
+            VoiceHub.wakeHeard()
+            hide()
+        }
+    }
+}
+
+/** Android requires an assistant to name a recognizer. Other apps are kept off
+ *  it by selectableAsDefault="false"; anyone who calls it anyway is refused. */
+class NoRecognition : RecognitionService() {
+    override fun onStartListening(intent: Intent?, callback: Callback?) {
+        try { callback?.error(SpeechRecognizer.ERROR_CLIENT) } catch (_: android.os.RemoteException) {}
+    }
+    override fun onCancel(callback: Callback?) {}
+    override fun onStopListening(callback: Callback?) {}
+}
