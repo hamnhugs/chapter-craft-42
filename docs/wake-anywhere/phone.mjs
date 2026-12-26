@@ -51,12 +51,12 @@ const open = () => sh(`am start -n ${PKG}/.MainActivity`);
 /** Signed in, phrase on, listening, app on screen. */
 async function ready() {
   sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; dumpsys deviceidle unforce; dumpsys battery reset");
-  // Forget the app's own copy of the setting, so it takes the page's (below).
-  sh(`am force-stop ${PKG}; run-as ${PKG} rm -f shared_prefs/voice.xml; pm grant ${PKG} android.permission.RECORD_AUDIO; pm grant ${PKG} android.permission.POST_NOTIFICATIONS; dumpsys deviceidle whitelist +${PKG}`);
+  sh(`am force-stop ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO; pm grant ${PKG} android.permission.POST_NOTIFICATIONS; dumpsys deviceidle whitelist +${PKG}`);
   adb("reverse", "tcp:8098", "tcp:8098"); adb("logcat", "-c");
   open();
   await check("the page loads", () => page("document.readyState==='complete'"), 40000);
-  await page(`localStorage.setItem("sb-localhost-auth-token", ${JSON.stringify(JSON.stringify(session))}); for (const k of ["setup_wizard_done","cc_reel_moved"]) localStorage.setItem(k,"1"); localStorage.setItem("hands_free_wake_phrase","true"); location.reload()`);
+  await page(`localStorage.setItem("sb-localhost-auth-token", ${JSON.stringify(JSON.stringify(session))}); for (const k of ["setup_wizard_done","cc_reel_moved"]) localStorage.setItem(k,"1"); localStorage.setItem("hands_free_wake_phrase","true"); BookwormNative.postMessage('{"type":"wake-enable","enabled":true,"background":true}'); setTimeout(() => location.reload(), 300)`);
+  await sleep(600);
   await check("signed in", () => page("!!document.querySelector('[data-app-header]')"), 40000);
   await check("the notification says it is listening", () => /activate hands free mode/.test(note()));
   await sleep(3500); // speech models load
