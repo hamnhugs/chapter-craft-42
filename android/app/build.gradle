@@ -31,12 +31,27 @@ android {
         buildConfig true
     }
 
+    // The permanent key, handed over by .github/workflows/build-apk.yml. Without
+    // it a release build comes out unsigned.
+    def keystore = System.getenv('KEYSTORE_FILE')
+    if (keystore) {
+        signingConfigs {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'bookworm'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // -PstartUrl points a test build at a site on this computer.
             if (findProperty('startUrl')) buildConfigField 'String', 'START_URL', "\"${findProperty('startUrl')}\""
         }
         release {
+            if (keystore) signingConfig signingConfigs.release
             // sherpa-onnx's JNI reads its Kotlin config classes by field name;
             // shrinking would rename them. The app code itself is tiny.
             minifyEnabled false

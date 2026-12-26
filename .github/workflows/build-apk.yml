@@ -45,13 +45,10 @@ jobs:
       - name: Build release APK
         working-directory: android
         env:
-          ORG_GRADLE_PROJECT_android.injected.signing.store.password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_android.injected.signing.key.password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/bookworm.keystore" \
-            -Pandroid.injected.signing.key.alias=bookworm
+          KEYSTORE_FILE="$RUNNER_TEMP/bookworm.keystore" ./gradlew assembleRelease
 
       - name: Check it was signed with the permanent key
         run: |
