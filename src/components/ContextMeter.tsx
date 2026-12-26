@@ -3,6 +3,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useContextMeter, meterParts, type MeterView } from "@/lib/contextMeter";
 import { spent, useChatStats } from "@/lib/chatStats";
 import { resolveSaved, cachedMarket, tokens } from "@/lib/modelMarket";
+import LivingBar from "@/components/LivingBar";
+import { useTheme } from "@/context/ThemeContext";
+import type { WormBridge } from "@/lib/bar/barFx";
+import type { BookWormHandle } from "@/components/BookWorm";
 import "@/styles/context-meter.css";
 
 const n = (v: number) => v.toLocaleString("en-US");
@@ -24,7 +28,16 @@ function advice(v: MeterView): string {
  * messages you have sent and how long you have been talking. Tap for what is
  * using the room. The numbers come from lib/contextMeter and lib/chatStats.
  */
-const ContextMeter: React.FC<{ model: string }> = ({ model }) => {
+interface Props {
+  model: string;
+  /** The worm standing on it, when there is one (lib/bar/barFx.ts). */
+  bridge?: WormBridge;
+  worm?: React.RefObject<BookWormHandle>;
+  calm?: boolean;
+}
+
+const ContextMeter: React.FC<Props> = ({ model, bridge, worm, calm }) => {
+  const { themeId } = useTheme();
   const v = useContextMeter(model);
   const chat = useChatStats();
   const [open, setOpen] = useState(false);
@@ -56,7 +69,8 @@ const ContextMeter: React.FC<{ model: string }> = ({ model }) => {
         </span>
         {/* Last, so the bar's end is where the worm is. */}
         <span className="cc-ctx-track" aria-hidden>
-          <span className="cc-ctx-fill" style={{ transform: `scaleX(${v.left ?? 1})` }} />
+          <span className="cc-ctx-plain"><span className="cc-ctx-fill" style={{ transform: `scaleX(${v.left ?? 1})` }} /></span>
+          <LivingBar theme={themeId} left={v.left} level={v.level} bridge={bridge} worm={worm} calm={calm} />
         </span>
       </button>
       <Dialog open={open} onOpenChange={setOpen}>

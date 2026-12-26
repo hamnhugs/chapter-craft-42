@@ -67,6 +67,7 @@ import CounselToolsSheet from "@/components/CounselToolsSheet";
 import CopyTextSheet from "@/components/CopyTextSheet";
 import ThemedWorm from "@/components/ThemedWorm";
 import ContextMeter from "@/components/ContextMeter";
+import { WormBridge } from "@/lib/bar/barFx";
 import { useWormHealth } from "@/lib/equilibriumLink";
 import { useBookWorm } from "@/hooks/useBookWorm";
 import { executeQuickSearch, BURPLEXITY_BOT_ASK_URL, pickCitations, isSearchRateLimited } from "@/lib/chatTools";
@@ -438,6 +439,8 @@ const ChatPanel: React.FC = () => {
     listening: handsFree.state === "listening" || dictation.isListening,
     working: deepSearching || pendingSearchCount > 0,
   });
+  // What the worm does, felt by the bar it stands on.
+  const [bridge] = useState(() => new WormBridge());
   const handleMicToggle = () => {
     if (!dictation.supported) { toast.error("Voice input not supported in this browser."); return; }
     if (dictation.isListening) { dictation.stop(); return; }
@@ -1338,8 +1341,8 @@ const ChatPanel: React.FC = () => {
             anchors to; pointer-events are off inside the component, so it can
             never eat a tap meant for a bubble behind it. */}
         {worm.enabled && !pocketArmed && (
-          <div className="cc-counsel-mx absolute inset-x-0 bottom-0 z-10 flex justify-end pointer-events-none select-none">
-            <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} size={64} className="w-[52px] sm:w-16 h-auto" />
+          <div data-worm-stand="" className="cc-counsel-mx absolute inset-x-0 bottom-0 z-10 flex justify-end pointer-events-none select-none">
+            <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} onFrame={bridge.frame} onBeat={bridge.beat} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
         <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
@@ -1737,7 +1740,7 @@ const ChatPanel: React.FC = () => {
         <div ref={messagesEndRef} />
         </div>
       </div>
-      {loaded && selectedModel && <ContextMeter model={(handsFree.active && voiceModel) || selectedModel} />}
+      {loaded && selectedModel && <ContextMeter model={(handsFree.active && voiceModel) || selectedModel} bridge={bridge} worm={worm.ref} calm={worm.calm} />}
 
       {/* TTS mini-player: docked above the composer so the seek controls stay
           one thumb-reach away however long the bubble is — the bubble's side
