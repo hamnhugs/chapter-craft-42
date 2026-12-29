@@ -1,8 +1,13 @@
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
+import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
+import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
+import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { acceptsForcedTool, honestLine, saveNowNote, settleReply, toolForClaim, unbackedClaims, withoutClaims, type ClaimPlace } from "@/lib/claimCheck";
+import { applySaveReport, fileArtifact, type SaveReport } from "@/lib/workspaceSave";
 import { askedNotToSave, askedToSave, savesAutomatically } from "@/lib/saveIntent";
 import { ALREADY_ANSWERED_NOTE, nothingLeftToSay, readsAsAnswer, withAnsweredNote } from "@/lib/replyOnce";
 import { mergeReasoningDetails } from "@/lib/providers/sse";
@@ -44,9 +49,10 @@ import { computeCacheBreakpoints } from "@/lib/cacheLayout";
 import { makeCatalogEnqueuer } from "@/lib/catalogJobs";
 import {
   bookContextStore, selectContextBooks, hydrateBooksForContext, resolveLoadedFocus, lastSentFocus,
-  buildBookContextBlock, bookContextCharBudget, resolveBookContextMode, bookHasCatalog, type UsedBookContext,
+  buildBookContextBlock, bookContextCharBudget, resolveBookContextMode, bookHasCatalog, isEmptySelection, type UsedBookContext,
   type BookContextMode,
 } from "@/lib/chatBooks";
+import { blankBooks, discussedSelection, focusExtras, TEXT_IS_BLANK, TEXT_NOT_FETCHED, waitForLibrary } from "@/lib/loadedBooks";
 import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { NotSetUpError, openSetup } from "@/lib/setupNav";
@@ -57,6 +63,7 @@ import { studioToolsActive } from "@/lib/studioTools";
 import { highlightsForTurn } from "@/lib/highlights";
 import { TOOL_ROUNDS_PER_REPLY } from "@/lib/deepResearchPrompt";
 import { libraryReading, librarySearchReady } from "@/lib/wormholes/engine";
+import { clockNote } from "@/lib/noteDates";
 import { attachTurnContext, isModelVisibleMessage, resolveUtilityModel, toolTraceNote } from "@/lib/chatHistory";
 import { namespacedNvidiaId, nvidiaModelInfo, nvidiaNoThinkingBody, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { namespacedGeminiId, GEMINI_STARTER_MODEL } from "@/lib/geminiCatalog";
@@ -196,7 +203,7 @@ interface SendOpts {
   /** Optional override model — e.g. fast voice model. */
   modelOverride?: string;
   /** Present only on hands-free turns: ends the hands-free session once this
-   *  turn's reply has been spoken (the end_hands_free chat tool calls it). */
+   *  turn's reply has been spoken (the change_modes chat tool calls it). */
   endHandsFree?: () => void;
   /** Called on every streamed delta with the cumulative assistant text. */
   onDelta?: (fullText: string) => void;
@@ -472,7 +479,7 @@ function loadRollingSummary(uid: string): RollingSummary {
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const {
-    books, activeBookId, activeWiki, activeWikiId, activeWikis, wikis, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
+    books: booksNow, activeBookId: activeBookIdNow, activeWiki, activeWikiId, activeWikis, wikis, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
     // The library agent's seams (docs/library-agent.md §2.1): live readers
     // and AppContext's own mutators — a tool never writes the database or a
     // focus layer itself.
@@ -639,10 +646,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [customSystemPrompt, migrate]);
   const abortRef = useRef<AbortController | null>(null);
   /** The turn in progress, for takeBackTurn. */
-  const turnRef = useRef<{ abort: AbortController; userId: string; assistantId?: string; acted: boolean; saved: Promise<void> } | null>(null);
+  const turnRef = useRef<{ abort: AbortController; userId: string; assistantId?: string; acted: boolean } | null>(null);
   /** Ids taken back: the realtime echo of their insert must not restore them. */
   const takenBackRef = useRef(new Set<string>());
-  const loadedRef = useRef(false);
+  /** Goes up when the conversation is cleared, here or elsewhere. Work begun
+   *  before that (a reply, a load, a summary) checks it before writing. */
+  const epochRef = useRef(0);
+  const outboxRef = useRef<ChatOutbox | null>(null);
+  /** Ids known to be in the account, so their absence later means deleted. */
+  const savedIdsRef = useRef(new Set<string>());
   const summaryRef = useRef<RollingSummary>({ summary: "", covered: 0 });
   const summaryBackoffRef = useRef({ failures: 0, retryAtLength: 0 });
   const summarizingRef = useRef(false);
@@ -711,6 +723,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .join("\n\n");
       if (transcript.length > 30000) transcript = transcript.slice(-30000);
       summarizingRef.current = true;
+      const epoch = epochRef.current;
       const fail = () => {
         const failures = Math.min(backoff.failures + 1, 6);
         summaryBackoffRef.current = { failures, retryAtLength: allMsgs.length + SUMMARY_MIN_BATCH * 2 ** failures };
@@ -741,6 +754,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })).trim();
         // A length-cut summary silently loses whatever it was about to say;
         // keep the previous one and try again later.
+        if (epochRef.current !== epoch) return; // cleared meanwhile
         if (!text || finish === "length") { fail(); return; }
         summaryBackoffRef.current = { failures: 0, retryAtLength: 0 };
         const lastCovered = allMsgs[target - 1];
@@ -780,58 +794,98 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   // Keyset cursor = (created_at, id) of the OLDEST loaded message.
   const cursorRef = useRef<{ createdAt: string; id: string } | null>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  /** Empty the conversation on this screen and everything remembered about it. */
+  const wipeLocal = useCallback((uid: string | null) => {
+    epochRef.current++;
+    // A save already on its way still echoes back: it must not redraw itself.
+    for (const m of messagesRef.current) if (m.id) takenBackRef.current.add(m.id);
+    if (turnRef.current) takenBackRef.current.add(turnRef.current.userId);
+    abortRef.current?.abort();
+    setMessages([]);
+    setHasEarlier(false);
+    cursorRef.current = null;
+    savedIdsRef.current = new Set();
+    summaryRef.current = { summary: "", covered: 0 };
+    summaryBackoffRef.current = { failures: 0, retryAtLength: 0 };
+    chatStats.clear();
+    contextMeter.clear(uid);
+    if (uid) try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
     if (!user) {
+      epochRef.current++;
       setMessages([]);
       setHasEarlier(false);
       cursorRef.current = null;
-      loadedRef.current = false;
+      savedIdsRef.current = new Set();
       return;
     }
+    const uid = user.id;
     let cancelled = false;
+    let store: Storage | null = null;
+    try { store = localStorage; } catch { /* blocked */ }
+    const outbox = new ChatOutbox(uid, {
+      db: chatDb,
+      store,
+      onDone: (op) => {
+        if (op.kind === "insert") savedIdsRef.current.add(op.row.id);
+        // The other devices look for themselves; see the channel below.
+        else void channelRef.current?.send({ type: "broadcast", event: "changed", payload: {} });
+      },
+      onDropped: (row, error) => {
+        console.error("Failed to save chat message:", row.id, error);
+        toast.error("One chat message couldn't be saved. It will be gone after a refresh.");
+      },
+    });
+    outboxRef.current = outbox;
+    const epoch = epochRef.current;
+    const stale = () => cancelled || epochRef.current !== epoch;
+    const LOAD_TOAST = "chat-history-load";
     (async () => {
-      // DESCENDING + reverse: the window must anchor to the NEWEST messages.
-      // The old ascending+limit query returned the first 200 messages EVER —
-      // for anyone past 200 lifetime messages, recent conversation silently
-      // never loaded, which read as "my chat doesn't persist across devices".
-      // `images`/`videos`/`splats` are newer columns — cascade to older
-      // selects if a migration hasn't been applied yet so history never
-      // fails to load entirely.
-      const loadSel = (cols: string) => supabase
-        .from("chat_messages")
-        .select(cols as any)
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(INITIAL_LOAD) as any;
-      let { data, error } = await loadSel("id, role, content, created_at, images, videos, splats, artifacts, tool_events");
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at, images, videos, splats"));
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at, images, videos"));
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at, images"));
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at"));
-      if (cancelled) return;
-      if (error) {
-        console.error("Failed to load chat history:", error);
-        loadedRef.current = true;
-        return;
-      }
-      const rows: any[] = data || [];
-      if (rows.length > 0) {
-        const oldest = rows[rows.length - 1]; // descending order → last = oldest
-        cursorRef.current = { createdAt: oldest.created_at, id: oldest.id };
-      }
-      setHasEarlier(rows.length === INITIAL_LOAD);
-      setMessages(
-        rows
+      for (let tries = 0; !stale(); tries++) {
+        // Last visit's unsent saves (or unfinished clear) go first.
+        if (!outbox.empty) await Promise.race([outbox.flush(), new Promise((r) => setTimeout(r, 4000))]);
+        if (stale()) break;
+        // A clear the account hasn't heard about: what it holds is stale.
+        const rows = outbox.clearPending() ? [] : await readNewest(uid, INITIAL_LOAD);
+        if (stale()) break;
+        if (!rows) {
+          // Never shown as an empty chat: say so and keep trying.
+          if (tries === 1) toast.loading("Can't reach your chat history yet. Still trying…", { id: LOAD_TOAST, duration: Infinity });
+          await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** tries)));
+          continue;
+        }
+        if (rows.length > 0) {
+          const oldest = rows[rows.length - 1]; // descending order → last = oldest
+          cursorRef.current = { createdAt: oldest.created_at, id: oldest.id };
+        }
+        for (const m of rows) savedIdsRef.current.add(m.id);
+        setHasEarlier(rows.length === INITIAL_LOAD);
+        // Cleared from another device: this one's summary is of a conversation
+        // that no longer exists, and would be merged into the next.
+        const through = summaryRef.current.coveredThroughId;
+        if (rows.length < INITIAL_LOAD && (rows.length === 0 || (through && !rows.some((m) => m.id === through)))) {
+          summaryRef.current = { summary: "", covered: 0 };
+          try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
+        }
+        const have = new Set(rows.map((m) => m.id));
+        const history = [...rows.reverse(), ...outbox.pendingRows().filter((r) => !have.has(r.id))]
           .filter((m: any) => m.role === "user" || m.role === "assistant")
-          .reverse() // back to chronological for rendering
-          .flatMap((m: any) => rowsToMessages(m, true))
-      );
-      loadedRef.current = true;
+          .flatMap((m: any) => rowsToMessages(m, true));
+        // Under, not instead of: something may have been said while it loaded.
+        setMessages((prev) => underneath(history, prev));
+        break;
+      }
+      toast.dismiss(LOAD_TOAST);
     })();
     return () => {
       cancelled = true;
+      toast.dismiss(LOAD_TOAST);
+      outbox.close();
+      if (outboxRef.current === outbox) outboxRef.current = null;
     };
     // Depend on the id, not the object: supabase-js emits a fresh user object
     // on every TOKEN_REFRESHED (~hourly) — an object dep would silently
@@ -839,6 +893,30 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // session's media into restored cards and dropping tool chips.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  /** Ask the account whether what is on screen is still there. */
+  const reconcile = useCallback(async (uid: string) => {
+    const epoch = epochRef.current;
+    const asked = idsToCheck(messagesRef.current, savedIdsRef.current);
+    if (!asked.length) return;
+    const present = await stillThere(uid, asked);
+    if (!present || epochRef.current !== epoch) return;
+    const { cleared } = dropMissing(messagesRef.current, asked, present);
+    for (const id of asked) if (!present.has(id)) { savedIdsRef.current.delete(id); takenBackRef.current.add(id); }
+    setMessages((prev) => dropMissing(prev, asked, present).messages);
+    if (!cleared) return;
+    epochRef.current++;
+    const turn = turnRef.current;
+    if (turn && takenBackRef.current.has(turn.userId)) turn.abort.abort();
+    setHasEarlier(false);
+    cursorRef.current = null;
+    summaryRef.current = { summary: "", covered: 0 };
+    contextMeter.clear(uid);
+    try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
+    chatStats.clear();
+    void chatStats.load(null);
+    void chatStats.load(uid);
+  }, []);
 
   const loadEarlier = useCallback(async (): Promise<number> => {
     if (!user || loadingEarlier || !cursorRef.current) return 0;
@@ -898,6 +976,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const m: any = payload.new;
           if (!m) return;
           if (m.role !== "user" && m.role !== "assistant") return;
+          savedIdsRef.current.add(m.id);
           if (!takenBackRef.current.has(m.id)) chatStats.note(m.id, m.role, Date.parse(m.created_at));
           setMessages((prev) => {
             // Our own inserts echo back here too — messages carry their DB id
@@ -911,14 +990,30 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         }
       )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "chat_messages", filter: `user_id=eq.${user.id}` },
-        () => {
-        }
-      )
-      .subscribe();
+      // Deletes are not listened for: Supabase sends them with the row's id
+      // alone, so one filtered by user never arrives. The device that cleared
+      // says so here, and that is only a hint: the account is asked.
+      .on("broadcast", { event: "changed" }, () => { void reconcile(user.id); })
+      .subscribe((status) => { if (status === "SUBSCRIBED") void reconcile(user.id); });
+    channelRef.current = channel;
+    // A sleeping phone hears nothing live, so ask again on return.
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      void outboxRef.current?.flush();
+      void reconcile(user.id);
+    };
+    // Cleared in another tab of this browser: known at once, even offline.
+    const otherTab = (e: StorageEvent) => {
+      if (e.newValue === '{"kind":"clear"}' && e.key?.startsWith(`cc-chat-outbox:${user.id}:`)) wipeLocal(user.id);
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    window.addEventListener("storage", otherTab);
     return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+      window.removeEventListener("storage", otherTab);
+      if (channelRef.current === channel) channelRef.current = null;
       supabase.removeChannel(channel);
     };
     // Same as the load effect: id, not object — don't tear down and resubscribe
@@ -932,80 +1027,28 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // own insert exactly deduplicatable — the old flow attached the id only
     // after the insert round-trip, and an echo racing that window would have
     // duplicated the bubble.
-    async (id: string, role: "user" | "assistant", content: string, bookId?: string | null, images?: ChatImageRef[], videos?: ChatVideoRef[], splats?: ChatSplatRef[], artifacts?: Artifact[], toolEvents?: ToolEvent[]): Promise<void> => {
+    // Returns once the message is safe on this device; the outbox gets it to
+    // the account, retrying for as long as that takes.
+    (id: string, role: "user" | "assistant", content: string, bookId?: string | null, images?: ChatImageRef[], videos?: ChatVideoRef[], splats?: ChatSplatRef[], artifacts?: Artifact[], toolEvents?: ToolEvent[]): void => {
       if (!user) return;
-      const base: any = { id, user_id: user.id, role, content, book_id: bookId || null };
-      // `images`/`videos`/`splats`/`artifacts`/`tool_events` are newer columns
-      // — cascade to fewer extras if a migration hasn't been applied yet
-      // (media stays safe in its own table, and dropping one column must not
-      // also drop the others).
-      const ins = (row: any) => supabase.from("chat_messages").insert(row);
-      const hasImages = !!images && images.length > 0;
-      const hasVideos = !!videos && videos.length > 0;
-      const hasSplats = !!splats && splats.length > 0;
-      const hasArtifacts = !!artifacts && artifacts.length > 0;
-      const hasEvents = !!toolEvents && toolEvents.length > 0;
-      const full: any = { ...base };
-      if (hasImages) full.images = images;
-      if (hasVideos) full.videos = videos;
-      if (hasSplats) full.splats = splats;
-      if (hasArtifacts) full.artifacts = artifacts;
-      if (hasEvents) full.tool_events = toolEvents;
-      // 23505 (duplicate key) means a previous attempt actually committed and
-      // only its response was lost — the row exists WITH full media: success.
-      // Only a missing column (42703) justifies retrying with fewer fields;
-      // any other error (offline, RLS) would fail every retry identically.
-      const done = (e: any) => !e || e.code === "23505";
-      const colMissing = (e: any) => e?.code === "42703";
-      let { error } = await ins(full);
-      if (done(error)) return;
-      // Newest columns first: the transcript-persistence migration
-      // (20260802152000) ships after the media columns did.
-      if (colMissing(error) && (hasArtifacts || hasEvents)) {
-        const noTranscript: any = { ...base };
-        if (hasImages) noTranscript.images = images;
-        if (hasVideos) noTranscript.videos = videos;
-        if (hasSplats) noTranscript.splats = splats;
-        ({ error } = await ins(noTranscript));
-        if (done(error)) return;
-      }
-      if (colMissing(error) && hasSplats) {
-        const noSplats: any = { ...base };
-        if (hasImages) noSplats.images = images;
-        if (hasVideos) noSplats.videos = videos;
-        ({ error } = await ins(noSplats));
-        if (done(error)) return;
-      }
-      if (colMissing(error) && hasVideos) {
-        const noVideos: any = { ...base };
-        if (hasImages) noVideos.images = images;
-        ({ error } = await ins(noVideos));
-        if (done(error)) return;
-      }
-      if (colMissing(error) && hasImages) {
-        ({ error } = await ins(base));
-        if (done(error)) return;
-      }
-      if (error) console.error("Failed to persist chat message:", error);
+      const row: ChatRow = { id, user_id: user.id, role, content, book_id: bookId || null };
+      if (images?.length) row.images = images;
+      if (videos?.length) row.videos = videos;
+      if (splats?.length) row.splats = splats;
+      if (artifacts?.length) row.artifacts = artifacts;
+      if (toolEvents?.length) row.tool_events = toolEvents;
+      // Signed out (or in as someone else) while a reply was finishing.
+      if (outboxRef.current?.uid === user.id) outboxRef.current.insert(row);
     },
     [user]
   );
 
   const clearChat = useCallback(async () => {
-    abortRef.current?.abort();
-    setMessages([]);
-    setHasEarlier(false);
-    cursorRef.current = null;
-    summaryRef.current = { summary: "", covered: 0 };
-    chatStats.clear();
-    contextMeter.clear(user?.id ?? null);
-    if (user) {
-      try { localStorage.removeItem(SUMMARY_STORE_KEY(user.id)); } catch { /* ignore */ }
-      const { error } = await supabase.from("chat_messages").delete().eq("user_id", user.id);
-      if (error) console.error("Failed to clear chat history:", error);
-    }
-    toast.success("Chat cleared");
-  }, [user]);
+    wipeLocal(user?.id ?? null);
+    const done = (await outboxRef.current?.clear()) ?? true;
+    if (done) toast.success("Chat cleared");
+    else toast.message("Chat cleared here. Your account will be cleared as soon as it can be reached.");
+  }, [user, wipeLocal]);
 
   const abort = useCallback(() => {
     abortRef.current?.abort();
@@ -1021,11 +1064,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     takenBackRef.current.add(t.userId);
     setMessages((prev) => prev.filter((m) => m.id !== t.userId && m.id !== t.assistantId));
     chatStats.drop(t.userId);
-    // After its insert, or the delete finds nothing and the row stays.
-    void t.saved.then(async () => {
-      const { error } = await supabase.from("chat_messages").delete().eq("id", t.userId);
-      if (error) console.error("Failed to take back a chat message:", error);
-    });
+    outboxRef.current?.remove(t.userId);
     return true;
   }, []);
 
@@ -1044,14 +1083,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new NotSetUpError();
       }
 
-      // The book the prompt calls "active" is Chat's FOCUS book, derived
-      // (counselFocus.focusBookId): the reader's book only when nothing is
-      // loaded or it is a member of the effective selection. A shelf load
-      // therefore drops a non-member reader book from the prompt, the tool
-      // scope and the chips together — the composition report 1 described.
       bookContextStore.init(userIdRef.current);
-      const focusId = focusBookId(books, bookContextStore.get(), activeBookId ?? null);
-      const selectedBook = books.find((b) => b.id === focusId);
       // Uploaded images that were registered in the library carry a ref —
       // attach those to the user message so (a) the bubble renders them
       // durably and (b) every future history rebuild can re-annotate the ids.
@@ -1060,7 +1092,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .filter((r): r is ChatImageRef => !!r);
       const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
       setMessages((prev) => [...prev, userMsg]);
-      const saved = persistMessage(userMsg.id!, "user", trimmed, activeBookId, uploadRefs.length > 0 ? uploadRefs : undefined);
+      persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
@@ -1068,10 +1100,29 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const turnAbort = new AbortController();
       abortRef.current = turnAbort;
       const turnSignal = turnAbort.signal;
-      const thisTurn: NonNullable<typeof turnRef.current> = { abort: turnAbort, userId: userMsg.id!, acted: false, saved };
+      const thisTurn: NonNullable<typeof turnRef.current> = { abort: turnAbort, userId: userMsg.id!, acted: false };
       turnRef.current = thisTurn;
+      /** Cleared (here or elsewhere) or taken back: nothing more to add. */
+      const clearedSince = () => takenBackRef.current.has(userMsg.id!);
 
       setIsLoading(true);
+
+      // The library as it is NOW, not as it was when this callback was made:
+      // a question asked while it is still downloading waits for it, and a
+      // book opened a moment ago counts.
+      await waitForLibrary(bookContextStore.get(), turnSignal);
+      const books = getBooks();
+      const activeBookId = getActiveBookId();
+      if (books.length === 0 && !isEmptySelection(bookContextStore.get())) {
+        toast.error("Your library hasn't loaded, so Chat can't see the loaded books. Check the connection and try again.");
+      }
+      // The book the prompt calls "active" is Chat's FOCUS book, derived
+      // (counselFocus.focusBookId): the reader's book only when nothing is
+      // loaded or it is a member of the effective selection. A shelf load
+      // therefore drops a non-member reader book from the prompt, the tool
+      // scope and the chips together — the composition report 1 described.
+      const focusId = focusBookId(books, bookContextStore.get(), activeBookId);
+      const selectedBook = books.find((b) => b.id === focusId);
 
       const hasUploads = !!opts?.images && opts.images.length > 0;
       // Durable image handles: any message carrying image refs (user uploads
@@ -1300,12 +1351,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // a send that actually goes out.
       let loadedFocus: LoadedFocus | null = null;
       if (!preflightBlocked) {
-        const lf = resolveLoadedFocus(books, bookContextStore.get(), activeBookId ?? null, getShelves());
+        const lf = resolveLoadedFocus(books, discussedSelection(bookContextStore.get(), activeBookId).sel, activeBookId, getShelves());
         const label = lf.sig === "none" ? "" : loadedFocusLabel(lf);
         const before = lastSentFocus.read(userIdRef.current);
-        const switched = !!before && before.sig !== lf.sig && historySource.length > 1;
+        const switched = !!before && before.sig !== lf.sig && before.label !== label && historySource.length > 1;
         loadedFocus = lf.titles.length > 0 || switched
-          ? { shelfName: lf.shelfName, titles: lf.titles, notLoaded: lf.notLoaded, ...(switched ? { replaced: before!.label } : {}) }
+          ? { shelfName: lf.shelfName, titles: lf.titles, notLoaded: lf.notLoaded, ...focusExtras(books, bookContextStore.get(), activeBookId), ...(switched ? { replaced: before!.label } : {}) }
           : null;
         lastSentFocus.write(userIdRef.current, { sig: lf.sig, label });
       }
@@ -1344,7 +1395,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Same selection the book block is built from below; a book whose
         // block fails to hydrate still has `get_book` for its chapter ids.
         booksInContext: offeredNames.has("get_book")
-          ? selectContextBooks(books, bookContextStore.get(), activeBookId ?? null).map((b) => b.id)
+          ? selectContextBooks(books, discussedSelection(bookContextStore.get(), activeBookId).sel, activeBookId).map((b) => b.id)
           : [],
         loadedFocus,
       });
@@ -1462,6 +1513,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const blockSets: ResponseBlock[][] = [];
       // Artifacts emitted via the create_artifact tool this turn.
       const artifacts: Artifact[] = [];
+      const artifactItemIds = new Map<Artifact, string>();
       // Images generated/recalled via the image tools this turn — rendered
       // inline in the assistant's bubble and persisted with the message.
       const turnImages: ChatImageRef[] = [];
@@ -1594,6 +1646,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           bookCtxMode = "full";
         }
       }
+      // The book open in the reader, when nothing is hand-picked: the screen
+      // names it as the book being discussed, so it rides too, as its chapter
+      // map (the text is read on demand, so an open book costs a map, not a
+      // book, on every message).
+      const mapOnly = new Map<string, string>();
+      if (contextBooks.length === 0) {
+        contextBooks = selectContextBooks(books, discussedSelection(bookSelection, activeBookId).sel, activeBookId);
+        for (const b of contextBooks) mapOnly.set(b.id, "");
+      }
       // Stopped or taken back while notes were being looked up.
       if (turnSignal.aborted) {
         setMessages((prev) => prev.filter((m) => m.id !== assistantId));
@@ -1611,14 +1672,23 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // only when EVERY selected book has a catalog keeps the win where
           // it was measured and never starves the text tier.
           const needsText = bookCtxMode !== "catalog" || !contextBooks.every(bookHasCatalog);
-          const hydrated = needsText
-            ? await hydrateBooksForContext(contextBooks, { signal: turnSignal })
+          const failed: string[] = [];
+          const hydrated = needsText && mapOnly.size === 0
+            ? await hydrateBooksForContext(contextBooks, {
+                signal: turnSignal,
+                onFailed: (b) => { failed.push(b.title || "Untitled"); mapOnly.set(b.id, TEXT_NOT_FETCHED); },
+              })
             : contextBooks;
+          if (needsText && hydrated !== contextBooks) {
+            for (const b of blankBooks(hydrated)) if (!mapOnly.has(b.id) && !(bookCtxMode === "catalog" && bookHasCatalog(b))) mapOnly.set(b.id, TEXT_IS_BLANK);
+          }
+          if (failed.length > 0) toast.error(`Couldn't download the text of ${failed.map((t) => `“${t}”`).join(", ")}. Chat has the chapter list and will try again as it reads.`);
           bookBlock = buildBookContextBlock(hydrated, {
             voiceMode: isVoice,
             offeredTools: [...offeredNames],
             totalCharBudget: bookContextCharBudget(model),
             mode: bookCtxMode,
+            mapOnly,
           });
         } catch (e) {
           if (turnSignal.aborted) {
@@ -1654,7 +1724,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // made every history token a cache miss on every request. Next turn
       // this message re-enters history WITHOUT that context, so the prefix
       // still matches up to the user's own words.
-      const turnContextSuffix = turnContext ? `\n\n${turnContext}` : "";
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;
@@ -1676,7 +1746,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // What this request is made of, for the meter above the composer.
       const sentSizes = {
         total: charsOf(workingMessages),
-        books: bookBlock?.message.length ?? 0,
+        books: bookBlock?.message?.length ?? 0, // null when no loaded book has chapters
         rules: systemPrompt.length + (turnPromptBlock?.length ?? 0) + (toolDefs ? JSON.stringify(toolDefs).length : 0),
         pinned: focusBlock?.message.length ?? 0,
         notes: turnContextSuffix.length,
@@ -1837,6 +1907,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           `${promptToInject || ""}\n${turnPromptBlock || ""}`,
           [...messagesRef.current.filter((m) => m.role === "user" && typeof m.content === "string").slice(-40).map((m) => m.content), trimmed],
         ));
+        // "I've put it in your Workspace" with no tool behind it
+        // (lib/claimCheck.ts): one extra request to really do it, then one
+        // true sentence written by the app.
+        const turnStartedAt = Date.now();
+        let claimFix: { place: ClaimPlace; others: ClaimPlace[]; tool: string; force: boolean; eventsBefore: number } | null = null;
+        const falseClaims = () => unbackedClaims(assistantText, {
+          userText: trimmed,
+          events: assistantEvents,
+          autoFiled: extractCodeBlocks(assistantText).length > 0,
+          hasOlderFiles: workspaceStore.getAll().some((i) => i.createdAt < turnStartedAt && (i.userId == null || i.userId === userIdRef.current)),
+        });
+        const notebookName = (id: string) => wikis.find((w) => w.id === id)?.name ?? null;
         let toollessMessages: any[] | null = null;
         const preLoopMessages = [...workingMessages];
         // Every view_image payload served this turn — the toolless retry
@@ -1894,7 +1976,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             messages: toollessRound && toollessMessages ? toollessMessages : workingMessages,
             tools: toollessRound ? undefined : toolDefs,
             // Final round: declared-but-not-invokable — see the loop header.
-            toolChoice: finalRound ? "none" : undefined,
+            toolChoice: finalRound ? "none" : claimFix?.force ? { type: "function", function: { name: claimFix.tool } } : undefined,
             signal: turnSignal,
             apiKey: providerKey(turnProviderId, providerKeys),
             extraBody: turnExtraBody,
@@ -1930,6 +2012,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // only `iterText` to scan, a sentence cap silently switched the
               // whole salvage path off for everyone who had set one.
               rawIterText += ev.delta;
+              // The app words the outcome of this round itself.
+              if (claimFix) continue;
               if (iterCapped) {
                 // Past the cut: discard beyond-cap prose but keep draining
                 // so any tool calls behind the narration still arrive.
@@ -1998,10 +2082,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
           } catch (streamErr) {
-            if (!(finalRound || toollessRound)) throw streamErr;
+            if (!(finalRound || toollessRound || (claimFix && !turnSignal.aborted))) throw streamErr;
             bonusRoundFailed = true;
           }
           if (bonusRoundFailed) {
+            // Some models refuse a forced tool: ask once more in words.
+            if (claimFix?.force && iteration + 1 < MAX_TOOL_ITERATIONS) {
+              claimFix = { ...claimFix, force: false };
+              continue;
+            }
             break;
           }
 
@@ -2021,7 +2110,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             try { void stream.return(undefined); } catch { /* already closed */ }
           }
 
-          const toolCalls = Object.values(toolCallAcc).filter((t) => t.name);
+          const toolCalls = Object.values(toolCallAcc).filter((t) => t.name && (!claimFix || t.name === claimFix.tool));
           // Set when the salvage pass found call syntax it will not run. It is
           // a BOOLEAN, deliberately: the only thing that travels out of that
           // branch is the fact that it happened. The name and the arguments go
@@ -2077,7 +2166,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           //     verbatim in a tool result, in the user's own message or in a
           //     pinned file was transcribed, not authored, and a transcribed
           //     blob can carry its own `confirm: true`.
-          if (toolDefs && !streamCutShort && toolCalls.length === 0 && rawIterText) {
+          if (toolDefs && !claimFix && !streamCutShort && toolCalls.length === 0 && rawIterText) {
             const scan = scanTextForToolCalls(rawIterText, offeredNames, {
               requireTerminal: true,
               // Newest tool result last, because the result the model just read
@@ -2153,6 +2242,29 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // assistant said, it has laundered them into the transcript and
               // handed the next iteration a call to make. See TEXT_CALL_NOTE.
               textCallNoted = scan.refused.length > 0;
+            }
+          }
+
+          if (!claimFix && toolCalls.length === 0 && !textCallNoted && !streamCutShort && iteration + 1 < MAX_TOOL_ITERATIONS) {
+            const claims = falseClaims();
+            // A model that got no tools can't be asked to use one.
+            const fixable = toolDefs
+              ? claims.map((c) => ({ place: c.place, tool: toolForClaim(c.place, trimmed, offeredNames, saveRequested) })).find((f) => f.tool)
+              : undefined;
+            if (fixable?.tool) {
+              const { place, tool } = fixable;
+              claimFix = {
+                place,
+                others: [...new Set(claims.map((c) => c.place))].filter((p) => p !== place),
+                tool,
+                force: acceptsForcedTool(model),
+                eventsBefore: assistantEvents.length,
+              };
+              assistantText = withoutClaims(assistantText, claims);
+              updateAssistant();
+              if (iterText) workingMessages.push({ role: "assistant", content: iterText });
+              workingMessages.push({ role: "user", content: saveNowNote(tool) });
+              continue;
             }
           }
 
@@ -2344,6 +2456,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               burplexityApiToken,
               tavilyApiKey,
               userId: user?.id ?? null,
+              notebookName,
               leanMode: leanModeRef.current,
               openRouterApiKey: apiKey,
               geminiApiKey,
@@ -2376,6 +2489,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const r = result as any;
             // Strip UI side-channel fields before the result goes to the model.
             let modelResult = result;
+            let artifactSave: SaveReport | null = null;
             if (r && typeof r === "object") {
               if (Array.isArray(r.__images) && r.__images.length > 0) {
                 turnImages.push(...r.__images);
@@ -2403,8 +2517,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // would cost more than the drawing.
               if (r.__artifact && typeof r.__artifact === "object") {
                 const art = parseArtifact(r.__artifact);
-                if (art) artifacts.push(art);
-                else {
+                if (art) {
+                  artifacts.push(art);
+                  const filed = await fileArtifact(art, user?.id ?? null, notebookName);
+                  artifactItemIds.set(art, filed.itemId);
+                  artifactSave = filed;
+                } else {
                   // parseArtifact returning null used to be discarded with no
                   // branch — the one gap left where a drawn sheet could vanish
                   // while the tool result claimed it was on screen. Surface it
@@ -2428,11 +2546,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             if (t.name === "create_artifact") {
               const art = parseArtifact(t.args || "{}");
-              if (art) artifacts.push(art);
-              else {
+              if (art) {
+                artifacts.push(art);
+                const filed = await fileArtifact(art, user?.id ?? null, notebookName);
+                artifactItemIds.set(art, filed.itemId);
+                artifactSave = filed;
+              } else {
                 assistantEvents.push({ name: "create_artifact", summary: "The artifact could not be displayed (too large or malformed)", ok: false });
                 toast.error("An artifact could not be displayed (too large or malformed).");
               }
+            }
+            if (artifactSave) {
+              modelResult = applySaveReport(event, modelResult, artifactSave);
+              updateAssistant();
             }
             const toolResultText = JSON.stringify(
               answered && i === toolCalls.length - 1 ? withAnsweredNote(modelResult) : modelResult,
@@ -2487,6 +2613,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           // The answer is up and the notes are filed: asking the model for
           // more here is what made it say everything twice.
+          if (claimFix) break;
           if (!textCallNoted && nothingLeftToSay({ answered, askedInMessage, calls: roundCalls })) break;
 
           // The one sentence the app contributes when the salvage pass found
@@ -2522,7 +2649,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // a full Thinking strip is both wrong and would persist that literal
         // string into history and the rolling summary.
         let placeholderReply = false;
-        if (!assistantText && assistantEvents.length === 0) {
+        if (!assistantText && assistantEvents.length === 0 && !claimFix) {
           placeholderReply = true;
           assistantText = turnReasoning
             ? "(The model spent its whole reply thinking — ask again, or pick a model with reasoning off.)"
@@ -2542,6 +2669,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             assistantText = assistantText.slice(0, capSegStart) + capped;
             updateAssistant();
           }
+        }
+
+        // After the cap, so the cap can't cut the correction off.
+        const claimsLeft = falseClaims();
+        if (claimFix || claimsLeft.length > 0) {
+          const lines: string[] = [];
+          if (claimFix) {
+            const { place, others, tool, eventsBefore } = claimFix;
+            const fixed = assistantEvents.slice(eventsBefore).reverse().find((e) => e.ok && !e.hidden && e.name === tool) ?? null;
+            lines.push(honestLine(place, fixed), ...others.map((p) => honestLine(p, null)));
+          }
+          lines.push(...claimsLeft.map((c) => honestLine(c.place, null)));
+          assistantText = settleReply(withoutClaims(assistantText, claimsLeft), lines);
+          updateAssistant();
         }
 
         // Memory Lens deterministic layer: retrieval surfaced images attached
@@ -2573,13 +2714,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch { /* lens is best-effort — never block the reply */ }
         }
 
-        if (assistantText || turnImages.length > 0 || turnVideos.length > 0 || turnSplats.length > 0 || artifacts.length > 0 || assistantEvents.length > 0) {
+        if (!clearedSince() && (assistantText || turnImages.length > 0 || turnVideos.length > 0 || turnSplats.length > 0 || artifacts.length > 0 || assistantEvents.length > 0)) {
           // The bubble already carries assistantId — the realtime echo of this
           // insert dedupes against it by id. Artifacts and tool-event chips
           // ride the same row so the transcript survives reload — including
           // the FAILURE chips, which are the audit trail of a repair loop.
           chatStats.note(assistantId, "assistant", Date.now());
-          await persistMessage(
+          persistMessage(
             assistantId, "assistant", assistantText, activeBookId,
             turnImages.length > 0 ? turnImages : undefined,
             turnVideos.length > 0 ? turnVideos : undefined,
@@ -2589,9 +2730,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
 
-        // Surface any artifacts the model created this turn. Persist each into
-        // the durable Workspace first (survives tab switches / reloads / devices)
-        // and link the created item id onto the bubble so tapping it opens the
+        // Surface any artifacts the model created this turn. Each was filed in
+        // the durable Workspace when its tool ran (lib/workspaceSave.ts);
+        // link the item id onto the bubble so tapping it opens the
         // Workspace panel.
         if (artifacts.length) {
           // Dedupe against sheets already on screen: a confirm-replace flow
@@ -2606,23 +2747,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const fresh = artifacts.filter(
             (a) => !recentArtifacts.some((r) => r.title === a.title && r.content === a.content),
           );
-          const created = fresh.map((artifact) =>
-            workspaceStore.add({
-              userId: user?.id ?? null,
-              kind: artifact.kind === "svg" ? "svg" : "html",
-              title: artifact.title,
-              content: artifact.content,
-              meta: { source: "Artifact" },
-            })
-          );
-          setMessages((prev) => [
+          if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...fresh.map((artifact, idx) => ({
               id: `artifact-${Date.now()}-${idx}`,
               role: "assistant" as const,
               content: "",
               artifact,
-              workspaceItemId: created[idx]?.id,
+              workspaceItemId: artifactItemIds.get(artifact),
               displayOnly: true,
             })),
           ]);
@@ -2656,7 +2788,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // Render any structured blocks the model emitted this turn.
         if (blockSets.length) {
-          setMessages((prev) => [
+          if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...blockSets.map((blocks, idx) => ({
               id: `blocks-${Date.now()}-${idx}`,
@@ -2671,7 +2803,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Surface the complete raw web_search answer(s) + sources as a card
         // below the model's synthesized reply, so nothing is lost to summarizing.
         if (webSearchCards.length) {
-          setMessages((prev) => [
+          if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...webSearchCards.map((card, idx) => {
               let md = `📄 **Full search answer**\n\n${card.answer}`;
@@ -2701,7 +2833,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // Refresh the rolling summary in the background so the NEXT turn can
         // drop old messages from the request. Fire-and-forget by design.
-        if (assistantText && !placeholderReply) {
+        if (assistantText && !placeholderReply && !clearedSince()) {
           void updateRollingSummary(
             [...historySource.map((m) => ({ id: m.id, role: m.role, content: m.content })), { id: assistantId, role: "assistant", content: assistantText }],
             firstHistoryId,
@@ -2718,6 +2850,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return assistantText;
       } catch (err: any) {
         if (err?.name === "AbortError") {
+          // Stopped part-way: what was said stays on screen, so it is kept.
+          if (assistantText.trim() && !clearedSince()) {
+            chatStats.note(assistantId, "assistant", Date.now());
+            persistMessage(
+              assistantId, "assistant", assistantText, activeBookId,
+              turnImages.length > 0 ? turnImages : undefined,
+              turnVideos.length > 0 ? turnVideos : undefined,
+              turnSplats.length > 0 ? turnSplats : undefined,
+              artifacts.length > 0 ? [...artifacts] : undefined,
+              assistantEvents.length > 0 ? [...assistantEvents] : undefined,
+            );
+          }
           return assistantText;
         }
         // ALWAYS name the provider and model. With two providers serving
@@ -2773,7 +2917,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // foundryReady are the raw inputs computeToolGates now takes (it draws the
     // opt-in and availability distinction itself, so the pre-combined
     // forgeEnabled/runEnabled are no longer read here).
-    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, books, activeBookId, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
+    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, booksNow, activeBookIdNow, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
       getBooks, getActiveBookId, getShelves, multiShelf, createShelf, renameShelf, deleteShelf, setBookShelfMembership, addBook, addChapters, removeBook, loadFocus, enqueueCatalog, trashAvailable, refreshTrash, restoreBook, setActiveTab, openNotebook]
   );
 

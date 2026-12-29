@@ -61,6 +61,28 @@ describe("listenForTurn", () => {
     expect(onDone).toHaveBeenCalledWith("What is a tree frog?");
   });
 
+  it("the browser's late final version of the same words does not either", () => {
+    const { onDone } = listen();
+    last().say(["what happens in chapter two", false]);
+    vi.advanceTimersByTime(1000);
+    last().say(["What happens in chapter 2?", true]);
+    vi.advanceTimersByTime(600);
+    expect(onDone).toHaveBeenCalledWith("What happens in chapter 2?");
+  });
+
+  it("times the pause already running again when the setting changes", () => {
+    let wait = 6000;
+    const { l, onDone } = listen({ waitMs: () => wait });
+    last().say(["tell me about frogs", true]);
+    vi.advanceTimersByTime(1000);
+    wait = 1300;
+    l.recheck();
+    vi.advanceTimersByTime(299);
+    expect(onDone).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2);
+    expect(onDone).toHaveBeenCalledWith("tell me about frogs");
+  });
+
   it("silence hands back an empty turn, and so does um", () => {
     const a = listen(); last().onend(); expect(a.onDone).toHaveBeenCalledWith("");
     const b = listen(); last().say(["um", true]); vi.advanceTimersByTime(5000); expect(b.onDone).toHaveBeenCalledWith("");

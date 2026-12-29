@@ -4,6 +4,7 @@ import { useApp } from "@/context/AppContext";
 import ChatPanel from "@/components/ChatPanel";
 import HandsFreeStrip from "@/components/HandsFreeStrip";
 import { VoiceProvider } from "@/context/VoiceContext";
+import ModesBridge from "@/components/ModesBridge";
 import WikiQuickSwitcher from "@/components/WikiQuickSwitcher";
 import WorkspaceFilingPrompt from "@/components/WorkspaceFilingPrompt";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
@@ -319,6 +320,7 @@ const Shell: React.FC = () => {
 /** Voice wraps the whole shell, so hands-free outlives any one tab. */
 const Index: React.FC = () => (
   <VoiceProvider>
+    <ModesBridge />
     <Shell />
   </VoiceProvider>
 );

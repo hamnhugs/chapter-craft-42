@@ -7,6 +7,7 @@
  * "Details" tap, unchanged, for whoever wants to see the plumbing.
  */
 import type { ToolEvent } from "@/lib/chatTools";
+import type { FiledItemEvent } from "@/lib/workspaceSave";
 
 /** A note Chat saved (or found already saved) this turn — drawn as a card. */
 export interface SavedNoteEvent {
@@ -24,6 +25,8 @@ export interface SavedNoteEvent {
    *  one, else the reader's page number. */
   pageLabel?: string | null;
   quote?: string | null;
+  /** When the note was entered (ISO). Absent on cards from before 2026-12-28. */
+  at?: string | null;
 }
 
 /** Tools that only look things up. Their failures are Chat's business (it
@@ -36,6 +39,8 @@ const ACTION_WORDS: Record<string, string> = {
   update_memory_entry: "change the note",
   supersede_memory_entry: "update the note",
   delete_memory_entry: "forget the note",
+  save_file: "save the file",
+  create_artifact: "save the document",
   create_wiki: "make the notebook",
   delete_wiki: "delete the notebook",
   rename_wiki: "rename the notebook",
@@ -51,6 +56,8 @@ const TECHNICAL = /\bfailed:|violates|constraint|null value|duplicate key|PGRST|
 export interface ToolEventView {
   /** Saved-note cards, in order. */
   saved: SavedNoteEvent[];
+  /** Workspace files stored this turn that have no bubble of their own. */
+  filed: FiledItemEvent[];
   /** Plain-words lines for actions that finally failed. */
   failures: string[];
   /** Everything, for the Details list (hidden events included, marked). */
@@ -67,10 +74,12 @@ export function plainFailure(ev: ToolEvent): string {
 export function viewToolEvents(events: readonly ToolEvent[] | undefined): ToolEventView {
   const list = (events || []).filter((e) => !e.widget);
   const saved: SavedNoteEvent[] = [];
+  const filed = new Map<string, FiledItemEvent>();
   const failures: string[] = [];
   const details: Array<ToolEvent & { recovered?: boolean }> = [];
   list.forEach((ev, i) => {
     if (ev.saved) saved.push(ev.saved);
+    if (ev.ok && ev.filed && ev.filed.itemKind !== "html" && ev.filed.itemKind !== "svg") filed.set(ev.filed.itemId, ev.filed);
     if (ev.ok || ev.hidden) { details.push(ev); return; }
     // A later success of the same action means a retry fixed it.
     const recovered = list.slice(i + 1).some((l) => l.ok && !l.hidden && l.name === ev.name);
@@ -80,7 +89,7 @@ export function viewToolEvents(events: readonly ToolEvent[] | undefined): ToolEv
     if (!failures.includes(line)) failures.push(line);
   });
   // A save that succeeded in the end outranks every save error before it.
-  return { saved: dedupeSaved(saved), failures, details };
+  return { saved: dedupeSaved(saved), filed: [...filed.values()], failures, details };
 }
 
 function dedupeSaved(saved: SavedNoteEvent[]): SavedNoteEvent[] {

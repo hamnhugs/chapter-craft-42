@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-const OUT = process.env.OUT || "shots", PORT = 8097, ORIGIN = `http://localhost:${PORT}`;
+const OUT = process.env.OUT || "shots", PORT = Number(process.env.PORT || 8097), ORIGIN = `http://localhost:${PORT}`;
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const up = async (u) => { for (let i = 0; i < 100; i++) { try { return await fetch(u); } catch { await sleep(200); } } throw new Error("no " + u); };

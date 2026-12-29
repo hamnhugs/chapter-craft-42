@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
+import { getMemoryMode, MEMORY_MODE_EVENT, setMemoryMode } from "@/lib/knowledgeApi";
 import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
@@ -22,6 +22,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { openPricing } from "@/components/PricingDialog";
 import { isRepeatRequest, lastReply } from "@/lib/voiceNav";
 import { useVoice } from "@/context/VoiceContext";
+import { useVoicePrefs } from "@/lib/voicePrefs";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
 import { describeModel } from "@/lib/providers/registry";
@@ -38,6 +39,7 @@ import SplatBubble from "@/components/SplatBubble";
 import MediaReveal from "@/components/MediaReveal";
 import { openNote, openPassage } from "@/lib/openPassage";
 import { viewToolEvents } from "@/lib/toolEventView";
+import { FiledItemCard } from "@/components/FiledItemCard";
 import { SavedNoteCard, ReplyDetails, hasReplyDetails } from "@/components/SavedNoteCard";
 import BookFigureInline from "@/components/BookFigureInline";
 import { splitFigureMarkers, stripFigureMarkers } from "@/lib/bookFigures";
@@ -61,6 +63,7 @@ import { focusStatesForPinned } from "@/lib/chatFocus";
 import PaperScanChip from "@/components/PaperScanChip";
 import { isUnfinishedPaper } from "@/lib/paperBook";
 import { bookContextStore, selectContextBooks } from "@/lib/chatBooks";
+import { libraryArrival } from "@/lib/loadedBooks";
 import { focusBookId } from "@/lib/counselFocus";
 import BookContextPicker from "@/components/BookContextPicker";
 import CounselToolsSheet from "@/components/CounselToolsSheet";
@@ -108,14 +111,14 @@ const ChatPanel: React.FC = () => {
   const { isPaid } = usePlan();
   // Both live above the tabs (context/VoiceContext.tsx), so hands-free carries
   // on when this panel unmounts.
-  const { readAloud, handsFree } = useVoice();
+  const { readAloud, handsFree, typedCommand } = useVoice();
   const {
     speakingId, speak, stop: stopSpeaking, progress: speakProgress, isPaused: speakPaused, togglePause: toggleSpeakPause,
     skipBack: speakSkipBack, skipForward: speakSkipForward,
   } = readAloud;
   // Defaults ON: the pocket screen shipped before it was a setting, so an
   // absent key has to mean enabled or every existing user silently loses it.
-  const [pocketScreenEnabled] = useState(() => localStorage.getItem("hands_free_pocket_screen") !== "false");
+  const pocketScreenEnabled = useVoicePrefs().pocket;
 
   // Leaving Chat stops a reply being read aloud, because its player is here.
   // In hands-free the voice is the conversation, so it keeps going.
@@ -249,8 +252,10 @@ const ChatPanel: React.FC = () => {
   const [offTheRecord, setOffTheRecord] = useState(false);
   useEffect(() => {
     let live = true;
-    getMemoryMode().then((m) => { if (live) setOffTheRecord(m === "retrieval"); }).catch(() => { /* default stands */ });
-    return () => { live = false; };
+    const read = () => { getMemoryMode().then((m) => { if (live) setOffTheRecord(m === "retrieval"); }).catch(() => { /* default stands */ }); };
+    read();
+    window.addEventListener(MEMORY_MODE_EVENT, read); // Chat changed it (change_modes)
+    return () => { live = false; window.removeEventListener(MEMORY_MODE_EVENT, read); };
   }, []);
   const toggleOffTheRecord = async () => {
     const next = !offTheRecord;
@@ -813,6 +818,14 @@ const ChatPanel: React.FC = () => {
     setWorkspaceOpen(true);
   };
 
+  // A file card under a reply. It may be older than this device's list, or
+  // deleted since: say so instead of opening an empty panel.
+  const openFiledItem = (id: string) => {
+    if (!workspaceItems.some((w) => w.id === id)) { toast.error("That file is no longer in your Workspace."); return; }
+    setWorkspaceSelectedId(id);
+    setWorkspaceOpen(true);
+  };
+
   const bubbleId = (msg: { id?: string }, i: number) => `chat-${msg.id || i}`;
   // Which book a "p. 29" in a reply opens (lib/pageLinks.ts): the books that
   // rode with that reply; for history (no receipt), the books loaded now.
@@ -895,14 +908,20 @@ const ChatPanel: React.FC = () => {
   const readerBook = activeBookId ? books.find((b) => b.id === activeBookId) : undefined;
   const loadedLabel = bookSelection.shelfId
     ? (shelves.find((f) => f.id === bookSelection.shelfId)?.name ?? "the loaded shelf")
+    : contextBooks.length === 1 && bookSelection.bookIds.length === 1
+      ? contextBooks[0].title
     : bookSelection.bookIds.length > 0
       ? `${bookSelection.bookIds.length} hand-picked book${bookSelection.bookIds.length === 1 ? "" : "s"}`
       : null;
+
+  // Times cleared: a search that finishes after that stays in the Workspace.
+  const clearsRef = useRef(0);
 
   // Background Quick Search — runs a lightweight web search in the background
   // and injects the results into the transcript when ready.
   const runBackgroundSearch = useCallback(async (query: string) => {
     if (!burplexityApiToken) return;
+    const clears = clearsRef.current;
     setPendingSearchCount((c) => c + 1);
     try {
       const result = await executeQuickSearch(query, burplexityApiToken);
@@ -916,7 +935,7 @@ const ChatPanel: React.FC = () => {
       if (result.elapsed_ms) {
         md += `_Completed in ${result.elapsed_ms}ms${result.backend ? ` via ${result.backend}` : ""}_`;
       }
-      injectDisplayMessage(md);
+      if (clearsRef.current === clears) injectDisplayMessage(md);
       workspaceStore.add({
         userId: user?.id ?? null,
         kind: "research",
@@ -938,6 +957,7 @@ const ChatPanel: React.FC = () => {
     if (!query) { toast.error("Type a query first"); return; }
     if (!burplexityApiToken) { toast.error("Set your Burplexity token in Settings"); return; }
     setDeepSearching(true);
+    const clears = clearsRef.current;
     try {
       const r = await fetch(BURPLEXITY_BOT_ASK_URL, {
         method: "POST",
@@ -963,7 +983,7 @@ const ChatPanel: React.FC = () => {
           md += "\n";
         });
       }
-      injectDisplayMessage(md);
+      if (clearsRef.current === clears) injectDisplayMessage(md);
       // Persist to the durable Workspace so it survives tab switches / reloads.
       workspaceStore.add({
         userId: user?.id ?? null,
@@ -1046,6 +1066,14 @@ const ChatPanel: React.FC = () => {
     const text = input.trim();
     const imagesToSend = pendingImages;
     if (!text && imagesToSend.length === 0) return;
+    // "Go hands-free": no model, and the mic opens inside this very keypress.
+    if (imagesToSend.length === 0 && typedCommand(text)) {
+      suppressDictationRef.current = true;
+      dictation.stop();
+      setInput("");
+      setMention(null);
+      return;
+    }
     // "Repeat the last message" is the speaker button, asked for in words:
     // played again from what was already said, so no model and no tokens.
     if (imagesToSend.length === 0 && isRepeatRequest(text)) {
@@ -1188,7 +1216,7 @@ const ChatPanel: React.FC = () => {
     if (files.length > 0) { e.preventDefault(); addImagesFromFiles(files); }
   };
 
-  const rowNow = { handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, startLongPress, countBubbleTap, openNotebook };
+  const rowNow = { handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
   const rowActs = useRef(rowNow);
   rowActs.current = rowNow;
 
@@ -1603,6 +1631,9 @@ const ChatPanel: React.FC = () => {
               const saved = viewToolEvents(msg.toolEvents).saved;
               return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => rowActs.current.openNotebook(id)} /> : null;
             })()}
+            {msg.role === "assistant" && viewToolEvents(msg.toolEvents).filed.map((f) => (
+              <FiledItemCard key={f.itemId} file={f} onOpen={(id) => rowActs.current.openFiledItem(id)} />
+            ))}
             {msg.role === "assistant" && hasReplyDetails(msg) && (
               <ReplyDetails>
             {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (
@@ -1931,6 +1962,14 @@ const ChatPanel: React.FC = () => {
                   </span>
                 )}
               </button>
+              {(() => {
+                const bare = libraryArrival.get("chapters") === "here" ? contextBooks.filter((b) => b.chapters.length === 0) : [];
+                return bare.length > 0 && (
+                  <button type="button" onClick={() => setActiveTab("library")} className="hover:underline" title="Open the Library and press Detect on the book">
+                    {bare.length === contextBooks.length && bare.length === 1 ? "No chapters yet, so Chat can't read it" : `${bare.length} with no chapters yet, so Chat can't read ${bare.length === 1 ? "it" : "them"}`}
+                  </button>
+                );
+              })()}
               {!contextBooksCollapsed && contextBooks.map((b) => (
                 <span
                   key={b.id}
@@ -2281,7 +2320,7 @@ const ChatPanel: React.FC = () => {
         wormEnabled={worm.enabled}
         wormLevel={worm.level}
         onToggleWorm={worm.cycleLevel}
-        onClear={() => { stopSpeaking(); clearChat(); }}
+        onClear={() => { stopSpeaking(); clearsRef.current++; clearChat(); }}
       />
     </div>
   );

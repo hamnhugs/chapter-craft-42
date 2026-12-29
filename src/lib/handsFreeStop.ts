@@ -9,7 +9,7 @@
 // Deliberately narrow: the WHOLE utterance has to be the command, give or
 // take politeness. "How do I stop hands-free from timing out?" is a question
 // and goes to the model as usual. Looser phrasings ("hang on, someone's at
-// the door") also go to the model, which has the `end_hands_free` tool for
+// the door") also go to the model, which has the `change_modes` tool for
 // exactly that — so a miss here costs a couple of seconds, never the feature.
 
 /** Words that carry no meaning in a spoken command. */
