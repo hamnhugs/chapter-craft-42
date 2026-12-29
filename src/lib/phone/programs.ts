@@ -5,9 +5,12 @@ import { askPhone, phoneCan } from "@/lib/phone/phoneLink";
 import { sayLength } from "@/lib/phone/walk";
 import { plainWords } from "@/lib/phone/phoneWords";
 import { phoneFields, sayClock, sayDays } from "@/lib/phoneTool";
+import { kindOf, sayKind, type PressKind } from "@/lib/phone/screenGrant";
+import { SCREEN_KEYS, SWIPES, type ScreenFind } from "@/lib/phone/screenLink";
 import type { PhoneAct, PhoneProgram, ProgramLine, ProgramStep, ProgramWhen } from "@/lib/phone/programTypes";
 
 export const PROGRAM_ACTS: readonly PhoneAct[] = ["open_app", "directions", "timer", "alarm", "play", "media", "volume", "flashlight", "show_alarms", "youtube", "screenshot"];
+export const SCREEN_ACTS: readonly PhoneAct[] = ["tap", "long_press", "type", "swipe", "press", "wait_for"];
 export const MAX_STEPS = 60;
 export const MAX_DEPTH = 3;
 export const MAX_TIMES = 50;
@@ -35,6 +38,39 @@ function readWhen(w: Loose | undefined): ProgramWhen | string {
   if (w.days !== undefined) { const f = phoneFields("alarm", { time: "00:00", days: w.days }); const d = typeof f === "string" ? undefined : (f.days as number[] | undefined); return d?.length ? { days: d } : bad; }
   return bad;
 }
+
+const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+function readFind(f: Loose | undefined): ScreenFind | null {
+  if (!f || typeof f !== "object") return null;
+  const out: ScreenFind = {};
+  for (const k of ["text", "desc", "id", "cls"] as const) { const v = text(f[k], 80); if (v) out[k] = v; }
+  const nth = num(f.nth);
+  if (nth !== undefined && nth >= 0 && nth < 50) out.nth = Math.round(nth);
+  return out.text || out.desc || out.id ? out : null;
+}
+/** What pressing it does, from the only thing a saved step knows: its name. */
+export const kindOfFind = (f?: ScreenFind): PressKind | null => (f ? kindOf({ k: "button", t: f.text, d: f.desc, id: f.id, s: [] }) : null);
+
+/** A step on the screen: its fields, or what is wrong. */
+export function screenFields(act: string, s: Loose): Record<string, unknown> | string {
+  const find = readFind(s.find);
+  if (act === "tap" || act === "long_press") {
+    const x = num(s.x), y = num(s.y);
+    if (find) {
+      const kind = kindOfFind(find);
+      if (kind === "money") return "something else: a program cannot press what may spend money. Leave it out and tell the user";
+      if (kind === "secret") return "something else: a program cannot use passwords or codes. Leave it out and tell the user";
+      return { find };
+    }
+    return x !== undefined && y !== undefined && x >= 0 && x <= 1000 && y >= 0 && y <= 1000 ? { x: Math.round(x), y: Math.round(y) } : "the words on the button in quotes, or a place like 50% 80%";
+  }
+  if (act === "wait_for") return find ? { find } : "the words to wait for, in quotes";
+  if (act === "type") { const t = text(s.text, 5000); return t ? { text: t, ...(find ? { find } : {}) } : "the text to write, in quotes"; }
+  if (act === "swipe") return (SWIPES as readonly string[]).includes(s.dir) ? { dir: s.dir } : `one of ${SWIPES.join(", ")}`;
+  return (SCREEN_KEYS as readonly string[]).includes(s.key) ? { key: s.key } : `one of ${SCREEN_KEYS.join(", ")}`;
+}
+/** Does it need the hands (screenLink.ts)? */
+export const touches = (steps: ProgramStep[]): boolean => actsOf(steps).some((a) => SCREEN_ACTS.includes(a));
 
 /** The model's steps → a program's, or what is wrong, said so it can fix it. */
 export function readSteps(raw: unknown): { steps: ProgramStep[] } | { error: string } {
@@ -69,6 +105,10 @@ export function readSteps(raw: unknown): { steps: ProgramStep[] } | { error: str
         const fields = phoneFields(act, s);
         if (typeof fields === "string") error = `${here}: ${act} needs ${fields}`;
         else out.push({ act: act as PhoneAct, fields });
+      } else if ((SCREEN_ACTS as readonly string[]).includes(act)) {
+        const fields = screenFields(act, s);
+        if (typeof fields === "string") error = `${here}: ${act.replace("_", " ")} needs ${fields}`;
+        else out.push({ act: act as PhoneAct, fields });
       } else if (act === "call" || act === "text" || act === "event") {
         error = `${here}: a program cannot ${act === "event" ? "add to the calendar" : act + " anyone"}; the user does that themselves, each time. Leave it out and tell them`;
       } else error = `${here}: act must be one of ${[...PROGRAM_ACTS, "say", "wait", "repeat", "if"].join(", ")}`;
@@ -77,7 +117,7 @@ export function readSteps(raw: unknown): { steps: ProgramStep[] } | { error: str
   };
   const steps = list(raw, 0, "");
   if (!error && countActs(steps) > MAX_ACTS) error = `that is over ${MAX_ACTS} things to do in one run; use fewer repeats`;
-  if (!error && countSeconds(steps) > MAX_WAIT_S) error = "that runs for over 6 hours";
+  if (!error && totalSeconds(steps) > MAX_WAIT_S) error = "that runs for over 6 hours";
   return error ? { error } : { steps };
 }
 
@@ -86,8 +126,9 @@ const sum = (list: ProgramStep[], f: (s: ProgramStep) => number) => list.reduce(
 export function countActs(steps: ProgramStep[]): number {
   return sum(steps, (s) => s.act === "repeat" ? s.times * countActs(s.steps) : s.act === "if" ? Math.max(countActs(s.then), countActs(s.else)) : 1);
 }
-const countSeconds = (steps: ProgramStep[]): number =>
-  sum(steps, (s) => s.act === "wait" ? s.seconds : s.act === "repeat" ? s.times * countSeconds(s.steps) : s.act === "if" ? Math.max(countSeconds(s.then), countSeconds(s.else)) : 0);
+/** Time spent waiting, the longest way through. */
+export const totalSeconds = (steps: ProgramStep[]): number =>
+  sum(steps, (s) => s.act === "wait" ? s.seconds : s.act === "repeat" ? s.times * totalSeconds(s.steps) : s.act === "if" ? Math.max(totalSeconds(s.then), totalSeconds(s.else)) : 0);
 
 /** Every phone action in it, once each. */
 export function actsOf(steps: ProgramStep[]): PhoneAct[] {
@@ -99,9 +140,11 @@ export function actsOf(steps: ProgramStep[]): PhoneAct[] {
 
 // ── Saying ──────────────────────────────────────────────────────────────────
 
+const TOUCH = "touching the screen";
 const USES: Record<PhoneAct, string> = {
   open_app: "opening apps", directions: "maps", timer: "timers", alarm: "alarms", play: "your music app", media: "play and pause", volume: "volume",
   flashlight: "flashlight", show_alarms: "your alarms list", youtube: "YouTube", screenshot: "screenshots",
+  tap: TOUCH, long_press: TOUCH, type: TOUCH, swipe: TOUCH, press: TOUCH, wait_for: TOUCH,
 };
 const MEDIA: Record<string, string> = { play: "Press play", pause: "Pause what is playing", next: "Skip to the next one", previous: "Go back one" };
 
@@ -126,9 +169,26 @@ export function sayStep(s: ProgramStep): string {
         case "show_alarms": return "Show your alarms";
         case "youtube": return f.video ? `Play youtu.be/${f.video} on YouTube` : `Search YouTube for ${f.query}`;
         case "screenshot": return "Take a screenshot";
+        case "tap": return `Tap ${sayFind(f)}`;
+        case "long_press": return `Hold ${sayFind(f)}`;
+        case "type": return `Write “${f.text}”`;
+        case "swipe": return `Swipe ${f.dir}`;
+        case "press": return f.key === "enter" ? "Press the enter key" : f.key === "notifications" ? "Open the notifications" : `Press ${f.key}`;
+        case "wait_for": return `Wait until ${sayFind(f)} is there`;
       }
     }
   }
+}
+const sayFind = (f: Loose): string => {
+  const g = f.find as ScreenFind | undefined;
+  if (!g) return `the spot ${Math.round(f.x / 10)}% across, ${Math.round(f.y / 10)}% down`;
+  return `${g.text || g.desc ? `“${g.text || g.desc}”` : `the button “${String(g.id).replace(/[_-]+/g, " ")}”`}${g.nth !== undefined ? ` (number ${g.nth + 1})` : ""}`;
+};
+/** Said on the card beside a step that others will see, or that deletes. */
+function markOf(s: ProgramStep): string | undefined {
+  if (s.act !== "tap" && s.act !== "long_press") return undefined;
+  const kind = kindOfFind(s.fields.find as ScreenFind | undefined);
+  return kind && kind !== "unknown" ? sayKind(kind) : undefined;
 }
 function sayWhen(w: ProgramWhen): string {
   if ("battery_below" in w) return `the battery is under ${w.battery_below}%`;
@@ -146,18 +206,19 @@ export function describeProgram(p: Pick<PhoneProgram, "steps">): { lines: Progra
   const lines: ProgramLine[] = [];
   const go = (list: ProgramStep[], depth: number) => {
     for (const s of list) {
-      lines.push({ text: sayStep(s), depth });
+      const mark = markOf(s);
+      lines.push({ text: sayStep(s), depth, ...(mark ? { mark } : {}) });
       if (s.act === "repeat") go(s.steps, depth + 1);
       if (s.act === "if") { go(s.then, depth + 1); if (s.else.length) { lines.push({ text: "Otherwise:", depth }); go(s.else, depth + 1); } }
     }
   };
   go(p.steps, 0);
-  return { lines, uses: actsOf(p.steps).map((a) => USES[a]) };
+  return { lines, uses: [...new Set(actsOf(p.steps).map((a) => USES[a]))] };
 }
 
 /** What this phone's app cannot do yet, in plain words. */
 export const missingActs = (steps: ProgramStep[]): string[] =>
-  actsOf(steps).filter((a) => !phoneCan(a)).map((a) => USES[a]);
+  [...new Set(actsOf(steps).filter((a) => !phoneCan(SCREEN_ACTS.includes(a) ? "screen" : a)).map((a) => USES[a]))];
 
 // ── Keeping ─────────────────────────────────────────────────────────────────
 
@@ -181,7 +242,7 @@ function load(): PhoneProgram[] {
   } catch { return []; }
 }
 /** Saved steps back in the shape readSteps takes. */
-function flat(v: unknown): unknown {
+export function flat(v: unknown): unknown {
   if (!Array.isArray(v)) return v;
   return v.map((s: Loose) => {
     if (s?.act === "repeat") return { ...s, steps: flat(s.steps) };

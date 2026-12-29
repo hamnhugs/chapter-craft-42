@@ -136,7 +136,12 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // if, wait), which as one more action of `phone` would put fields on that verb
 // that mean nothing to the other seventeen. On the roster only inside the
 // Android app, 4.4 or newer (off_phone_programs).
-const ROSTER_BUDGET = 93;
+//
+// +1 (the screen): phone_screen. The user asked for Bookworm to use other apps
+// for them, like an agent on a laptop. One verb: a task goes to a loop of its
+// own (lib/phone/screenAgent.ts) and its many small actions never reach this
+// roster. Withheld outside the Android app, 4.5 or newer (off_phone_screen).
+const ROSTER_BUDGET = 94;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

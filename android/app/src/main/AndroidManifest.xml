@@ -26,6 +26,10 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- Scheduled tasks on time (Schedules.kt). Not the clock app's alarms. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -116,6 +120,20 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a small program the person made and started themselves (steps, waits, spoken lines) running with the screen off, until it ends or they press Stop." />
         </service>
+
+        <!-- Taps and types in other apps, once the person turns it on in
+             Android's accessibility settings (ScreenHands.kt). -->
+        <service
+            android:name=".ScreenHands"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_hands" />
+        </service>
+        <receiver android:name=".ScheduleReceiver" android:exported="false" />
 
         <receiver android:name=".RestartReceiver" android:exported="false">
             <intent-filter>

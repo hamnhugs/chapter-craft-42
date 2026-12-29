@@ -88,7 +88,7 @@ object WebHost {
         (w.parent as? ViewGroup)?.removeView(w)
         w.webChromeClient = null
         wrapper!!.baseContext = a.applicationContext
-        if (!VoiceHub.needsMic() && !ProgramService.running) close() else place()
+        if (!VoiceHub.needsMic() && !ProgramService.running && !ScreenHands.working && !Schedules.calling) close() else place()
     }
 
     /** Nothing left to listen for and no window: let the page go. */
@@ -116,9 +116,11 @@ object WebHost {
     fun place() {
         val w = web ?: return
         val a = activity
-        val live = VoiceHub.live() || ProgramService.running
+        val live = VoiceHub.live() || ProgramService.running || ScreenHands.working || Schedules.calling
+        val bar = ScreenHands.instance?.pageHolder()
         when {
             VoiceHub.appForeground && a != null -> { putInWindow(a); w.onResume() }
+            bar != null -> { bar.hold(w); w.onResume() }
             live -> { (w.parent as? ViewGroup)?.removeView(w); w.onResume() }
             a != null -> { putInWindow(a); w.onResume() } // hidden with its window
             else -> w.onPause()
@@ -156,6 +158,7 @@ object WebHost {
                 pageReady = true
                 onPageMessage(app, msg)
                 tellProgram()
+                Schedules.tell()
             }
         }
         web = w
@@ -173,7 +176,7 @@ object WebHost {
      */
     fun post(msg: JSONObject) {
         val w = web
-        if (ProgramService.running && !VoiceHub.appForeground && pageReady && w != null) {
+        if ((ProgramService.running || ScreenHands.working || Schedules.calling) && !VoiceHub.appForeground && pageReady && w != null) {
             w.evaluateJavascript("window.$BRIDGE?.onmessage?.({data: ${JSONObject.quote(msg.toString())}})", null)
         } else proxy?.postMessage(msg.toString())
     }
@@ -192,26 +195,37 @@ object WebHost {
         t.speak("app", text, 1.0, 1.0)
     }
 
+    /** The page has spoken and can be told things. */
+    val ready get() = pageReady && proxy != null
+
+    /** Loads the page if there is none: something is due. */
+    fun needPage(ctx: Context) {
+        val w = web
+        if (w == null) createUnseen(ctx) else if (loadFailed) w.loadUrl(BuildConfig.START_URL)
+        place()
+    }
+
     /** Hand the wake to the page, loading it first if there isn't one. */
     fun deliverWake(ctx: Context) {
         val w = web
         when {
-            w == null -> {
-                // Never been in a window: give it a phone's size to lay out in.
-                val dm = ctx.resources.displayMetrics
-                create(ctx).apply {
-                    measure(
-                        View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
-                    )
-                    layout(0, 0, dm.widthPixels, dm.heightPixels)
-                    loadUrl(BuildConfig.START_URL)
-                }
-                place()
-            }
+            w == null -> { createUnseen(ctx); place() }
             loadFailed -> w.loadUrl(BuildConfig.START_URL)
             proxy != null -> reply("wake")
             // else: still loading — its "hello" collects the wake.
+        }
+    }
+
+    private fun createUnseen(ctx: Context) {
+        // Never been in a window: give it a phone's size to lay out in.
+        val dm = ctx.resources.displayMetrics
+        create(ctx).apply {
+            measure(
+                View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            layout(0, 0, dm.widthPixels, dm.heightPixels)
+            loadUrl(BuildConfig.START_URL)
         }
     }
 
@@ -259,8 +273,9 @@ object WebHost {
                     "wakeBackgroundOn" to VoiceHub.wakeBackground.takeIf { known },
                     "assistant" to AssistantService.active,
                     "phone" to JSONArray(PhoneActions.ACTIONS), "recognition" to "moonshine-tiny",
-                    "programs" to true,
+                    "programs" to true, "screen" to JSONObject().put("on", ScreenHands.instance != null),
                 )
+                Schedules.tell(again = true)
                 pendingSession?.let { post(it) }
                 pendingSession = null
                 if (VoiceHub.wakePending) reply("wake")
@@ -299,6 +314,7 @@ object WebHost {
             "signin-google" -> activity?.openInTab(Uri.parse(BuildConfig.START_URL + "native-signin.html?start=1"))
             "phone" -> PhoneActions.run(ctx, msg) { answer -> post(answer.put("type", "phone-result").put("id", msg.optString("id"))) }
             "program-state" -> ProgramService.set(ctx, msg.optBoolean("running"), msg.optString("name"))
+            "schedule-got" -> Schedules.got(ctx, msg.optString("id"))
             "save-file" -> Downloads.save(ctx, msg.optString("name", "download"), msg.optString("mime"), msg.optString("data"))
         }
     }

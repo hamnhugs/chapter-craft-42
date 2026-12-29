@@ -55,7 +55,7 @@ object PhoneActions {
     val ACTIONS = listOf(
         "open_app", "directions", "alarm", "timer", "show_alarms", "event",
         "media", "play", "volume", "flashlight", "call", "text", "status",
-        "screenshot", "youtube", "pin",
+        "screenshot", "youtube", "pin", "screen", "schedule",
     )
 
     class Refused(val code: String, message: String, val extra: Map<String, Any?> = emptyMap()) : Exception(message)
@@ -79,6 +79,8 @@ object PhoneActions {
                 "status" -> status(ctx)
                 "screenshot" -> { screenshot(ctx, done); return }
                 "youtube" -> youtube(ctx, msg.optString("query"), msg.optString("video"))
+                "screen" -> { ScreenHands.run(ctx, msg, done); return }
+                "schedule" -> Schedules.set(ctx, msg.optJSONArray("items"))
                 "pin" -> ProgramIcon.pin(ctx, msg.optString("program"), msg.optString("name"), locked(ctx))
                 else -> throw Refused("unknown_action", "This version of the app cannot do \"$action\".")
             }
@@ -112,13 +114,14 @@ object PhoneActions {
         if (intent.resolveActivity(ctx.packageManager) == null) throw Refused("no_app", "No app on this phone can open $what.")
         val isLocked = locked(ctx)
         val front = VoiceHub.appForeground
-        if (!front && !AssistantService.active) {
+        val hands = ScreenHands.instance?.takeIf { ScreenHands.working }
+        if (!front && !AssistantService.active && hands == null) {
             leaveToTap(ctx, intent, what)
             return mapOf("shown" to "tap", "locked" to isLocked)
         }
         try {
             // The service itself is the exempt caller, so use its context.
-            (if (front) ctx else AssistantService.instance ?: ctx).startActivity(intent)
+            (if (front) ctx else hands ?: AssistantService.instance ?: ctx).startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             throw Refused("no_app", "No app on this phone can open $what.")
         }

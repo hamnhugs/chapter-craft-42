@@ -45,7 +45,7 @@ const OPEN: ToolGateInput = {
   calendarLinked: true,
   // And a linked Covered; coveredTool.test.ts pins the unlinked case.
   coveredLinked: true,
-  libraryRead: true, phoneLinked: true, programsLinked: true,
+  libraryRead: true, phoneLinked: true, programsLinked: true, screenLinked: true,
 };
 
 const withInput = (patch: Partial<ToolGateInput>): ToolGateInput => ({ ...OPEN, ...patch });

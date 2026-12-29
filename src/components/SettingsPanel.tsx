@@ -31,6 +31,7 @@ import AiPermissionsSettings from "@/components/AiPermissionsSettings";
 import MemoryLensSettings from "@/components/MemoryLensSettings";
 import ToolFoundrySettings from "@/components/ToolFoundrySettings";
 import ProgramRunnerSettings from "@/components/ProgramRunnerSettings";
+import PhoneScreenSettings from "@/components/PhoneScreenSettings";
 import PhoneProgramsSettings from "@/components/PhoneProgramsSettings";
 import { Choice, Disclosure, Group, Pill, Row, selectCls } from "@/components/settings/SettingsUI";
 import { getMemoryMode, setMemoryMode, MemoryMode } from "@/lib/knowledgeApi";
@@ -131,6 +132,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "When I pause", anchor: "patience", k: "hands-free wait silence breath cut off send too soon patience" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
+  { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
   { s: "research", label: "Web search", anchor: "web-search", k: "tavily burplexity internet" },
   { s: "research", label: "Background quick search", anchor: "quick-search" },
@@ -1367,6 +1369,7 @@ const SettingsPanel: React.FC = () => {
                   </Row>
                 )}
               </Group>
+              <PhoneScreenSettings />
               <PhoneProgramsSettings />
             </>
           )}

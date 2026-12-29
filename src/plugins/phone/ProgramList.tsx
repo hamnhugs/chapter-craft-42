@@ -47,7 +47,7 @@ export const ProgramSteps: React.FC<{ lines: ProgramLine[]; uses: string[] }> = 
     <>
       <ol id={id} role="list" className="cc-prog-steps">
         {shown.map((l, i) => (
-          <li key={i} data-depth={l.depth || undefined} data-else={l.text === "Otherwise:" || undefined} style={{ "--depth": Math.min(l.depth, 3) } as React.CSSProperties}>{l.text}</li>
+          <li key={i} data-depth={l.depth || undefined} data-else={l.text === "Otherwise:" || undefined} style={{ "--depth": Math.min(l.depth, 3) } as React.CSSProperties}>{l.text}{l.mark && <span className="cc-prog-mark">{l.mark[0].toUpperCase() + l.mark.slice(1)}, without asking again</span>}</li>
         ))}
       </ol>
       {long && (

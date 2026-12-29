@@ -98,6 +98,8 @@ class MainActivity : Activity() {
         super.onStart()
         VoiceHub.appForeground = true
         VoiceHub.sync(this)
+        ScreenHands.frontChanged()
+        Schedules.look(this)
         ProgramService.start(this) // if Android refused it from the background
     }
 
@@ -106,6 +108,7 @@ class MainActivity : Activity() {
         // with the screen off (WebHost.place decides).
         VoiceHub.appForeground = false
         VoiceHub.sync(this)
+        ScreenHands.frontChanged()
         super.onStop()
     }
 
@@ -121,7 +124,7 @@ class MainActivity : Activity() {
             fullscreenView != null -> chrome.onHideCustomView()
             WebHost.canGoBack() -> WebHost.goBack()
             // Finishing would tear down the page mid-conversation, or mid-program.
-            VoiceHub.handsFree || ProgramService.running -> moveTaskToBack(true)
+            VoiceHub.handsFree || ProgramService.running || ScreenHands.working -> moveTaskToBack(true)
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
