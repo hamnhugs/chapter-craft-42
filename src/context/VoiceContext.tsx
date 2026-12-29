@@ -9,10 +9,12 @@ import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { parseModeCommand } from "@/lib/modeCommands";
 import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { isFinishedPhoneReflex, isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
-import { walk, walkCommand } from "@/lib/phone/walk";
+import { programReflex, runFromIcon, runProgramReflex } from "@/lib/phoneProgramTool";
+import { programRunner } from "@/lib/phone/programRunner";
+import { walk, walkCommand, type WalkVoice } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { holdReloads } from "@/lib/lazyFresh";
-import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { isNativeShell, onNative, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
 /**
@@ -96,8 +98,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   /** Does a plain phone command and leaves its card in Chat. */
   const phoneNow = async (text: string) => {
-    const did = await runPhoneReflex(text);
-    if (did?.widget) injectDisplayMessage("", [{ name: "phone", summary: did.line, ok: true, widget: did.widget }]);
+    const program = runProgramReflex(text);
+    const did = program ?? await runPhoneReflex(text);
+    if (did?.widget) injectDisplayMessage("", [{ name: program ? "phone_program" : "phone", summary: did.line, ok: true, widget: did.widget }]);
     return did;
   };
 
@@ -112,7 +115,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
     }),
     localCommand: obey,
-    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || isFinishedPhoneReflex(text),
+    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,
@@ -127,19 +130,31 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const room = useRef({ speak, stop, isAudioActive, isLoading, rate: handsFreeTtsRate, state: handsFree.state });
   room.current = { speak, stop, isAudioActive, isLoading, rate: handsFreeTtsRate, state: handsFree.state };
   useEffect(() => {
-    walk.setVoice({
+    const lent: WalkVoice = {
       speak: (text, done) => room.current.speak(text, { rate: room.current.rate || undefined, onDone: () => done() }),
       stop: () => room.current.stop(),
       quiet: () => !room.current.isLoading && !room.current.isAudioActive() && room.current.state !== "thinking" && room.current.state !== "speaking",
-    });
-    return () => walk.setVoice(null);
+    };
+    walk.setVoice(lent);
+    programRunner.setVoice(lent);
+    return () => { walk.setVoice(null); programRunner.setVoice(null); };
   }, []);
+
+  // An icon on the home screen was tapped: that program, if it is still saved.
+  const iconRef = useRef(injectDisplayMessage);
+  iconRef.current = injectDisplayMessage;
+  useEffect(() => onNative("program-run", (msg) => {
+    const { line, widget } = runFromIcon(String(msg.program ?? ""));
+    if (widget) iconRef.current("", [{ name: "phone_program", summary: line, ok: true, widget }]);
+    else toast(line);
+  }), []);
+  const running = useSyncExternalStore(programRunner.subscribe, programRunner.active, () => false);
 
   // Hands busy, eyes on the pan: the screen stays on until the steps are over.
   const walking = useSyncExternalStore(walk.subscribe, walk.running, () => false);
   useWakeLock(walking);
   // Nor may an update reload the page under a reply or the steps.
-  useEffect(() => (walking || isLoading ? holdReloads() : undefined), [walking, isLoading]);
+  useEffect(() => (walking || running || isLoading ? holdReloads() : undefined), [walking, running, isLoading]);
 
   // Wake phrase (Android app): "activate hands free mode" was heard, on any
   // tab. The confirmation is spoken BEFORE start() so the session's first
@@ -165,7 +180,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!mode) {
       const step = walkCommand(text);
       if (step) { const said = walk.command(step); if (said) toast(said); return true; }
-      if (!isPhoneReflex(text)) return false;
+      if (!isPhoneReflex(text) && !programReflex(text)) return false;
       // One it could not settle (no such contact) goes to Chat after all.
       void phoneNow(text).then((did) => (did ? undefined : sendMessage(text))).catch(() => { /* sendMessage says so itself */ });
       return true;

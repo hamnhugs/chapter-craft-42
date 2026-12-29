@@ -500,8 +500,10 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // hands-free and the other modes itself with `change_modes` (+304).
   // Re-captured 2026-12-28 (the phone): one gated line, inside the Android app
   // only, says what `phone` can do and that waiting is not done (+844).
-  const BASELINE_LENGTH = 29148;
-  const BASELINE_DIGEST = "1baa6393";
+  // Re-captured 2026-12-28 (phone programs): one gated line, inside the Android
+  // app 4.4+ only, says Chat can write programs that run on the phone.
+  const BASELINE_LENGTH = ;
+  const BASELINE_DIGEST = "";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

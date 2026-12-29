@@ -49,6 +49,7 @@ const ACTION_WORDS: Record<string, string> = {
   generate_video: "make the video",
   add_calendar_event: "add it to your calendar",
   phone: "do that on your phone",
+  phone_program: "do that with a phone program",
 };
 
 /** Summaries that are a raw error, not a sentence for a person. */

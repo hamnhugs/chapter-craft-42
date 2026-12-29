@@ -85,6 +85,7 @@ export const TOOL_PERMISSION: Record<string, string> = {
   // program's source, so it too gets its own off switch on top of the opt-in.
   delete_program: "delete_program",
   phone: "phone",
+  phone_program: "phone_program",
 };
 
 /** Permissions enforced INSIDE an executor branch rather than at the tool
@@ -198,6 +199,7 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     group: "Your phone",
     items: [
       { id: "phone", label: "Act on your phone", description: "In the Android app, let the AI open apps, set timers and alarms, show directions, control sound and the flashlight, and walk you through steps. It acts when you ask. Anything that came from a book or a page shows a card first. It never calls or texts by itself: you press the button." },
+      { id: "phone_program", label: "Write programs for your phone", description: "Let the AI write programs that run on your phone, made of the same actions. You see every step and save it yourself. Turning this off stops new ones; the ones you saved still run." },
     ],
   },
   {

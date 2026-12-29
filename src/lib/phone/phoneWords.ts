@@ -104,8 +104,10 @@ const ASKS: Record<string, RegExp> = {
   alarm: /\b(alarm|wake me|get me up)\b/,
   timer: /\b(timer|countdown|count down|time (?:this|it|me|that)|remind me in|minutes?|hours?|seconds?)\b/,
   event: /\b(calendar|event|appointment|schedule|meeting|remind|put (?:it|this|that) (?:on|in)|book (?:it|me|a))\b/,
-  media: /\b(play|pause|resume|stop|skip|next|previous|last|unpause|music|song|track|podcast)\b/,
+  media: /\b(play|pause|resume|stop|skip|next|previous|last|unpause|music|song|track|podcast|video|you ?tube|rewind|fast ?forward|forward|back)\b/,
   play: /\b(play|put on|listen to|hear)\b/,
+  youtube: /\byou ?tube\b/,
+  screenshot: /\b(screen ?shot|screen ?grab|screen ?cap(?:ture)?|capture (?:the |my |this )?screen|(?:picture|photo) of (?:the |my |this )?screen)\b/,
   volume: /\b(volume|loud(?:er)?|quiet(?:er)?|soft(?:er)?|turn (?:it|this|that) (?:up|down)|mute|unmute|sound)\b/,
   flashlight: /\b(flash ?light|torch|lights?)\b/,
   call: /\b(call|phone|ring|dial)\b/,
@@ -135,7 +137,7 @@ export function askedFor(action: string, f: Record<string, unknown>, said: strin
   switch (action) {
     case "open_app": return name(f.app);
     case "directions": return name(f.to);
-    case "play": return name(f.query);
+    case "play": case "youtube": return name(f.query);
     case "call": case "text": return name(f.who);
     case "alarm": {
       const times = timesIn(said);
@@ -181,11 +183,17 @@ export function phoneReflex(text: string): Reflex | null {
   if (new RegExp(`^(?:(?:turn|put) (?:up ${VOL}|${VOL} up|it up)|${VOL} up|louder)$`).test(t)) return { action: "volume", fields: { change: 15 } };
   if (new RegExp(`^(?:(?:turn|put) (?:down ${VOL}|${VOL} down|it down)|${VOL} down|quieter|softer)$`).test(t)) return { action: "volume", fields: { change: -15 } };
 
-  const MUSIC = "(?:the |my |this )?(?:music|song|track|podcast|audio)";
+  if (/^(?:take|grab|get) (?:a |another )?screen ?shot$|^screen ?shot(?: this)?$/.test(t)) return { action: "screenshot", fields: {} };
+  m = t.match(/^(?:search|look on) you ?tube for (.{2,60})$|^(?:search|look) for (.{2,60}) on you ?tube$|^(?:play|find|put on) (.{2,60}) on you ?tube$/);
+  if (m) return { action: "youtube", fields: { query: m[1] ?? m[2] ?? m[3] } };
+
+  const MUSIC = "(?:the |my |this )?(?:music|song|track|podcast|audio|video|you ?tube)";
+  if (/^(?:fast ?forward|skip (?:ahead|forward)|jump ahead)$/.test(t)) return { action: "media", fields: { do: "forward" } };
+  if (/^(?:rewind|jump back|skip back)$/.test(t)) return { action: "media", fields: { do: "rewind" } };
   if (new RegExp(`^(?:pause|stop) ${MUSIC}$`).test(t)) return { action: "media", fields: { do: "pause" } };
   if (new RegExp(`^(?:play|resume|unpause|continue) ${MUSIC}$`).test(t)) return { action: "media", fields: { do: "play" } };
-  if (/^(?:next|skip)(?: the| this)? (?:song|track)$|^skip this (?:one|song)$/.test(t)) return { action: "media", fields: { do: "next" } };
-  if (/^(?:previous|last) (?:song|track)$/.test(t)) return { action: "media", fields: { do: "previous" } };
+  if (/^(?:next|skip)(?: the| this)? (?:song|track|video)$|^skip this (?:one|song)$/.test(t)) return { action: "media", fields: { do: "next" } };
+  if (/^(?:previous|last) (?:song|track|video)$/.test(t)) return { action: "media", fields: { do: "previous" } };
 
   if (/^(?:(?:set|start|give me|make) )?(?:an? )?(?:.+ )?timer\b|\btimer$/.test(t) && /\btimer\b/.test(t)) {
     const lengths = durationsIn(t);

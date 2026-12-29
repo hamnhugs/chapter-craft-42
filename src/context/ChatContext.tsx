@@ -1,4 +1,4 @@
-import { phoneLinked, usePhoneLinked } from "@/lib/phone/phoneLink";
+import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "@/lib/phone/phoneLink";
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
 import { voiceLog } from "@/lib/voiceLog";
@@ -1316,6 +1316,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         coveredLinked: !!getCoveredLink(),
         libraryRead: librarySearchReady(),
         phoneLinked: phoneLinked(),
+        programsLinked: programsLinked(),
         providerSupportsTools,
         imageTurnDisablesTools,
         // Sticky per conversation, never per query — see studioTools.ts.
@@ -2965,6 +2966,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const calendarLinked = useEquilibriumLinked();
   const coveredLinked = useCoveredLinked();
   const phoneOn = usePhoneLinked();
+  const programsOn = useProgramsLinked();
   const libraryRead = useSyncExternalStore(libraryReading.subscribe, librarySearchReady);
   const toolGatesForTurn = useCallback((hasImages: boolean): Map<string, ToolGate> => {
     const model = hasImages && visionModel
@@ -2986,6 +2988,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       coveredLinked,
       libraryRead,
       phoneLinked: phoneOn,
+      programsLinked: programsOn,
       // The SAME capability call the send path makes, for the same reason it
       // is a shared function and not two expressions: the chip and the wire
       // must be one computation, or the chip eventually claims a tool was
@@ -2997,7 +3000,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       imageTurnDisablesTools: !!nv && nv.imagesDisableTools === true && hasImages,
       studioActive: studioToolsActive({ mode: studioTools, userId: user?.id ?? null, history: messages }),
     });
-  }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked, coveredLinked, libraryRead, phoneOn]);
+  }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked, coveredLinked, libraryRead, phoneOn, programsOn]);
 
   const injectDisplayMessage = useCallback((content: string, toolEvents?: ToolEvent[]) => {
     setMessages((prev) => [

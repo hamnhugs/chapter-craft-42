@@ -55,6 +55,7 @@ import {
 import { runToolSandboxed } from "@/lib/toolSandbox";
 import { FOUNDRY_TOOL_DEFINITIONS, FOUNDRY_TOOL_NAMES, executeFoundryTool } from "@/lib/foundryTools";
 import { executePhoneTool, PHONE_TOOL, PHONE_TOOL_DEFINITIONS } from "@/lib/phoneTool";
+import { executePhoneProgramTool, PHONE_PROGRAM_TOOL, PHONE_PROGRAM_TOOL_DEFINITIONS } from "@/lib/phoneProgramTool";
 import { CALENDAR_TOOL, CALENDAR_TOOL_DEFINITIONS, executeCalendarTool } from "@/lib/calendarTool";
 import { MODES_TOOL, MODES_TOOL_DEFINITIONS, executeModesTool } from "@/lib/modesTool";
 import { COVERED_TOOL, COVERED_TOOL_DEFINITIONS, executeCoveredTool } from "@/lib/coveredTool";
@@ -2333,6 +2334,8 @@ export const CHAT_TOOL_DEFINITIONS = [
   ...COVERED_TOOL_DEFINITIONS,
   // The phone itself, inside the Android app: one verb, the same way.
   ...PHONE_TOOL_DEFINITIONS,
+  // Programs made of those same actions, saved on the phone and run by name.
+  ...PHONE_PROGRAM_TOOL_DEFINITIONS,
   {
     type: "function",
     function: {
@@ -2830,6 +2833,8 @@ export async function executeChatTool(
       },
     });
   }
+
+  if (name === PHONE_PROGRAM_TOOL) return executePhoneProgramTool(args, { said: deps.userSaid ?? "" });
 
   // The phone. What the person said this turn decides whether it acts or
   // offers (lib/phone/phoneWords.ts), so it is handed their words.
