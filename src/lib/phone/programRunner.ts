@@ -6,7 +6,7 @@
 // a phone that slept catches up instead of starting the wait again.
 
 import { holdAppAudio } from "@/lib/appAudio";
-import { onNative, sendNative } from "@/lib/nativeShell";
+import { isNativeShell, onNative, sendNative } from "@/lib/nativeShell";
 import { askPhone } from "@/lib/phone/phoneLink";
 import { countActs, programStore, sayStep } from "@/lib/phone/programs";
 import type { PhoneProgram, ProgramRun, ProgramStep, ProgramWhen } from "@/lib/phone/programTypes";
@@ -41,14 +41,29 @@ class Stopped extends Error {}
 async function until(ms: number, mine: number): Promise<void> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    // Short naps: a timer set before the phone slept can come back late.
+    // Looked at again on every tick from the app (below), or after a nap.
     await new Promise<void>((r) => { const t = setTimeout(r, Math.min(end - Date.now(), 15_000)); wake = () => { clearTimeout(t); r(); }; });
     if (mine !== gen) throw new Stopped();
   }
 }
 
+/** Out of sight the page may be frozen (docs/phone-programs/CONTRACT.md), and a
+ *  frozen page cannot fetch the chosen voice. The phone's own voice needs
+ *  nothing but messages from the app, which still arrive. */
+const outOfSight = () => isNativeShell && document.hidden;
+const phoneVoice: WalkVoice = {
+  speak: (text, done) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.onend = done;
+    u.onerror = done;
+    window.speechSynthesis.speak(u);
+  },
+  stop: () => window.speechSynthesis.cancel(),
+  quiet: () => !window.speechSynthesis.speaking,
+};
+
 async function speak(text: string, mine: number): Promise<void> {
-  const v = voice;
+  const v = outOfSight() ? phoneVoice : voice;
   if (!v) { note(`Could not say “${text}” aloud`); return; }
   const giveUp = Date.now() + QUIET_MAX_MS;
   let since = 0;
@@ -142,7 +157,7 @@ export const programRunner = {
     if (!active()) return;
     gen += 1;
     wake?.();
-    if (state?.phase === "speaking") voice?.stop(); // not somebody else's reply
+    if (state?.phase === "speaking") { voice?.stop(); if (outOfSight()) phoneVoice.stop(); } // not somebody else's reply
     // Stopped halfway through a blink, the light must not be left burning.
     if (lit) void askPhone("flashlight", { on: false });
     end("stopped", "Stopped");
@@ -153,4 +168,6 @@ export const programRunner = {
 
 // The page is going: nothing would be left to put the light out.
 if (typeof window !== "undefined") window.addEventListener("pagehide", () => programRunner.stop());
+// The app's clock: with the screen off the page's own timers come late.
+onNative("program-tick", () => wake?.());
 onNative("program-stop", () => programRunner.stop());

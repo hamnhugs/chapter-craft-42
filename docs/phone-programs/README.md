@@ -68,3 +68,24 @@ indented lines, with the same model: 9 of 10. `model-eval.test.ts` is that test.
 - `npx vitest run --config docs/phone-programs/eval.config.ts` (needs Ollama)
 - `node docs/phone-control/e2e.mjs desk program youtube`, with `server.mjs` running
 - Cards: `#/arena-lab?programs` on the dev server
+
+## Checked on a real phone (Galaxy A16, Android 16, 2026-12-28)
+
+- A program written by the small model, saved, run by name: YouTube search in front,
+  12 seconds, a screenshot of it in the gallery. Bookworm stayed behind YouTube.
+- A video by its link plays, and pauses on cue. One already open and paused stayed
+  paused, so the app now presses play after 4 seconds if nothing is playing.
+- Pause, play and next obey in YouTube. Rewind and fast-forward did nothing: removed.
+- "Add to Home screen?" is asked by Samsung with the program's name (then cancelled).
+- 75 seconds of waits with the screen off, on time; spoken lines after 70 seconds.
+  The first try hung: Chromium freezes a hidden page after a minute. See CONTRACT.md.
+- 4.4.0 over 4.3.0: opens, still signed in.
+
+## Not checked
+
+- Chat's hosted models (only the small local one), and the commands by a real voice.
+- A program longer than two minutes on the phone; the 6-hour limit.
+- Tapping a real icon (its message was sent by hand); Stop on the notification on the
+  Samsung (it worked on the emulator).
+- Whether a long quiet stretch of ordinary hands-free, or a step-by-step guide with a
+  step over a minute, also freezes with the screen off. The same cause could apply.

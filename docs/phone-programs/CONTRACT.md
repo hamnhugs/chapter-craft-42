@@ -19,11 +19,16 @@ App → page:
 
 - `info` gains `"programs": true`; its `phone` list gains `screenshot`, `youtube`, `pin`.
 - `{type:"program-run", program:"<id>"}` when a home-screen icon was tapped (kept until the page says hello).
+- `{type:"program-tick"}` twice a second while a program runs: the page's own timers are held back out of sight.
 - `{type:"program-stop"}` when Stop on the notification was tapped.
 
 App version 4.4.0-native, versionCode 8.
 
 As built: `screenshot` can also answer `setting`, `not_allowed` (a protected screen), `screen_off`, `busy`,
 `failed`; `pin` also `missing`, `locked`, `background`. `youtube` only searches and never says `playing`: YouTube's
-"play from search" only searches, and it ignores `forward` and `rewind` (Galaxy A16), so the page does not use those. Behind another app the page's timers fire about once a
-second, so half-second waits stretch to a second there.
+"play from search" only searches, and it ignores `forward` and `rewind` (Galaxy A16), so the page does not use those.
+
+Out of sight, the page's own timers come late, and after about a minute Chromium freezes the page: timers and
+messages both stop (Galaxy A16, Android 16; not seen on the emulator's older WebView). So the app ticks, and while
+a program runs out of sight it puts its messages in as script (`WebHost.post`). Nothing in the runner may depend on
+`setTimeout`, `fetch` or a render.

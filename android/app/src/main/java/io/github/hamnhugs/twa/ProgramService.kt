@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -38,6 +40,11 @@ class ProgramService : Service() {
         /** A forgotten program must not keep the phone awake for ever. A little
          *  over the longest one may run (MAX_WAIT_S in programs.ts, 6 hours). */
         private const val AWAKE_MS = 6 * 60 * 60_000L + 15 * 60_000L
+
+        /** The page's own timers are held back while it is out of sight: on a
+         *  Galaxy A16 with the screen off, a 25 second wait took over 40. A
+         *  message from here is not, so this is the clock it waits by. */
+        private const val TICK_MS = 500L
 
         /** Name of the running program, or null. */
         private var program: String? = null
@@ -80,6 +87,13 @@ class ProgramService : Service() {
     }
 
     private var cpuLock: PowerManager.WakeLock? = null
+    private val clock = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            WebHost.post(JSONObject().put("type", "program-tick"))
+            clock.postDelayed(this, TICK_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -106,11 +120,14 @@ class ProgramService : Service() {
         } else {
             instance = this
             holdCpu()
+            clock.removeCallbacks(tick)
+            clock.post(tick)
         }
         return START_NOT_STICKY // without the page there is nothing to come back to
     }
 
     override fun onDestroy() {
+        clock.removeCallbacks(tick)
         cpuLock?.let { if (it.isHeld) it.release() }
         cpuLock = null
         if (instance === this) instance = null

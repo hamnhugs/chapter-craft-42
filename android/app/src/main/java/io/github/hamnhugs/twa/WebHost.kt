@@ -165,7 +165,18 @@ object WebHost {
         return w
     }
 
-    fun post(msg: JSONObject) { proxy?.postMessage(msg.toString()) }
+    /**
+     * To the page. After about a minute out of sight Chromium freezes a page:
+     * its timers and its messages both wait until it is seen again (Galaxy A16,
+     * screen off). A script put in from here still runs, so while a program
+     * runs out of sight its messages, and the answers to its steps, go that way.
+     */
+    fun post(msg: JSONObject) {
+        val w = web
+        if (ProgramService.running && !VoiceHub.appForeground && pageReady && w != null) {
+            w.evaluateJavascript("window.$BRIDGE?.onmessage?.({data: ${JSONObject.quote(msg.toString())}})", null)
+        } else proxy?.postMessage(msg.toString())
+    }
 
     private fun reply(type: String, vararg fields: Pair<String, Any?>) {
         val msg = JSONObject().put("type", type)
