@@ -74,7 +74,10 @@ class ScreenLook(
             val seen = intArrayOf(0)
             for (r in roots) walk(r, view, out, seen, 0)
             // Where the eye reads: by rows, then left to right.
-            val sorted = out.sortedWith(compareBy({ it.box.top / 24 }, { it.box.left })).let { l ->
+            // The same words in the same place twice are one thing to a person.
+            val once = out.filter { it.text.isEmpty() && it.desc.isEmpty() } +
+                out.filter { it.text.isNotEmpty() || it.desc.isNotEmpty() }.distinctBy { listOf(it.box, it.text, it.desc, it.kind) }
+            val sorted = once.sortedWith(compareBy({ it.box.top / 24 }, { it.box.left })).let { l ->
                 if (l.size <= MAX_ELS) l else {
                     val keep = l.filter { it.kind != "text" }.take(MAX_ELS).toHashSet()
                     l.filter { it in keep || (it.kind == "text" && keep.size < MAX_ELS && keep.add(it)) }
