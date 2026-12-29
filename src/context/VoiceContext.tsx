@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef } from "react";
+import React, { useSyncExternalStore, createContext, useContext, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
@@ -8,6 +8,9 @@ import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
 import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { parseModeCommand } from "@/lib/modeCommands";
 import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
+import { isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
+import { walk, walkCommand } from "@/lib/phone/walk";
+import { useWakeLock } from "@/hooks/useWakeLock";
 import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
@@ -37,7 +40,7 @@ export function useVoice(): VoiceApi {
 
 export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { activeTab, activeBookId, setActiveTab } = useApp();
-  const { sendMessage, takeBackTurn, messages } = useChat();
+  const { sendMessage, takeBackTurn, messages, isLoading, injectDisplayMessage } = useChat();
   const { voiceModel, handsFreeTtsRate } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
@@ -62,6 +65,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return `Okay. ${PATIENCE_LABEL[mode.patience]}.`;
     }
     if (mode && "handsFree" in mode && mode.handsFree) return "Hands-free is already on.";
+    // While steps are being walked through, "next" and "pause" mean the steps.
+    const step = walkCommand(text);
+    if (step) return walk.command(step);
     const nav = readNav(text);
     if (!nav) return null;
     switch (nav.kind) {
@@ -87,12 +93,20 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  /** Does a plain phone command and leaves its card in Chat. */
+  const phoneNow = async (text: string) => {
+    const did = await runPhoneReflex(text);
+    if (did?.widget) injectDisplayMessage("", [{ name: "phone", summary: did.line, ok: true, widget: did.widget }]);
+    return did;
+  };
+
   const handsFree = useHandsFree({
     // endSession lets Chat close hands-free when asked to (change_modes).
-    onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
+    // A plain phone command is done right here: no model, no wait, no cost.
+    onUtterance: async (text, ctl) => (await phoneNow(text))?.line ?? sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
     takeBack: takeBackTurn,
     localCommand: obey,
-    isCommand: (text) => parseModeCommand(text, true) !== null || readNav(text) !== null,
+    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || isPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,
@@ -101,6 +115,23 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isAudioActive,
     bargeIn,
   });
+
+  // The voice for steps being walked through (lib/phone/walk.ts). It waits for
+  // Chat to finish its own sentence, so the two never talk over each other.
+  const room = useRef({ speak, stop, isAudioActive, isLoading, rate: handsFreeTtsRate, state: handsFree.state });
+  room.current = { speak, stop, isAudioActive, isLoading, rate: handsFreeTtsRate, state: handsFree.state };
+  useEffect(() => {
+    walk.setVoice({
+      speak: (text, done) => room.current.speak(text, { rate: room.current.rate || undefined, onDone: () => done() }),
+      stop: () => room.current.stop(),
+      quiet: () => !room.current.isLoading && !room.current.isAudioActive() && room.current.state !== "thinking" && room.current.state !== "speaking",
+    });
+    return () => walk.setVoice(null);
+  }, []);
+
+  // Hands busy, eyes on the pan: the screen stays on until the steps are over.
+  const walking = useSyncExternalStore(walk.subscribe, walk.running, () => false);
+  useWakeLock(walking);
 
   // Wake phrase (Android app): "activate hands free mode" was heard, on any
   // tab. The confirmation is spoken BEFORE start() so the session's first
@@ -123,7 +154,14 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const typedCommand = (text: string): boolean => {
     const mode = parseModeCommand(text, handsFree.active);
-    if (!mode) return false;
+    if (!mode) {
+      const step = walkCommand(text);
+      if (step) { const said = walk.command(step); if (said) toast(said); return true; }
+      if (!isPhoneReflex(text)) return false;
+      // One it could not settle (no such contact) goes to Chat after all.
+      void phoneNow(text).then((did) => (did ? undefined : sendMessage(text))).catch(() => { /* sendMessage says so itself */ });
+      return true;
+    }
     if ("patience" in mode) {
       voicePrefs.set("patience", mode.patience);
       toast.success(`When you pause: ${PATIENCE_LABEL[mode.patience]}`);

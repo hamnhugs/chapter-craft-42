@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         private const val REQ_MIC = 10
         private const val REQ_CAPTURE = 11
         private const val REQ_FILES = 12
+        private const val REQ_CONTACTS = 13
     }
 
     lateinit var root: FrameLayout
@@ -142,6 +143,14 @@ class MainActivity : Activity() {
         requestPermissions(perms.toTypedArray(), REQ_MIC)
     }
 
+    private var contactWaiters = mutableListOf<Pair<() -> Unit, () -> Unit>>()
+
+    fun askForContacts(granted: () -> Unit, denied: () -> Unit) {
+        contactWaiters.add(granted to denied)
+        if (contactWaiters.size > 1) return
+        requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         when (requestCode) {
@@ -149,6 +158,12 @@ class MainActivity : Activity() {
                 val ok = VoiceHub.hasMicPermission(this)
                 val waiters = micWaiters
                 micWaiters = mutableListOf()
+                for ((g, d) in waiters) if (ok) g() else d()
+            }
+            REQ_CONTACTS -> {
+                val ok = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                val waiters = contactWaiters
+                contactWaiters = mutableListOf()
                 for ((g, d) in waiters) if (ok) g() else d()
             }
             REQ_CAPTURE -> {

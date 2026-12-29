@@ -64,6 +64,7 @@ const GROUP_LABEL: Record<ToolGateCode, string> = {
   off_calendar_unlinked: "Calendar",
   off_covered_unlinked: "Covered",
   off_library_unread: "Library search",
+  off_phone_app: "Phone",
   off_model_no_tools: "This model",
   off_model_image_turn: "This model",
 };
@@ -81,6 +82,7 @@ const GROUP_ICON: Record<ToolGateCode, string> = {
   off_calendar_unlinked: "calendar_month",
   off_covered_unlinked: "payments",
   off_library_unread: "travel_explore",
+  off_phone_app: "smartphone",
   off_model_no_tools: "smart_toy",
   off_model_image_turn: "image",
 };

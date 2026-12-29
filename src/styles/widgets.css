@@ -204,3 +204,19 @@ button.cc-cal-cell:hover { background: hsl(var(--primary) / 0.08); }
   .cc-cal-task[data-done] .cc-cal-check .material-symbols-outlined { animation: none; }
   .cc-widget-btn:active, .cc-cal-check:not(:disabled):active { transform: none; }
 }
+
+/* The phone (plugins/phone): what it did, what it offers, steps walked through. */
+.cc-phone-wrap { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cc-phone-why { margin: 0; font-size: 0.8125rem; line-height: 1.45; color: hsl(var(--on-surface-variant)); overflow-wrap: anywhere; }
+.cc-phone-place { flex: none; font-size: 0.75rem; font-variant-numeric: tabular-nums; color: hsl(var(--on-surface-variant)); }
+.cc-phone-step { margin: 0 0 0.5rem; font-size: 1.0625rem; line-height: 1.45; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
+.cc-phone-count { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+.cc-phone-clock { font-size: 1.75rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: hsl(var(--primary)); }
+.cc-phone-count[data-phase="paused"] .cc-phone-clock { opacity: 0.55; }
+.cc-phone-track { flex: 1; height: 0.375rem; border-radius: 1rem; overflow: hidden; background: hsl(var(--primary) / 0.16); }
+.cc-phone-track > span { display: block; height: 100%; background: hsl(var(--primary)); transform-origin: 0 50%; transition: transform 250ms linear; }
+.cc-phone-check { margin-bottom: 0.5rem; font-weight: 600; color: hsl(var(--destructive)); }
+.cc-phone-controls { flex-wrap: wrap; gap: 0.375rem; }
+.cc-phone-controls .cc-widget-btn { min-height: 2.75rem; min-width: 2.75rem; padding-inline: 0.75rem; }
+.cc-widget-btn:disabled { opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { .cc-phone-track > span { transition: none; } }

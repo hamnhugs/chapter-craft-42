@@ -125,7 +125,12 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // two meanings of "match". On the roster only once Bookworm has read the
 // library on this device (off_library_unread), so for everyone else the
 // roster is the size it was.
-const ROSTER_BUDGET = 91;
+//
+// +1 (the phone): phone. The user asked that Bookworm control his Android
+// phone. ONE action-enum verb for fourteen actions, the calendar's shape for
+// the calendar's reason, and on the roster only inside the Android app
+// (off_phone_app), so in every browser the roster is the size it was.
+const ROSTER_BUDGET = 92;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

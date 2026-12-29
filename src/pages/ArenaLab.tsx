@@ -641,6 +641,30 @@ const OnboardingLab: React.FC = () => {
   return <Index />;
 };
 
+/**
+ * `?phone` — acting on the phone, with a pretend phone behind it: something
+ * done (with Undo), an offer from a book page, and a recipe being walked
+ * through. `&offer` ends on the offer, `&start` starts the steps.
+ */
+const PhoneLab: React.FC = () => {
+  const { injectDisplayMessage } = useChat();
+  useEffect(() => {
+    const hash = window.location.hash;
+    void Promise.all([import("@/lib/phone/phoneLink"), import("@/lib/phoneTool")]).then(async ([link, tool]) => {
+      link.setPhoneStandIn(tool.PHONE_ACTIONS, async (f) => ({ ok: true, shown: "opened", before: 93, now: typeof f.percent === "number" ? f.percent : 40 }));
+      const ctx = (said: string) => ({ said, resolveBook: () => ({ id: "lab-kyoto", title: "Kyoto: A Walking Guide" }) });
+      const show = async (text: string, args: unknown, said: string) => injectDisplayMessage(text, [(await tool.executePhoneTool(args, ctx(said))).event]);
+      await show("Turned it down.", { action: "volume", percent: 40 }, "volume to 40");
+      const offer = () => show("The page is about Kinkaku-ji. Want the way there?", { action: "directions", to: "Kinkaku-ji, 1 Kinkakujicho, Kita Ward, Kyoto", book_id: "k", page: 29 }, "take me there");
+      const steps = () => show("Starting now.", { action: "walk", title: "Miso soup for two", book_id: "k", page: 112, steps: [
+        { say: "Warm three cups of dashi until it steams, not boils." }, { say: "Add the tofu and simmer gently for 3 minutes.", seconds: 180 }, { say: "Take it off the heat and stir in two spoons of miso." }] }, hash.includes("start") ? "walk me through it" : "what is this");
+      if (hash.includes("offer")) { await steps(); setTimeout(offer, 60); } else { await offer(); setTimeout(steps, 60); }
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Index />;
+};
+
 const ArenaLab: React.FC = () => {
   const hash = window.location.hash;
   useEffect(() => {
@@ -654,6 +678,7 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?wormholes")) return <WormholeLab live={hash.includes("live")} />;
   if (hash.includes("?worm")) return <WormLab />;
   if (hash.includes("?bars")) return <BarLab />;
+  if (hash.includes("?phone")) return <PhoneLab />;
   if (hash.includes("?paper")) return <PaperLab resume={hash.includes("resume")} />;
   if (hash.includes("?library")) return <LibraryLab />;
   if (hash.includes("?reader")) return <ReaderLab html={hash.includes("html")} />;

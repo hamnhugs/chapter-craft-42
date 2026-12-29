@@ -84,6 +84,7 @@ export const TOOL_PERMISSION: Record<string, string> = {
   // here for the same reason; delete_program destroys the only copy of a
   // program's source, so it too gets its own off switch on top of the opt-in.
   delete_program: "delete_program",
+  phone: "phone",
 };
 
 /** Permissions enforced INSIDE an executor branch rather than at the tool
@@ -191,6 +192,12 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     group: "Calendar",
     items: [
       { id: "change_calendar", label: "Change your calendar", description: "Allow the AI to add, change, move and delete tasks, time blocks and goals in your linked Equilibrium calendar, and to mark tasks started, done or missed. With this off it can still look. Deleting asks you first." },
+    ],
+  },
+  {
+    group: "Your phone",
+    items: [
+      { id: "phone", label: "Act on your phone", description: "In the Android app, let the AI open apps, set timers and alarms, show directions, control sound and the flashlight, and walk you through steps. It acts when you ask. Anything that came from a book or a page shows a card first. It never calls or texts by itself: you press the button." },
     ],
   },
   {
