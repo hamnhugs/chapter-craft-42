@@ -165,6 +165,10 @@ export type Reflex = { action: string; fields: Record<string, unknown> } | { app
 const POLITE = /\b(?:please|hey|hi|ok|okay|alright|bookworm|can you|could you|would you|will you|thanks|thank you|for me|now|right now|just|go ahead and|i want you to|i need you to)\b/g;
 
 /** A whole message that is nothing but one plain phone command, or null. */
+/** Pulses are slow (one a second) and few: a fast strobe can harm people with
+ *  photosensitive epilepsy. */
+export const MAX_PULSES = 10;
+
 export function phoneReflex(text: string): Reflex | null {
   if (String(text || "").length > 90) return null;
   const t = plainWords(text).replace(POLITE, " ").replace(/\s+/g, " ").trim();
@@ -174,6 +178,13 @@ export function phoneReflex(text: string): Reflex | null {
   const LIGHT = "(?:the |my )?(?:flash ?light|torch)";
   let m = t.match(new RegExp(`^(?:(?:turn|switch|put) (on|off) ${LIGHT}|(?:turn |switch |put )?${LIGHT} (on|off))$`));
   if (m) return { action: "flashlight", fields: { on: (m[1] ?? m[2]) === "on" } };
+
+  // "Pulse the flashlight 3 times", "make the flashlight blink twice".
+  m = t.match(new RegExp(`^(?:(?:pulse|flash|blink|flicker) ${LIGHT}|(?:make |have )?${LIGHT} (?:pulse|flash|blink|flicker)|(?:turn|switch) ${LIGHT} on and off|(?:turn|switch) on and off ${LIGHT})(?: (\\d{1,2}) times| (once|twice))?$`));
+  if (m) {
+    const times = m[1] ? Number(m[1]) : m[2] === "once" ? 1 : m[2] === "twice" ? 2 : 3;
+    return times >= 1 && times <= MAX_PULSES ? { action: "flashlight", fields: { times } } : null;
+  }
 
   const VOL = "(?:the |my )?(?:volume|sound)";
   m = t.match(new RegExp(`^(?:(?:set|turn|put|change) )?${VOL} (?:up |down )?(?:to |at )?(\\d{1,3})(?: percent)?$`));

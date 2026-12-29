@@ -57,6 +57,8 @@ const tests = {
   async reflex() {
     let r = await say("turn on the flashlight"); check("flashlight on, no model", /Flashlight on/.test(r.card), `${r.card} (${r.s}s)`);
     r = await say("turn off the flashlight"); check("flashlight off", /Flashlight off/.test(r.card), `${r.card} (${r.s}s)`);
+    r = await say("pulse the flashlight three times"); check("three pulses", /Pulsed the flashlight 3 times/.test(r.card), `${r.card} (${r.s}s)`);
+    if (!PHONE) { const lights = await ev("JSON.stringify(__did.slice(-6).map((m) => m.on))"); check("on, off, on, off, on, off", lights === "[true,false,true,false,true,false]", lights); }
     r = await say("set the volume to 30%"); check("volume", /Volume (2|3)\d%/.test(r.card), `${r.card} (${r.s}s)`);
     await ev(`${cards}.at(-1).querySelector('button')?.click()`); await sleep(700);
     const back = await ev(`${cards}.at(-1).innerText`); check("undo puts it back", /Put back/.test(back), back.replace(/\s+/g, " "));

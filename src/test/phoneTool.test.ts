@@ -160,6 +160,23 @@ describe("the tool", () => {
     expect(out.event.summary).toContain("Dan A, Dan B");
     expect(out.result.choices).toEqual(["Dan A", "Dan B"]);
   });
+  it("pulses the flashlight, slowly, and leaves it as it was", async () => {
+    vi.useFakeTimers();
+    for (const [t, n] of [["pulse the flashlight three times", 3], ["Flash the flashlight 3 times.", 3], ["make the flashlight blink twice", 2], ["blink my torch", 3], ["turn the flashlight on and off 5 times", 5]] as const) expect(phoneReflex(t), t).toEqual({ action: "flashlight", fields: { times: n } });
+    expect(phoneReflex("pulse the flashlight 50 times")).toBeNull();
+    let lit = false; const at: number[] = [];
+    reply = (f) => { const before = lit; lit = f.on; at.push(Date.now()); return { ok: true, before, now: lit }; };
+    const done = run({ action: "flashlight", times: 3 }, "pulse the flashlight 3 times");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await done).event).toMatchObject({ ok: true, summary: "Pulsed the flashlight 3 times." });
+    expect(calls.map((c) => c.on)).toEqual([true, false, true, false, true, false]);
+    expect(at[5] - at[0]).toBe(2500);
+    lit = true; calls = [];
+    const again = run({ action: "flashlight", times: 1 }, "blink the flashlight once");
+    await vi.advanceTimersByTimeAsync(5000); await again;
+    expect(lit).toBe(true);
+    expect((await run({ action: "flashlight", times: 50 }, "flash the flashlight 50 times")).event.ok).toBe(false);
+  });
   it("volume can be put back", async () => {
     reply = () => ({ ok: true, before: 93, now: 40 });
     const out = await run({ action: "volume", percent: 40 }, "volume at 40");
