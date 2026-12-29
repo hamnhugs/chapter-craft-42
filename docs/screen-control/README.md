@@ -62,6 +62,23 @@ was done and went on pressing; a second request during a task was lost; "Move to
 The 4B model works single steps. It fails sums in the calculator (it pressed 1 × 1) and at times only says it will do it.
 Use a stronger model for longer tasks.
 
+## Heard wrong
+
+The first try by voice failed on the word "auto". The phone's own speech model (Moonshine), run on a laptop over six
+synthetic voices, three speeds and two levels of noise, 54 recordings a phrase; right means auto mode was then switched
+the way it was meant:
+
+| Said | Heard word for word | Right |
+|---|---|---|
+| auto mode on | 12 | 35 |
+| auto mode off | 10 | 23, and asks in 10 |
+| take over | 48 | 48 |
+| ask me first | 45 | 45 |
+| stop taking over | 47 | 49 |
+
+None was switched the wrong way. So "take over" and "ask me first" are what the app suggests. When on or off is lost
+("automotive"), it asks. These are synthetic voices, not a person outdoors.
+
 ## Not checked
 
 - A hosted model (the one people really use), and any social app. Nothing was ever posted.

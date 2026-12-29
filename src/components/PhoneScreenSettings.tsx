@@ -36,7 +36,7 @@ const PhoneScreenSettings: React.FC = () => {
           <Row
             stack
             label="Auto mode"
-            description="It does what you ask without stopping to check. It still asks about money, and about anything you didn't mention. Or say “auto mode on”."
+            description="It does what you ask without stopping to check. It still asks about money, and about anything you didn't mention. Or say “take over”, and “ask me first” to end it."
           >
             <AutoSwitch />
           </Row>
