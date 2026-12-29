@@ -70,10 +70,11 @@ import {
 } from "@/lib/chatPrograms";
 import {
   programsAvailable, resolveApprovedProgram, programFingerprint, latestProgramApprovalSha,
-  mirrorApprovedProgram, validateProgramManifest, validateIoSpec, sanitizeProgramDescription,
+  approveProgram, mirrorApprovedProgram, validateProgramManifest, validateIoSpec, sanitizeProgramDescription,
   PROGRAM_NAME_RE, PROGRAM_LANGUAGES, MAX_PROGRAM_CODE_BYTES,
   type ProgramManifest, type ProgramIoSpec, type ProgramVerifierReport,
 } from "@/lib/programFoundry";
+import { autoApproveOn, stillAsks } from "@/lib/foundryAuto";
 import { runProgramRemote, verifyProgramRemote, programErrorText, isProgramErrorCode } from "@/lib/programRunner";
 import { parseSaveFileArgs } from "@/lib/workspaceFiles";
 import {
@@ -405,6 +406,8 @@ export interface ProgramProposal {
   /** True when the program declares BOTH secrets and network egress — the card
    *  warns that it could send a secret out. */
   exfilRisk?: boolean;
+  /** Approved as it was saved: the person switched that on. */
+  autoApproved?: boolean;
 }
 
 export const BURPLEXITY_BOT_ASK_URL = "https://tmagmbmitnvcwubxcwoc.supabase.co/functions/v1/bot-ask";
@@ -8154,9 +8157,13 @@ export async function executeChatTool(
         try { fingerprint = await toolFingerprint(toolId); } catch { /* RPC may lag the migration */ }
 
         // Progressive trust: updates with UNCHANGED capabilities may
-        // auto-approve when the user opted in (off by default). New names never do.
+        // auto-approve when the user opted in (off by default). New names do
+        // only with the wider switch (lib/foundryAuto.ts); its tests passed above.
         let autoApproved = false;
-        if ((prefs as any)?.auto_approve_tool_updates === true && version > 1 && fingerprint) {
+        if (autoApproveOn(perms) && fingerprint) {
+          try { await approveTool(toolId, fingerprint); autoApproved = true; } catch { /* fall back to manual */ }
+        }
+        if (!autoApproved && (prefs as any)?.auto_approve_tool_updates === true && version > 1 && fingerprint) {
           const prevApproved = sibs.find((s) => s.status === "approved" && !s.superseded_by);
           const prevCaps = (((prevApproved?.manifest as any)?.capabilities || []) as string[]).slice().sort();
           if (prevApproved && JSON.stringify(prevCaps) === JSON.stringify(gate.capabilities)) {
@@ -8198,12 +8205,12 @@ export async function executeChatTool(
               properties: conformance.properties.filter((c) => !c.pass).map((c) => `${c.name}: ${c.note}`),
             },
             note: autoApproved
-              ? "Update auto-approved (same capabilities, tests green — the user enabled auto-approval)." +
+              ? "Saved and approved: tests green, and the user switched automatic approval on." +
                 (canRunNow ? " You may run it with run_tool." : "")
               : "Drafted and AWAITING THE USER'S APPROVAL (card shown; also in Settings → Tool Foundry). Never claim it ran. In hands-free, say it's ready to approve next time they look at the screen.",
             __toolProposal: proposal,
           },
-          event: { name, summary: autoApproved ? `Updated tool "${toolName}" (auto-approved v${version})` : `Forged "${toolName}" v${version} — awaiting approval`, ok: true },
+          event: { name, summary: autoApproved ? `Saved tool "${toolName}" v${version}, approved automatically` : `Forged "${toolName}" v${version} — awaiting approval`, ok: true },
         };
       }
       case "run_tool": {
@@ -8387,20 +8394,34 @@ export async function executeChatTool(
         } catch { /* verification is best-effort */ }
 
         const exfilRisk = manifest.secrets.length > 0 && manifest.network === "allowlist";
-        const proposal: ProgramProposal = { program_id: programId, name: programName, description, language, manifest, io_spec: iv.io_spec, version, fingerprint, code, verifier, exfilRisk };
         const verdict = verifier?.verdict ?? null;
+        // The person's own switch (lib/foundryAuto.ts). Anything it leaves to
+        // them, and anything the database refuses, waits on the card as before.
+        const autoOn = autoApproveOn(perms);
+        const asks = autoOn ? stillAsks({ manifest, version, verdict, fingerprint }) : null;
+        let autoApproved = false;
+        if (autoOn && !asks) {
+          try { await approveProgram(programId, fingerprint!); autoApproved = true; } catch { /* the card asks */ }
+        }
+        if (autoApproved) {
+          try { await mirrorApprovedProgram({ name: programName, description, version, language, manifest, code, verdict }); } catch { /* best-effort, as on the card */ }
+        }
+        const canRunNow = autoApproved && (await toolOnWire("run_program", deps));
+        const proposal: ProgramProposal = { program_id: programId, name: programName, description, language, manifest, io_spec: iv.io_spec, version, fingerprint, code, verifier, exfilRisk, autoApproved };
         return {
           result: {
-            ok: true, program_id: programId, name: programName, version, status: "draft", language,
+            ok: true, program_id: programId, name: programName, version, status: autoApproved ? "approved" : "draft", language,
             profile: { network: manifest.network, allowed_hosts: manifest.allowed_hosts, secrets: manifest.secrets, timeout_ms: manifest.timeout_ms },
             verification: verdict
-              ? { verdict, note: "A hermetic smoke test (no secrets, no network) — a quality signal, not a safety guarantee. The user approves the exact source." }
+              ? { verdict, note: "A hermetic smoke test (no secrets, no network) — a quality signal, not a safety guarantee." }
               : { verdict: "unverified", note: "No VPS runner was reachable to smoke-test this program yet." },
             ...(exfilRisk ? { warning: "This program declares BOTH secrets and network egress, so it could send a secret out — the approval card warns the user of that." } : {}),
-            note: "Drafted and AWAITING THE USER'S APPROVAL of the exact source and its execution profile (card shown; also in Settings → Program Foundry). Never claim it ran. In hands-free, say it's ready to approve next time they look at the screen.",
+            note: autoApproved
+              ? "Saved and approved: the user switched automatic approval on. It has NOT run yet." + (canRunNow ? " If they wanted it run, call run_program now." : "")
+              : (asks ? `Automatic approval is on, but this one needs the user because ${asks}. Say so in one sentence. ` : "") + "Drafted and AWAITING THE USER'S APPROVAL of the exact source and its execution profile (card shown; also in Settings → Program Foundry). Never claim it ran. In hands-free, say it's ready to approve next time they look at the screen.",
             __programProposal: proposal,
           },
-          event: { name, summary: `Forged program "${programName}" v${version} — awaiting approval`, ok: true },
+          event: { name, summary: autoApproved ? `Saved program "${programName}" v${version}, approved automatically` : `Forged program "${programName}" v${version} — awaiting approval`, ok: true },
         };
       }
       case "run_program": {
