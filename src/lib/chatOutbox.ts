@@ -74,6 +74,7 @@ export function isOutage(e: DbError): boolean {
  *  book's text or a cut stream, made the whole message unsaveable. */
 export function storable<T>(v: T): T {
   if (typeof v === "string") {
+    // eslint-disable-next-line no-control-regex
     return v.replace(/\u0000/g, "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD") as T;
   }

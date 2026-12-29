@@ -29,7 +29,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("clearing", () => {
   it("wins over a save that was already on its way", async () => {
     const a = account(), b = box(a);
-    let go!: () => void; a.hold = new Promise((r) => { go = r; });
+    let go!: () => void; a.hold = new Promise<void>((r) => { go = r; });
     b.insert(row("before"));
     const cleared = b.clear(); go();
     expect(await cleared).toBe(true);
@@ -85,7 +85,7 @@ describe("saving", () => {
   });
   it("takes back a message that is still on its way", async () => {
     const a = account(), b = box(a);
-    let go!: () => void; a.hold = new Promise((r) => { go = r; });
+    let go!: () => void; a.hold = new Promise<void>((r) => { go = r; });
     b.insert(row("1")); b.remove("1"); go(); await b.flush(); expect(ids(a)).toEqual([]);
   });
   it("works with storage full or blocked, for this session", async () => {
