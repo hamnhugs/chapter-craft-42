@@ -1,3 +1,4 @@
+import { asksForProgram } from "@/lib/phoneTool";
 import { programTurn } from "@/lib/phoneProgramTool";
 import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "@/lib/phone/phoneLink";
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
@@ -1939,6 +1940,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           userText: trimmed,
           events: assistantEvents,
           autoFiled: extractCodeBlocks(assistantText).length > 0,
+          programAsked: programsLinked() && offeredNames.has("phone_program") && asksForProgram(trimmed),
           hasOlderFiles: workspaceStore.getAll().some((i) => i.createdAt < turnStartedAt && (i.userId == null || i.userId === userIdRef.current)),
         });
         const notebookName = (id: string) => wikis.find((w) => w.id === id)?.name ?? null;

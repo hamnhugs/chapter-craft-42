@@ -103,3 +103,26 @@ describe("putting it right", () => {
     expect(acceptsForcedTool("google/gemini-3.7-flash")).toBe(true);
   });
 });
+
+describe("a phone program that was never made (seen from a small model, 2026-12-28)", () => {
+  const asked = { userText: "make a program called Chill that searches youtube for lofi beats", programAsked: true };
+  it.each([
+    'The "Chill" program has been created successfully!',
+    "I'll create a program called \"Chill\" that searches YouTube for lofi beats, waits 10 seconds, and takes a screenshot.",
+    "The program is now on a card in your phone's app list.",
+    "I've made it.",
+    "Done!",
+  ])("%s", (reply) => {
+    expect(places(reply, asked)).toEqual(["program"]);
+    expect(places(reply, { ...asked, events: [{ name: "phone_program", ok: true }] })).toEqual([]);
+    expect(places(reply, { ...asked, events: [{ name: "phone_program", ok: false }] })).toEqual(["program"]);
+  });
+  it("leaves questions, refusals and other talk alone", () => {
+    for (const r of ["What should I call it?", "A program cannot send texts, so I left that out.", "Would you like me to create it?", "A program can wait, repeat and choose."]) expect(places(r, asked)).toEqual([]);
+    expect(places("The program has been created.", { userText: "what is a program?" })).toEqual([]);
+  });
+  it("names the tool and the outcome", () => {
+    expect(toolForClaim("program", "", new Set(["phone_program"]), false)).toBe("phone_program");
+    expect(honestLine("program", null)).toMatch(/did not get made/);
+  });
+});

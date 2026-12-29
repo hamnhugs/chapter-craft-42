@@ -44,6 +44,8 @@ Android's rewind and fast-forward keys (tried on a Galaxy A16), so those are not
   Limits: 60 steps, 3 levels, 50 repeats, 500 actions, 6 hours.
 - **The light never blinks faster than twice a second**, whatever the program says: a
   fast strobe can harm people with photosensitive epilepsy. Stop puts it out.
+- **"I made it" is checked.** If the reply says so and nothing was made, the sentence is
+  taken out and the model is made to do it (`claimCheck.ts`).
 - **Counting is checked.** Say "3 times" and nothing in it happens 3 times: it goes
   back to the model once.
 

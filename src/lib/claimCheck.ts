@@ -11,7 +11,8 @@
  */
 import type { ToolEvent } from "@/lib/chatTools";
 
-export type ClaimPlace = "workspace" | "notes";
+/** "program": a phone program that was asked for (lib/phoneProgramTool.ts). */
+export type ClaimPlace = "workspace" | "notes" | "program";
 
 export interface SaveClaim {
   place: ClaimPlace;
@@ -28,6 +29,8 @@ export interface ClaimContext {
   autoFiled: boolean;
   /** Any file in the Workspace before this turn: "it's already there" can be true. */
   hasOlderFiles: boolean;
+  /** They asked, in this message, for a program that runs on their phone. */
+  programAsked?: boolean;
 }
 
 // ── Evidence ────────────────────────────────────────────────────────────────
@@ -57,6 +60,9 @@ const IT_IS_THERE = /\b(?:(?:it|that|this|they)(?:'s|'re| is| are)|(?:the|your)\
 /** "I'll save this to your Workspace now." "Saving it to your Workspace…" and then no call. */
 const ABOUT_TO = /\bI(?:'ll| will|'m going to| am going to)\s+(?:now |just |also |go ahead and )*(?:save|add|put|place|store|file|create|write)\b|^(?:now\s+)?(?:saving|adding|putting|placing|storing|filing)\b/i;
 
+/** "The program is now on a card in your phone's app." */
+const ON_CARD = /\b(?:is|are|'s)\s+(?:now |all |ready )*(?:on|in|ready|saved)\b[^.!?\n]{0,40}\b(?:card|phone|run|save|try|go)\b/i;
+
 const NOT_A_REPORT = [
   /\?["')\]]*\s*$/,
   /\b(?:not|n't|never|unable|failed|couldn't|cannot|without|nothing|no longer|instead of)\b/i,
@@ -83,7 +89,7 @@ function saidOnly(text: string): string {
     .replace(/["“][^"“”\n]{1,200}["”]/g, blank);
 }
 
-export function findSaveClaims(reply: string, c: Pick<ClaimContext, "userText" | "hasOlderFiles">): SaveClaim[] {
+export function findSaveClaims(reply: string, c: Pick<ClaimContext, "userText" | "hasOlderFiles" | "programAsked">): SaveClaim[] {
   const text = saidOnly(String(reply || ""));
   const asked = ASKS_FOR_WORK.test(c.userText);
   const askedForWorkspace = asked && WORKSPACE.test(c.userText);
@@ -98,7 +104,10 @@ export function findSaveClaims(reply: string, c: Pick<ClaimContext, "userText" |
     const start = m.index!;
     const claim = (place: ClaimPlace) => out.push({ place, start, end: start + m[0].length });
     const done = I_DID.test(s) || IT_IS_DONE.test(s) || JUST_DONE.test(s);
-    if (WORKSPACE.test(s)) {
+    if (c.programAsked && !WORKSPACE.test(s) && !NOTES.test(s)) {
+      // "The Chill program has been created!", "I'll create it.", "It is on a card now."
+      if (done || ABOUT_TO.test(s) || ON_CARD.test(s) || SHORT_REPORT.test(s)) claim("program");
+    } else if (WORKSPACE.test(s)) {
       if (done || (asked && (IT_IS_THERE.test(s) || ABOUT_TO.test(s)))) claim("workspace");
       if (done && NOTES.test(s) && /\band\b/i.test(s)) claim("notes");
     } else if (NOTES.test(s)) {
@@ -120,6 +129,7 @@ export function unbackedClaims(reply: string, c: ClaimContext): SaveClaim[] {
   const said = String(reply).replace(/[’‘]/g, "'");
   return claims.filter((cl) => {
     if (cl.place === "notes") return !noted;
+    if (cl.place === "program") return !worked(c, (n) => n === "phone_program");
     if (filed) return false;
     // It read the Workspace, so "it's in your Workspace" is something it saw.
     return !(looked && !I_DID.test(said.slice(cl.start, cl.end)));
@@ -143,6 +153,7 @@ export function withoutClaims(reply: string, claims: readonly SaveClaim[]): stri
 
 /** The tool that makes the claim true, if this request carried it. */
 export function toolForClaim(place: ClaimPlace, userText: string, offered: ReadonlySet<string>, mayWriteNotes: boolean): string | null {
+  if (place === "program") return offered.has("phone_program") ? "phone_program" : null;
   if (place === "notes") return mayWriteNotes && offered.has("create_memory_entry") ? "create_memory_entry" : null;
   if (offered.has("create_artifact") && /\b(?:chart|diagram|interactive|svg|html|web ?page|widget|drawing|illustration|infographic)\b/i.test(userText)) return "create_artifact";
   return offered.has("save_file") ? "save_file" : null;
@@ -150,6 +161,7 @@ export function toolForClaim(place: ClaimPlace, userText: string, offered: Reado
 
 /** App-written, no words of the reply or of any document in it. */
 export function saveNowNote(tool: string): string {
+  if (tool === "phone_program") return "[App check: your last message says the program was made, but no tool ran, so there is none. Call `phone_program` now with action 'make', a name, and the steps the user asked for. Write no other text: the app tells the user the result.]";
   return `[App check: your last message says something was saved, but no tool ran, so nothing was. Call \`${tool}\` now with the full content the user asked for. Write no other text: the app tells the user the result.]`;
 }
 
@@ -159,10 +171,11 @@ export function acceptsForcedTool(model: string): boolean {
   return !/claude/i.test(model);
 }
 
-const PLACE_WORDS: Record<ClaimPlace, string> = { workspace: "your Workspace", notes: "your notes" };
+const PLACE_WORDS: Record<ClaimPlace, string> = { workspace: "your Workspace", notes: "your notes", program: "a program" };
 
 /** What the person reads, and hears, in place of the false sentence. */
 export function honestLine(place: ClaimPlace, fixed: Pick<ToolEvent, "filed" | "saved"> | null): string {
+  if (place === "program") return fixed ? "Here it is. Look at the steps, then tap Save, or say “save it”." : "That program did not get made. Ask me again and I'll have another go.";
   if (fixed?.filed) {
     const f = fixed.filed;
     return `${f.created ? "Saved" : "Already there"}: "${f.title}" is in your Workspace${f.deviceOnly ? ", on this device only for now" : ""}.`;
