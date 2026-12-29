@@ -13,7 +13,7 @@
 // own screen, filled in.
 
 import { shortTitle } from "@/lib/phone/shortTitle";
-import { askPhone, phoneLinked, type PhoneAnswer } from "@/lib/phone/phoneLink";
+import { askPhone, phoneCan, phoneLinked, programsLinked, type PhoneAnswer } from "@/lib/phone/phoneLink";
 import { askedFor, durationsIn, NOT_ASKED, phoneReflex, plainWords } from "@/lib/phone/phoneWords";
 import { MAX_STEPS, sayLength, walk, type WalkPlan, type WalkStep } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
@@ -21,9 +21,10 @@ import type { WidgetCardRecord } from "@/plugins/types";
 
 export const PHONE_TOOL = "phone";
 export const PHONE_ACTIONS = [
-  "open_app", "directions", "timer", "alarm", "event", "call", "text", "play", "media", "volume", "flashlight", "walk", "show_alarms", "status",
+  "open_app", "directions", "timer", "alarm", "event", "call", "text", "play", "media", "volume", "flashlight", "youtube", "screenshot", "walk", "show_alarms", "status",
 ] as const;
 type Action = (typeof PHONE_ACTIONS)[number];
+const MEDIA_KEYS = ["play", "pause", "next", "previous"] as const;
 
 export const PHONE_TOOL_DEFINITIONS = [
   {
@@ -35,7 +36,7 @@ export const PHONE_TOOL_DEFINITIONS = [
         "'open_app' (app: its name). 'directions' (to: a place or address; mode); 'take me there' means the place on the page. 'timer' (minutes and/or seconds; label). 'alarm' (time 'HH:MM' 24-hour; label; days for a repeating one). " +
         "'event' (title, start 'YYYY-MM-DDTHH:MM', end, place, notes): opens a filled-in calendar event the user saves. " +
         "'call' and 'text' (who: a contact's name or a number; message): open the phone's own screen filled in, and the USER presses call or send. " +
-        "'play' (query: a song, artist or playlist). 'media' (do: play, pause, next, previous) for whatever is playing. 'volume' (percent 0 to 100, or change like -15). 'flashlight' (on). 'show_alarms'. 'status' (battery, volume, what is on). " +
+        "'play' (query: a song, artist or playlist). 'youtube' (query): opens YouTube on that search, and the user picks. With 'video', a YouTube link the user gave or a search tool found, that video plays. 'media' (do: play, pause, next, previous) for whatever is playing, YouTube too. 'screenshot': saves a picture of the screen to their gallery; you cannot see it. 'volume' (percent 0 to 100, or change like -15). 'flashlight' (on). 'show_alarms'. 'status' (battery, volume, what is on). " +
         "'walk' guides the user through something to DO, hands-free: a recipe, exercise, stretch, meditation, repair or ritual. Give title and steps in order, each {say: one short spoken instruction, including its time if it has one, seconds: that same time}. The app then reads each step aloud, times it and moves on, and obeys 'next', 'again', 'pause' and 'how long' by itself (with the screen off too, in hands-free). For a page in a book, read the page first, keep its order, amounts and times, invent none, and pass book_id and page. " +
         "Use the user's own words for names and places. When a place, time or name comes from a book, a note or the web instead of from the user, pass it as it is, with book_id and page if it is from a book: the user then gets a card to tap, and the result says so.",
       parameters: {
@@ -58,8 +59,9 @@ export const PHONE_TOOL_DEFINITIONS = [
           who: { type: "string", description: "call, text: a contact's name as the user said it, or a number." },
           kind: { type: "string", enum: ["mobile", "home", "work"], description: "call, text: which number, if they said." },
           message: { type: "string", description: "text: the message to fill in." },
-          query: { type: "string", description: "play: what to play." },
-          do: { type: "string", enum: ["play", "pause", "next", "previous"], description: "media." },
+          query: { type: "string", description: "play, youtube: what to play or look for." },
+          video: { type: "string", description: "youtube: a link to one video. Never make one up." },
+          do: { type: "string", enum: [...MEDIA_KEYS], description: "media." },
           percent: { type: "number", description: "volume: 0 to 100." },
           change: { type: "number", description: "volume: louder (+) or quieter (-) by this much." },
           on: { type: "boolean", description: "flashlight." },
@@ -127,7 +129,7 @@ function dayNumbers(v: unknown): number[] {
   }
   return [...out].sort((a, b) => a - b);
 }
-const sayDays = (d: number[]) => d.length === 7 ? " every day" : d.length === 5 && WORKDAYS.every((x) => d.includes(x)) ? " on weekdays" : d.length ? ` every ${d.map((x) => DAYS[x - 1][0].toUpperCase() + DAYS[x - 1].slice(1, 3)).join(", ")}` : "";
+export const sayDays = (d: number[]) => d.length === 7 ? " every day" : d.length === 5 && WORKDAYS.every((x) => d.includes(x)) ? " on weekdays" : d.length ? ` every ${d.map((x) => DAYS[x - 1][0].toUpperCase() + DAYS[x - 1].slice(1, 3)).join(", ")}` : "";
 const localTime = (v: unknown): number => {
   const m = str(v).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : NaN;
@@ -135,6 +137,11 @@ const localTime = (v: unknown): number => {
 const sayWhen = (ms: number) => new Date(ms).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** The model's arguments → what the app is asked, or what is missing. */
+/** The id in a YouTube link, or null. Only links: a bare word is a search. */
+export function youtubeId(v: string): string | null {
+  return v.match(/^(?:https?:\/\/)?(?:(?:www\.|m\.|music\.)?youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]\S*)?$/)?.[1] ?? null;
+}
+
 export function phoneFields(action: string, a: Loose): Record<string, unknown> | string {
   switch (action) {
     case "open_app": return str(a.app) ? { app: str(a.app) } : "app: which app to open";
@@ -160,7 +167,13 @@ export function phoneFields(action: string, a: Loose): Record<string, unknown> |
     case "call": return str(a.who) ? { who: str(a.who), kind: str(a.kind) } : "who: a contact's name or a number";
     case "text": return str(a.who) ? { who: str(a.who), kind: str(a.kind), message: str(a.message) } : "who: a contact's name or a number";
     case "play": return str(a.query) ? { query: str(a.query) } : "query: what to play";
-    case "media": return ["play", "pause", "next", "previous"].includes(str(a.do)) ? { do: str(a.do) } : "do: play, pause, next or previous";
+    case "youtube": {
+      const video = youtubeId(str(a.video) || str(a.query));
+      if (video) return { video };
+      if (str(a.video)) return "video: a YouTube link (youtube.com/watch?v=… or youtu.be/…)";
+      return str(a.query) ? { query: str(a.query).slice(0, 200) } : "query: what to look for";
+    }
+    case "media": return (MEDIA_KEYS as readonly string[]).includes(str(a.do)) ? { do: str(a.do) } : `do: ${MEDIA_KEYS.join(", ")}`;
     case "volume": {
       const p = num(a.percent), c = num(a.change);
       return p !== undefined ? { percent: Math.round(Math.min(100, Math.max(0, p))) } : c !== undefined ? { change: Math.round(c) } : "percent, or change";
@@ -204,6 +217,8 @@ function doneLine(action: string, f: Loose, r: PhoneAnswer): string {
     case "call": return screen(`${who} is ready. Press call.`, `to call ${who}`);
     case "text": return screen(`Your message to ${who} is ready. Press send.`, `to send it to ${who}`);
     case "play": return screen(`Asked your music app for ${f.query}.`, `to play ${f.query}`);
+    case "youtube": return f.video ? screen("Opened the video on YouTube.", "to see the video") : screen(`Searched YouTube for ${f.query}.`, `to see ${f.query} on YouTube`);
+    case "screenshot": return "Screenshot saved to your gallery.";
     case "media": return ({ play: "Playing.", pause: "Paused.", next: "Next one.", previous: "Going back one." } as Record<string, string>)[f.do];
     case "volume": return `Volume ${r.now}%.`;
     case "flashlight": return r.now ? "Flashlight on." : "Flashlight off.";
@@ -252,8 +267,16 @@ export const offers = {
 
 /** Runs a plain spoken or typed command. Null = not one (or it could not be
  *  settled here, like a contact nobody has): let Chat make sense of it. */
-export async function runPhoneReflex(text: string): Promise<{ line: string; widget?: WidgetCardRecord } | null> {
+/** A reflex this app can do. */
+function reflexHere(text: string): ReturnType<typeof phoneReflex> {
   const r = phoneLinked() ? phoneReflex(text) : null;
+  if (!r || "approve" in r) return r;
+  if (!phoneCan(r.action)) return null;
+  return r;
+}
+
+export async function runPhoneReflex(text: string): Promise<{ line: string; widget?: WidgetCardRecord } | null> {
+  const r = reflexHere(text);
   if (!r) return null;
   if ("approve" in r) {
     if (!pending || Date.now() - pending.at > OFFER_MS) return null;
@@ -263,7 +286,7 @@ export async function runPhoneReflex(text: string): Promise<{ line: string; widg
   return answer.ok || answer.code === "busy" || answer.code === "permission" || answer.code === "no_answer" ? { line, widget } : null;
 }
 export const isPhoneReflex = (text: string): boolean => {
-  const r = phoneLinked() ? phoneReflex(text) : null;
+  const r = reflexHere(text);
   return !!r && (!("approve" in r) || (!!pending && Date.now() - pending.at <= OFFER_MS));
 };
 
@@ -272,10 +295,17 @@ export const isPhoneReflex = (text: string): boolean => {
  *  seconds". */
 export const isFinishedPhoneReflex = (text: string): boolean => {
   const r = isPhoneReflex(text) ? phoneReflex(text) : null;
-  return !!r && ("approve" in r || r.action === "flashlight" || r.action === "volume" || r.action === "media");
+  return !!r && ("approve" in r || r.action === "flashlight" || r.action === "volume" || r.action === "media" || r.action === "screenshot");
 };
 
 // ── The tool ────────────────────────────────────────────────────────────────
+
+/** They want something made to run later, not done now. Only this message
+ *  counts (`said` may hold the ones before it), and only "make a … program",
+ *  not "an alarm for my morning routine". */
+export const asksForProgram = (said: string): boolean =>
+  /\b(?:make|create|build|write|set up|design|program)\b(?: me)? (?:an?|another|the|my|some|new)? ?(?:(?!(?:for|to|about|on|in|with|of|from|that|and)\b)[a-z0-9']+ ){0,4}(?:program|routine|automation)\b(?! notes?\b)|\bautomate\b/
+    .test(plainWords(said.split(" . ").pop()!));
 
 export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Promise<Out> {
   const name = PHONE_TOOL;
@@ -283,6 +313,13 @@ export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Prom
   const action = str(args?.action) as Action;
   if (!(PHONE_ACTIONS as readonly string[]).includes(action)) return fail(`action must be one of: ${PHONE_ACTIONS.join(", ")}`, "That isn't something I can do on the phone.");
   if (!phoneLinked()) return fail("This only works inside the Bookworm Android app, and this is not it. Say so in one sentence.", "Phone actions need the Bookworm Android app.", { retriable: false });
+
+  // "Make a program that turns the volume down" is not "turn the volume down".
+  // Small models do the steps on the spot; that is the wrong thing, done now.
+  if (action !== "walk" && !phoneCan(action)) return fail(`The Bookworm app on this phone is too old for '${action}'. Tell the user to install the newest one.`, "That needs the newest Bookworm app.", { retriable: false });
+  if (programsLinked() && asksForProgram(ctx.said)) {
+    return fail("Not done: the user asked for a program, not for this to happen now. Call phone_program with action 'make' and put these things in its steps.", "Writing that as a program instead.", { use_instead: "phone_program" }, true);
+  }
 
   const source = sourceOf(args, ctx);
   if (action === "walk") return startWalk(args, ctx, source);

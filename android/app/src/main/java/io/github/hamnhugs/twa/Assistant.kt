@@ -3,6 +3,7 @@ package io.github.hamnhugs.twa
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
@@ -16,7 +17,8 @@ import android.speech.SpeechRecognizer
  * Android keeps the chosen assistant's service running from boot on and lets
  * it open the microphone from the background, which no other app may do. So
  * with this chosen, the wake phrase is back by itself after a restart. The
- * assistant gesture (hold the power button) starts hands-free too.
+ * assistant gesture (hold the power button) starts hands-free too. And only the
+ * assistant app is given a picture of the screen ([Screenshot]).
  */
 class AssistantService : VoiceInteractionService() {
     companion object {
@@ -50,8 +52,16 @@ class AssistantSessionService : VoiceInteractionSessionService() {
         override fun onPrepareShow(args: Bundle?, showFlags: Int) { setUiEnabled(false) }
         override fun onShow(args: Bundle?, showFlags: Int) {
             super.onShow(args, showFlags)
+            // Opened for a picture of the screen: not a wake. Closed once the
+            // picture is here; closing sooner would cancel it.
+            if (Screenshot.isFor(args)) return
             VoiceHub.init(this@AssistantSessionService)
             VoiceHub.wakeHeard()
+            hide()
+        }
+        override fun onHandleScreenshot(screenshot: Bitmap?) {
+            val off = userDisabledShowContext and Screenshot.NEEDS != 0
+            Screenshot.arrived(this@AssistantSessionService, screenshot, off)
             hide()
         }
     }

@@ -130,7 +130,13 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // phone. ONE action-enum verb for fourteen actions, the calendar's shape for
 // the calendar's reason, and on the roster only inside the Android app
 // (off_phone_app), so in every browser the roster is the size it was.
-const ROSTER_BUDGET = 92;
+//
+// +1 (phone programs): phone_program. The user asked to describe a program once
+// and run it by name. Its steps are nested data with their own rules (repeat,
+// if, wait), which as one more action of `phone` would put fields on that verb
+// that mean nothing to the other seventeen. On the roster only inside the
+// Android app, 4.4 or newer (off_phone_programs).
+const ROSTER_BUDGET = 93;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

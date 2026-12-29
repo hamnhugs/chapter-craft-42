@@ -1,4 +1,4 @@
-import { PHONE_PROMPT } from "@/lib/phone/phonePrompt";
+import { PHONE_PROGRAM_PROMPT, PHONE_PROMPT } from "@/lib/phone/phonePrompt";
 import { BookDocument } from "@/types/library";
 import { isAssistantBook, isYoutubeTranscript } from "@/lib/bookProvenance";
 import { fetchKnowledgeEntries, retrieveKnowledge, fetchCardPointers, type CardPointerRow, type RetrievalResult } from "@/lib/knowledgeApi";
@@ -621,7 +621,7 @@ export async function buildChatSystemPrompt({
     "The user's Covered app (what they need, their subscriptions, what is due and what they spend) is linked to this app. For anything about subscriptions, bills, what they pay, what is due, payday or spending, call `covered`: 'wall' to look at everything, or go straight to the action that does what they asked, naming things the way they did. Do it at once, deleting included, and say what changed after. Say the numbers Covered gives; never add up money or work out dates yourself. Never say Covered was read or changed without the tool call succeeding. A question about their own money ('what do I pay a month', 'what is due', 'how much did I spend', 'what subscriptions do I have') is answered from `covered`, called first: their notebooks, goals, files and books are not where that lives, so do not search them for it.",
   ] : [];
   // The phone itself, inside the Android app only (lib/phoneTool.ts).
-  const phoneLine = has("phone") ? [PHONE_PROMPT] : [];
+  const phoneLine = [...(has("phone") ? [PHONE_PROMPT] : []), ...(has("phone_program") ? [PHONE_PROGRAM_PROMPT] : [])];
   const notebookCareLine =notebookCare ? ["Around the notebooks themselves:" + notebookCare + " Never say any of this was done without the tool call succeeding."] : [];
 
   // The library agent (docs/library-agent.md §2.3): one gated line per verb,

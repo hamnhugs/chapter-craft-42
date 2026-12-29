@@ -16,6 +16,8 @@ const TIMEOUT_MS = 8_000;
 const PEOPLE_TIMEOUT_MS = 45_000;
 
 let actions: readonly string[] = [];
+/** The app keeps this page running behind other apps for a program (4.4+). */
+let programs = false;
 let standIn: Transport | null = null;
 const subs = new Set<() => void>();
 const waiting = new Map<string, (a: PhoneAnswer) => void>();
@@ -27,7 +29,7 @@ function setActions(list: readonly string[]): void {
 }
 
 if (isNativeShell) {
-  onNative("info", (msg) => setActions(Array.isArray(msg.phone) ? msg.phone.map(String) : []));
+  onNative("info", (msg) => { programs = msg.programs === true; setActions(Array.isArray(msg.phone) ? msg.phone.map(String) : []); });
   onNative("phone-result", (msg) => {
     const { type: _type, id, ...answer } = msg;
     const done = waiting.get(String(id));
@@ -38,8 +40,10 @@ if (isNativeShell) {
 
 export const phoneCan = (action: string): boolean => actions.includes(action);
 export const phoneLinked = (): boolean => actions.length > 0;
-export const usePhoneLinked = (): boolean =>
-  useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, phoneLinked, () => false);
+const subscribe = (cb: () => void) => { subs.add(cb); return () => { subs.delete(cb); }; };
+export const usePhoneLinked = (): boolean => useSyncExternalStore(subscribe, phoneLinked, () => false);
+export const programsLinked = (): boolean => phoneLinked() && programs;
+export const useProgramsLinked = (): boolean => useSyncExternalStore(subscribe, programsLinked, () => false);
 
 export function askPhone(action: string, fields: Record<string, unknown> = {}): Promise<PhoneAnswer> {
   if (!phoneCan(action)) return Promise.resolve({ ok: false, code: "old_app", error: "The installed Bookworm app cannot do that yet. Updating it adds this." });
@@ -58,5 +62,6 @@ export function askPhone(action: string, fields: Record<string, unknown> = {}): 
 /** Tests and the lab page put a pretend phone here. */
 export function setPhoneStandIn(list: readonly string[], t: Transport | null): void {
   standIn = t;
+  programs = !!t;
   setActions(list);
 }

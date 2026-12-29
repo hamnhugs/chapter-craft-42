@@ -31,6 +31,7 @@ import AiPermissionsSettings from "@/components/AiPermissionsSettings";
 import MemoryLensSettings from "@/components/MemoryLensSettings";
 import ToolFoundrySettings from "@/components/ToolFoundrySettings";
 import ProgramRunnerSettings from "@/components/ProgramRunnerSettings";
+import PhoneProgramsSettings from "@/components/PhoneProgramsSettings";
 import { Choice, Disclosure, Group, Pill, Row, selectCls } from "@/components/settings/SettingsUI";
 import { getMemoryMode, setMemoryMode, MemoryMode } from "@/lib/knowledgeApi";
 import { consumeSettingsSection } from "@/lib/settingsNav";
@@ -1366,6 +1367,7 @@ const SettingsPanel: React.FC = () => {
                   </Row>
                 )}
               </Group>
+              <PhoneProgramsSettings />
             </>
           )}
 

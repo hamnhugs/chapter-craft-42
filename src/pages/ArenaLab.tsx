@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Index from "./Index";
 import LibraryDeck from "@/components/LibraryDeck";
 import type { BookDocument } from "@/types/library";
@@ -20,6 +20,7 @@ import { beginOnboarding, replayOnboarding } from "@/lib/onboarding";
 import type { NotebookStore, WikiWithStats } from "@/lib/wikisApi";
 import { setLabNotes, type KnowledgeEntry } from "@/lib/knowledgeApi";
 import { saveNoteSnapshot } from "@/lib/noteMarkdown";
+import type { PhoneProgram, ProgramStep } from "@/lib/phone/programTypes";
 
 /**
  * ARENA LAB — dev-only. Route: #/arena-lab  (and #/arena-lab?deck)
@@ -54,6 +55,8 @@ import { saveNoteSnapshot } from "@/lib/noteMarkdown";
  *   #/arena-lab?wormholes seven short public-domain books, really read and
  *                      searched on the device; `&live` compares pages with a
  *                      model running in Ollama here instead of set answers.
+ *   #/arena-lab?programs phone programs: every state of the card, and the
+ *                      list in Settings, with a pretend phone behind them.
  *   #/arena-lab?bars   each theme's context bar with the worm on it
  *   #/arena-lab?worm   the worm with its theme effect, every mood and beat
  *                      on a button (WormLab.tsx; `?seq=` scripts a still).
@@ -665,6 +668,67 @@ const PhoneLab: React.FC = () => {
   return <Index />;
 };
 
+/**
+ * `?programs` — phone programs, with a pretend phone: a new one, one that
+ * replaces a saved one, a saved one, a running one, one that went wrong, and
+ * the list in Settings. `&empty` has none saved. `&chat` puts them in the real
+ * Chat instead (`&chat=run` ends on the running one, `&chat=saved` on the
+ * saved one), `&wrong` shows a run with a problem. Replaces whatever is saved
+ * on this dev server.
+ */
+const ProgramsLab: React.FC = () => {
+  const { injectDisplayMessage } = useChat();
+  const [cards, setCards] = useState<React.ReactNode>(null);
+  useEffect(() => {
+    const hash = window.location.hash;
+    let stop = () => {};
+    void Promise.all([import("@/lib/phone/phoneLink"), import("@/lib/phoneTool"), import("@/lib/phone/programs"), import("@/lib/phone/programRunner"), import("@/plugins/phone/PhoneCard"), import("@/components/PhoneProgramsSettings")]).then(([link, tool, { programStore, describeProgram }, { programRunner }, { default: Card }, { default: Settings }]) => {
+      link.setPhoneStandIn([...new Set([...tool.PHONE_ACTIONS, "youtube", "screenshot", "pin"])], async (f) => (f.action === "open_app" ? { ok: false, code: "not_found", error: "Notes is not on this phone." } : { ok: true, shown: "asked", before: 60, now: 20 }));
+      const set = (list: readonly PhoneProgram[]) => { for (const p of programStore.get()) programStore.remove(p.id); for (const p of list) programStore.save(p); };
+      stop = () => programRunner.stop();
+      const make = (id: string, name: string, steps: ProgramStep[]): PhoneProgram => ({ id: `lab-${id}`, name, steps, savedAt: Date.now() });
+      const wait = (minutes: number): ProgramStep => ({ act: "wait", seconds: minutes * 60 });
+      const volume = (percent: number): ProgramStep => ({ act: "volume", fields: { percent } });
+      const light = (on: boolean): ProgramStep => ({ act: "flashlight", fields: { on } });
+      const lofi = make("lofi", "Lofi wind-down", [{ act: "youtube", fields: { query: "lofi hip hop" } }, wait(30), volume(20)]);
+      const bed = make("bed", "Bedtime", [volume(10), { act: "if", when: { battery_below: 30 }, then: [{ act: "say", text: "Plug me in before you sleep." }], else: [{ act: "say", text: "Good night." }] }, light(false), { act: "alarm", fields: { hour: 7, minute: 0 } }]);
+      const long = make("long", "Pomodoro with a flashing light at the end of every round", [{ act: "repeat", times: 4, steps: [{ act: "say", text: "Time to focus." }, wait(25), { act: "repeat", times: 3, steps: [light(true), { act: "wait", seconds: 1 }, light(false)] }, { act: "say", text: "Take a break." }, wait(5)] }, volume(60), { act: "play", fields: { query: "something cheerful" } }, { act: "say", text: "All four rounds are done." }]);
+      const tea = make("tea", "Tea timer", [light(true), wait(4), { act: "say", text: "Your tea is ready." }]);
+      const notes = make("notes", "Morning notes", [volume(40), { act: "open_app", fields: { app: "Notes" } }]);
+      set(hash.includes("empty") ? [] : [bed, tea, long]);
+      const card = (kind: string, data: object) => ({ plugin: "phone", kind, data, at: Date.now() });
+      const offer = (p: PhoneProgram, extra = {}) => card("program", { program: p, ...describeProgram(p), ...extra });
+      const run = (p: PhoneProgram) => { programRunner.run(p); return card("program-run", { runId: programRunner.get()?.runId ?? "", program: p }); };
+      const newer = { ...bed, steps: [...bed.steps, volume(0)] };
+      if (hash.includes("&chat")) {
+        const show = (text: string, widget: ReturnType<typeof card>) => injectDisplayMessage(text, [{ name: "phone", summary: "", ok: true, widget }]);
+        show("Here it is. Look it over, then tap Save.", offer(lofi));
+        if (hash.includes("chat=saved")) setTimeout(() => show("You saved this one already.", offer(bed)), 60);
+        if (hash.includes("chat=run")) setTimeout(() => show("Starting Tea timer.", run(tea)), 60);
+        return;
+      }
+      const host = { openBook: () => {}, openSurface: () => {} };
+      const wrong = hash.includes("wrong");
+      const sheet: [string, ReturnType<typeof card>, boolean][] = [
+        ["New", offer(lofi), true], ["New, long, with something it cannot do", offer({ ...long, id: "lab-long-2" }, { cannot: ["YouTube", "screenshots"] }), true],
+        ["A new version", offer(newer, { replaces: true }), true], ["Saved", offer(bed), true], ["Older", offer(lofi), false],
+        [wrong ? "Went wrong" : "Running", run(wrong ? notes : tea), true],
+      ];
+      setCards(
+        <main className="h-screen overflow-auto bg-background text-foreground p-3">
+          <div className="grid gap-x-4 gap-y-5 items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]">
+            <div data-lab="Settings"><Settings /></div>
+            {sheet.map(([title, record, live]) => <section key={title} data-lab={title} className="pr-4"><h2 className="text-xs text-on-surface-variant">{title}</h2><Card record={record} live={live} host={host} /></section>)}
+          </div>
+        </main>,
+      );
+    });
+    return () => stop();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return window.location.hash.includes("&chat") ? <Index /> : <>{cards}</>;
+};
+
 const ArenaLab: React.FC = () => {
   const hash = window.location.hash;
   useEffect(() => {
@@ -679,6 +743,7 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?worm")) return <WormLab />;
   if (hash.includes("?bars")) return <BarLab />;
   if (hash.includes("?phone")) return <PhoneLab />;
+  if (hash.includes("?programs")) return <ProgramsLab />;
   if (hash.includes("?paper")) return <PaperLab resume={hash.includes("resume")} />;
   if (hash.includes("?library")) return <LibraryLab />;
   if (hash.includes("?reader")) return <ReaderLab html={hash.includes("html")} />;

@@ -12,7 +12,7 @@ const session = { access_token: `${b64('{"alg":"HS256"}')}.${b64(JSON.stringify(
 // The app's half of the bridge, for the desk run: does nothing, answers "done", "speaks" 1 s a line.
 const FAKE = `if (location.port === "8098" && !window.BookwormNative) { window.__did = []; window.__said = []; let vol = 80, torch = false;
   const p = window.BookwormNative = { onmessage: null, postMessage(s) { const m = JSON.parse(s), tell = (o, t = 20) => setTimeout(() => p.onmessage?.({ data: JSON.stringify(o) }), t);
-    if (m.type === "hello") tell({ type: "info", version: "4.3.0", phone: ["open_app","directions","alarm","timer","show_alarms","event","media","play","volume","flashlight","call","text","status"] });
+    if (m.type === "hello") tell({ type: "info", version: "4.4.0", programs: true, phone: ["youtube","screenshot","pin","open_app","directions","alarm","timer","show_alarms","event","media","play","volume","flashlight","call","text","status"] });
     if (m.type === "tts-speak") { window.__said.push(m.text); tell({ type: "tts-start", id: m.id }); tell({ type: "tts-end", id: m.id }, 1000); }
     if (m.type === "listen") { window.__mic = m.id; tell({ type: "listen-start", id: m.id }); }
     if (m.type === "listen-stop") { if (window.__mic === m.id) window.__mic = null; tell({ type: "listen-end", id: m.id }); }
@@ -54,6 +54,57 @@ async function say(text, ms = 60000) {
 }
 const check = (name, ok, more) => { if (!ok) bad++; console.log(ok ? "ok  " : "FAIL", name, "→", more); };
 const tests = {
+  // docs/phone-programs: the words that failed in 4.3, then save, run, stop.
+  async program() {
+    const kind = (k) => `${cards}.filter((c) => c.dataset.kind === '${k}').at(-1)?.innerText.replace(/\\s+/g, ' ')`;
+    let r = await say("create a program to pulse the flashlight 3 times, call it Pulse", 90000);
+    check("Chat writes the program", /3 times/.test(r.card) && /Flashlight on/.test(r.card), `${r.card} (${r.s}s)`); await shot("program-new");
+    check("nothing has run", PHONE || (await ev("__did.length")) === 0, "");
+    await until(`!document.querySelector('button[aria-label="Stop"]')`, 30000);
+    r = await say("save it"); check("saved by saying so", /Saved/i.test(r.card), `${r.card} (${r.s}s)`);
+    r = await say("run pulse"); check("runs by name, no model", /Stop|Flashlight/.test(r.card) && r.s < 3, `${r.card} (${r.s}s)`); await shot("program-run");
+    check("it finishes", !!(await until(`/Done/.test(${kind("program-run")})`, 15000)), await ev(kind("program-run")));
+    if (!PHONE) check("three blinks, one second each", await ev(`JSON.stringify(__did.map((m) => m.on))`) === "[true,false,true,false,true,false]", await ev(`JSON.stringify(__did.map((m) => m.on))`));
+  },
+  // Real phone only: a program that leaves for YouTube, waits there, and takes a
+  // picture of it, all behind the other app. No light, no sound.
+  async behind() {
+    if (!PHONE) return;
+    const sh = (c) => adb("shell", c).trim(), kind = `${cards}.filter((c) => c.dataset.kind === 'program-run').at(-1)?.innerText.replace(/\\s+/g, ' ')`;
+    const pics = () => sh("ls /sdcard/Pictures/Bookworm 2>/dev/null; true").split("\n").filter(Boolean);
+    const had = pics().length;
+    let r = await say("make a program called Behind that searches youtube for lofi beats, waits 12 seconds, then takes a screenshot", 120000); check("written on the phone", /YouTube for lofi beats/.test(r.card), `${r.card} (${r.s}s)`);
+    await until(`!document.querySelector('button[aria-label="Stop"]')`, 40000);
+    r = await say("save it"); check("saved", /Saved/.test(r.card), r.card);
+    r = await say("run behind"); await sleep(6000);
+    check("YouTube is in front", /youtube/i.test(sh("dumpsys window | grep mCurrentFocus")), sh("dumpsys window | grep mCurrentFocus"));
+    check("its own service is running", /ProgramService/.test(sh("dumpsys activity services io.github.hamnhugs.twa | grep ServiceRecord; true")), sh("dumpsys activity services io.github.hamnhugs.twa | grep ServiceRecord; true"));
+    await sleep(14000);
+    check("it finished behind YouTube", /Done/.test(await ev(kind)), await ev(kind));
+    check("one new picture", pics().length === had + 1, pics().at(-1));
+    check("and the service is gone", !/ProgramService/.test(sh("dumpsys activity services io.github.hamnhugs.twa | grep ServiceRecord || true")), "");
+    sh("am start -n io.github.hamnhugs.twa/.MainActivity"); await sleep(1500);
+  },
+  // Real phone only, last: turns the screen off, which locks it.
+  async dark_program() {
+    if (!PHONE) return;
+    const sh = (c) => adb("shell", c).trim(), kind = `${cards}.filter((c) => c.dataset.kind === 'program-run').at(-1)?.innerText.replace(/\\s+/g, ' ')`;
+    await ev(`localStorage.setItem("cc-phone-programs", JSON.stringify([{ id: "dark-1", name: "Dark", savedAt: 1, steps: [{ act: "volume", fields: { percent: 0 } }, { act: "repeat", times: 3, steps: [{ act: "wait", seconds: 25 }, { act: "volume", fields: { percent: 0 } }] }] }]))`);
+    await ev("location.reload()"); await sleep(2500); await until(`!!document.querySelector('[data-mobile-nav] button[aria-label="Chat"]')`, 30000); await sleep(1500);
+    await ev(`document.querySelector('[data-mobile-nav] button[aria-label="Chat"]').click()`); await until(`!!document.querySelector('textarea')`, 10000); await sleep(1000);
+    const r = await say("run dark"); check("started", /Dark/.test(r.card), r.card);
+    const t = Date.now(); sh("input keyevent 223"); await sleep(3000);
+    check("the screen is off", /Asleep|Dozing/.test(sh("dumpsys power | grep -m1 mWakefulness=; true")), sh("dumpsys power | grep -m1 mWakefulness=; true"));
+    const done = await until(`/Done/.test(${kind})`, 100000), s = (Date.now() - t) / 1000;
+    check("75 seconds of waiting, on time, screen off", done && s > 72 && s < 90, `${s.toFixed(0)}s, ${await ev(kind)}`);
+  },
+  async youtube() {
+    let r = await say("make a program called Chill that searches youtube for lofi beats, waits 10 seconds, then takes a screenshot", 90000);
+    check("YouTube and a screenshot", /YouTube for lofi beats/.test(r.card) && /screenshot/.test(r.card), `${r.card} (${r.s}s)`); await shot("program-youtube");
+    await until(`!document.querySelector('button[aria-label="Stop"]')`, 30000);
+    r = await say("search youtube for lofi beats"); check("YouTube by voice words, no model", /Searched YouTube for lofi beats/.test(r.card) && r.s < 3, `${r.card} (${r.s}s)`);
+    r = await say("take a screenshot"); check("screenshot, no model", /Screenshot saved/.test(r.card) && r.s < 3, `${r.card} (${r.s}s)`);
+  },
   async reflex() {
     let r = await say("turn on the flashlight"); check("flashlight on, no model", /Flashlight on/.test(r.card), `${r.card} (${r.s}s)`);
     r = await say("turn off the flashlight"); check("flashlight off", /Flashlight off/.test(r.card), `${r.card} (${r.s}s)`);

@@ -54,6 +54,7 @@ export type ToolGateCode =
   | "off_covered_unlinked"
   | "off_library_unread"
   | "off_phone_app"
+  | "off_phone_programs"
   | "off_model_no_tools"
   | "off_model_image_turn";
 
@@ -104,6 +105,8 @@ export interface ToolGateInput {
   /** Whether this is the Android app, and one new enough to act on the phone.
    *  Same rule: only an explicit true offers it. */
   phoneLinked?: boolean;
+  /** The same, and new enough to run phone programs (4.4). */
+  programsLinked?: boolean;
 }
 
 /** Search by meaning over the whole library (lib/wormholes). */
@@ -111,6 +114,8 @@ export const LIBRARY_SEARCH_TOOL_NAME = "search_by_meaning";
 
 /** Actions on the phone itself (lib/phoneTool.ts). */
 export const PHONE_TOOL_NAME = "phone";
+/** Programs that run on the phone (lib/phoneProgramTool.ts). */
+export const PHONE_PROGRAM_TOOL_NAME = "phone_program";
 
 /** The one Covered verb (lib/coveredTool.ts). Named here, not imported, for
  *  the same reason as the calendar's below. */
@@ -361,6 +366,15 @@ const RULES: GateRule[] = [
     groupFix: "Copy the link code from Covered's Settings → Sharing and paste it in Settings → Account → Covered.",
   },
   {
+    code: "off_phone_programs",
+    fixTarget: "none",
+    applies: (tool, input) => tool === PHONE_PROGRAM_TOOL_NAME && input.programsLinked !== true,
+    reason: () => "Phone programs work inside the Bookworm Android app, version 4.4 or newer.",
+    fix: () => "Install the newest Bookworm app on your Android phone and open it there.",
+    groupReason: "Phone programs work inside the Bookworm Android app, version 4.4 or newer.",
+    groupFix: "Install the newest Bookworm app on your Android phone and open it there.",
+  },
+  {
     code: "off_phone_app",
     fixTarget: "none",
     applies: (tool, input) => tool === PHONE_TOOL_NAME && input.phoneLinked !== true,
@@ -486,6 +500,7 @@ const MODEL_FACT: Record<ToolGateCode, string> = {
   off_calendar_unlinked: "No calendar is linked to this app on this device, so the calendar tool is not in your list.",
   off_covered_unlinked: "The user's Covered app is not linked to this app on this device, so the covered tool is not in your list.",
   off_library_unread: "The library has not been read on this device yet, so searching it by meaning is not in your list.",
+  off_phone_programs: "This is not the Bookworm Android app version 4.4 or newer, so programs that run on the phone are not in your list.",
   off_phone_app: "This is not the Bookworm Android app (4.3 or newer), so acting on the phone is not in your list.",
   off_model_no_tools: "The model answering this turn cannot call tools, so none were sent with the request.",
   off_model_image_turn:
@@ -554,7 +569,7 @@ export function allGateCopy(): string[] {
     FORGE_TOOL, RUN_TOOL, "generate_video", "generate_image", "web_search",
     "delete_chapter", "rename_book", "supersede_memory_entry", "some_new_tool",
     FORGE_PROGRAM, RUN_PROGRAM, PROGRAM_SURVEY_TOOL, "read_program", "delete_program",
-    "create_blueprint_sheet", "render_blocks", CALENDAR_TOOL_NAME, COVERED_TOOL_NAME, PHONE_TOOL_NAME,
+    "create_blueprint_sheet", "render_blocks", CALENDAR_TOOL_NAME, COVERED_TOOL_NAME, PHONE_TOOL_NAME, PHONE_PROGRAM_TOOL_NAME,
   ];
   // Two permission states, because off_permission now has two branches: the
   // tool's own switch, and a DEPENDS_ON switch its executor also requires.

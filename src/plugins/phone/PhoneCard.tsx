@@ -2,6 +2,8 @@ import React, { useEffect, useState, useSyncExternalStore } from "react";
 import type { WidgetCardProps, WidgetCardRecord } from "@/plugins/types";
 import { doOnPhone, offers, type PhoneDoneData, type PhoneOfferData, type PhoneSource, type PhoneWalkData } from "@/lib/phoneTool";
 import { walk, type WalkState } from "@/lib/phone/walk";
+import type { ProgramCardData } from "@/lib/phone/programTypes";
+import ProgramCard from "./ProgramCard";
 
 /**
  * What the phone did, what it could do if you say so, and the steps being
@@ -19,6 +21,10 @@ const Icon: React.FC<{ name: string }> = ({ name }) => <span className="material
 export function phoneSummary(record: WidgetCardRecord): string {
   if (record.kind === "done") return (record.data as PhoneDoneData).line;
   if (record.kind === "offer") return (record.data as PhoneOfferData).line;
+  if (record.kind.startsWith("program")) {
+    const { name } = (record.data as ProgramCardData).program;
+    return record.kind === "program-run" ? `Ran “${name}”` : `Program “${name}”`;
+  }
   const { plan } = record.data as PhoneWalkData;
   return `${plan.title}: ${plan.steps.length} ${plan.steps.length === 1 ? "step" : "steps"}`;
 }
@@ -150,5 +156,5 @@ const Walk: React.FC<WidgetCardProps> = ({ record, live, host }) => {
   );
 };
 
-const PhoneCard: React.FC<WidgetCardProps> = (p) => (p.record.kind === "walk" ? <Walk {...p} /> : p.record.kind === "offer" ? <Offer {...p} /> : <Done {...p} />);
+const PhoneCard: React.FC<WidgetCardProps> = (p) => (p.record.kind.startsWith("program") ? <ProgramCard {...p} /> : p.record.kind === "walk" ? <Walk {...p} /> : p.record.kind === "offer" ? <Offer {...p} /> : <Done {...p} />);
 export default PhoneCard;

@@ -180,5 +180,6 @@ object VoiceHub {
         handsFree = false
         openListen?.let { commands.add(Command.StopListen(it, flush = false)) }
         openListen = null
+        ProgramService.end()
     }
 }

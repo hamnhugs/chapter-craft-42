@@ -1446,6 +1446,8 @@ const ChatPanel: React.FC = () => {
               ) : null;
             })()}
             <div
+              // A phone command done without the model has a card and no words.
+              hidden={!!msg.displayOnly && !msg.content && !!msg.toolEvents?.length}
               className={`relative group max-w-full min-w-0 [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto ${msg.role === "user" ? "message-bubble-user bg-primary-container text-on-primary-container" : "message-bubble-ai bg-surface-container-high text-foreground border-l-2 border-primary-container/20"} p-5 shadow-sm leading-relaxed select-text`}
               style={{ WebkitTouchCallout: "none" } as React.CSSProperties}
               onTouchStart={(e) => rowActs.current.startLongPress(stripFigureMarkers(msg.content), e)}

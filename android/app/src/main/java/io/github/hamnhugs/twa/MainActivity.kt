@@ -75,6 +75,9 @@ class MainActivity : Activity() {
         // Only after setContentView: before it the window has no decor view, and
         // asking for its insets controller crashes the launch (seen on Android 16).
         WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = false
+        // A window Android rebuilds still carries its old intent: a program
+        // tapped long ago must not run again.
+        if (savedInstanceState == null) runTappedProgram(intent)
         handleIntent(intent)
         WebHost.attach(this, savedInstanceState)
     }
@@ -87,6 +90,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        runTappedProgram(intent)
         handleIntent(intent)
     }
 
@@ -94,6 +98,7 @@ class MainActivity : Activity() {
         super.onStart()
         VoiceHub.appForeground = true
         VoiceHub.sync(this)
+        ProgramService.start(this) // if Android refused it from the background
     }
 
     override fun onStop() {
@@ -115,10 +120,15 @@ class MainActivity : Activity() {
         when {
             fullscreenView != null -> chrome.onHideCustomView()
             WebHost.canGoBack() -> WebHost.goBack()
-            // Finishing would tear down the page mid-conversation.
-            VoiceHub.handsFree -> moveTaskToBack(true)
+            // Finishing would tear down the page mid-conversation, or mid-program.
+            VoiceHub.handsFree || ProgramService.running -> moveTaskToBack(true)
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
+    }
+
+    /** A program's icon on the home screen was tapped. */
+    private fun runTappedProgram(intent: Intent?) {
+        WebHost.runProgram(ProgramIcon.programIn(intent ?: return) ?: return)
     }
 
     /** Google sign-in hand-off: bookworm://signin with the new session's tokens. */
