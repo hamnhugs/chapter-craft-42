@@ -14,7 +14,12 @@ const FAKE = `if (location.port === "8098" && !window.BookwormNative) { window._
   const p = window.BookwormNative = { onmessage: null, postMessage(s) { const m = JSON.parse(s), tell = (o, t = 20) => setTimeout(() => p.onmessage?.({ data: JSON.stringify(o) }), t);
     if (m.type === "hello") tell({ type: "info", version: "4.3.0", phone: ["open_app","directions","alarm","timer","show_alarms","event","media","play","volume","flashlight","call","text","status"] });
     if (m.type === "tts-speak") { window.__said.push(m.text); tell({ type: "tts-start", id: m.id }); tell({ type: "tts-end", id: m.id }, 1000); }
+    if (m.type === "listen") { window.__mic = m.id; tell({ type: "listen-start", id: m.id }); }
+    if (m.type === "listen-stop") { if (window.__mic === m.id) window.__mic = null; tell({ type: "listen-end", id: m.id }); }
     if (m.type === "phone") { window.__did.push(m); const r = { ok: true, shown: "opened" }; if (m.action === "volume") { r.before = vol; vol = m.percent ?? vol + m.change; r.now = vol; } if (m.action === "flashlight") { r.before = torch; torch = m.on; r.now = torch; } if (m.action === "status") Object.assign(r, { battery: 64, volume: vol }); tell({ type: "phone-result", id: m.id, ...r }, 60); } } }; }`;
+
+// __hear("words"): what the phone's recogniser would have heard, once the mic is open.
+const HEAR = `window.__hear = async (text) => { const end = Date.now() + 20000; while (!window.__mic && Date.now() < end) await new Promise((r) => setTimeout(r, 50)); const id = window.__mic; if (!id) return "mic never opened"; const tell = (o) => window.BookwormNative.onmessage?.({ data: JSON.stringify(o) }); tell({ type: "speech-start", id }); await new Promise((r) => setTimeout(r, 300)); tell({ type: "final", id, text }); tell({ type: "speech-end", id }); return "heard"; }`;
 
 let port, b;
 if (PHONE) { port = 9444; adb("forward", "tcp:9444", `localabstract:webview_devtools_remote_${adb("shell", "pidof", P).trim()}`); } else { b = await launch(); port = b.port; }
@@ -112,6 +117,24 @@ const tests = {
     const woke = /mWakefulness=Awake/.test(sh("dumpsys power")) || /Finished waking up/.test(sh("logcat -d | grep 'Finished waking' || true"));
     check("time runs out and the next step comes, screen off all along", !!now && !woke, `${was} → ${now}, screen ${woke ? "CAME ON" : "stayed off"}`);
     await ev(`BookwormNative.postMessage('{"type":"handsfree-stop"}')`); sh("input keyevent KEYCODE_WAKEUP");
+  },
+  // Hands-free, desk only: real app, recognised words fed in where the phone's
+  // recogniser would put them.
+  async voice() {
+    if (PHONE) return;
+    await ev(HEAR);
+    await ev(`document.querySelector('button[aria-label="Start hands-free conversation"]').click()`);
+    const last = () => ev("__said.slice(-1)[0] || ''"), did = () => ev("JSON.stringify(__did.slice(-1)[0] || {})");
+    const hear = async (text, want, ms = 12000) => { const n = await ev("__did.length"), k = await ev("__said.length"), t = Date.now(); const h = await ev(`__hear(${JSON.stringify(text)})`); const ok = await until(`(__did.length > ${n} || ${want === null}) && __said.length > ${k}`, ms); await sleep(150); return { ok: !!ok && h === "heard", h, n: (await ev("__did.length")) - n, s: ((Date.now() - t) / 1000).toFixed(1) }; };
+    let r = await hear("Turn on the flashlight."); check("said: turn on the flashlight", r.ok && r.n === 1 && /Flashlight on/.test(await last()), `${await did()} spoke "${await last()}" (${r.s}s)`);
+    r = await hear("Hey Bookworm, set a timer for ten minutes"); check("said: set a timer for ten minutes", r.ok && r.n === 1 && /"seconds":600/.test(await did()), `${await did()} spoke "${await last()}" (${r.s}s)`);
+    r = await hear("Walk me through making tea. Warm the bowl, then whisk the matcha for 20 seconds, then drink it.", null, 60000);
+    check("said: walk me through making the tea", !!(await until(`document.querySelector('.cc-phone-step')?.innerText`, 45000)), await ev(`document.querySelector('.cc-phone-step')?.innerText`));
+    await until(`__said.some((t) => /say next/i.test(t))`, 20000); await sleep(1500);
+    const at = `document.querySelector('.cc-phone-place')?.innerText`, was = await ev(at);
+    const h = await ev(`__hear("Next.")`); check("said: next", !!(await until(`${at} !== ${JSON.stringify(was)}`, 8000)), `${h}: ${was} → ${await ev(at)}`);
+    console.log("     spoken:", await ev("JSON.stringify(__said)"));
+    check("the phone did only what was said", (await ev("JSON.stringify(__did.map((m) => m.action))")) === '["flashlight","timer"]', await ev("JSON.stringify(__did.map((m) => m.action))"));
   },
 };
 for (const [name, run] of Object.entries(tests)) if (!ONLY.length || ONLY.includes(name)) await run().catch((e) => { bad++; console.log("FAIL", name, e.message); });

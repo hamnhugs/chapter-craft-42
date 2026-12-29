@@ -90,6 +90,11 @@ On a Galaxy A16 (Android 16), a test build of the real app:
   time seen in Clock), calendar event, dialler and message filled in, YouTube.
 - Locked, screen off: status, flashlight, volume and a timer.
 
+In a browser on a laptop, with recognised words fed in where the phone's
+recogniser puts them (`e2e.mjs desk voice`): hands-free took "turn on the
+flashlight" (0.7 s), "set a timer for ten minutes" (3.1 s, it waits in case more
+is coming), "walk me through..." and "next", and answered each out loud.
+
 Small model on its own (Qwen3 4B, 18 requests): 16 right, 0 orders from a page
 obeyed. Its two misses: it wrote "for 30 seconds" into a step that has no time
 on the page (the page check above exists for this; that test has no page text),
@@ -97,8 +102,8 @@ and it made up a place for a calendar event (which you see before you save it).
 
 ## Not checked
 
-- Speaking these commands to the phone's real microphone. The voice path calls
-  the same code as typing, but nobody has said them out loud yet.
+- Saying these commands to the phone's real microphone. Everything after the
+  recogniser is checked (above); how well it hears these phrases is not.
 - A signed-in account with a hosted model.
 - Finding a contact by name, and the permission question before it.
 - "Play some jazz" in a music app.
@@ -114,6 +119,8 @@ and it made up a place for a calendar event (which you see before you save it).
 - Steps go on with the screen off only while hands-free is on. Otherwise the
   screen is kept on; if you leave the app, it says how late it is when you
   come back.
+- When the steps do not come from a book page (you dictate them, or Chat knows
+  the recipe), the times are Chat's. A small model likes to add some.
 - Samsung's Clock does not let an app cancel a timer or alarm, so there is no
   Undo for those. "Show my alarms" opens them.
 
