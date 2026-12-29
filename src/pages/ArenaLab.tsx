@@ -189,6 +189,7 @@ const ReaderLab: React.FC<{ html: boolean }> = ({ html }) => {
               notebookId: "n-my", notebookName: "Life Extension", bookId: "lab-reader-book",
               bookTitle: "Program Sandbox Reference (Lab Press)", page: 3, pageLabel: null,
               quote: "Outbound HTTP/HTTPS only, and only through the sandbox's proxy",
+              at: new Date().toISOString(),
             },
           },
           { name: "link_memory_entries", summary: "link_memory_entries failed: entry not owned by current user", ok: false },
@@ -470,9 +471,13 @@ const LAB_NOTEBOOKS: WikiWithStats[] = [
   NB("n-startup", "Startup strategy", "#2563EB", 0),
 ];
 
+/** Lab notes spread over time, so every wording of a date is on show. */
+const LAB_AGES_DAYS = [0, 1, 7, 40, 400];
+let labNoteCount = 0;
+const labStamp = () => new Date(Date.now() - LAB_AGES_DAYS[labNoteCount++ % LAB_AGES_DAYS.length] * 86_400_000).toISOString();
 const LAB_NOTE = (id: string, title: string, content: string, hook: string | null = null): KnowledgeEntry => ({
   id, user_id: "lab", wiki_id: "n-med", title, content, hook, entry_type: "concept", source_book_id: null, tags: [],
-  confidence: 0.9, valid_from: null, valid_to: null, created_at: "2026-12-21T09:00:00Z", updated_at: "2026-12-21T09:00:00Z",
+  confidence: 0.9, valid_from: null, valid_to: null, created_at: labStamp(), updated_at: "2026-12-21T09:00:00Z",
   author: "assistant",
 } as unknown as KnowledgeEntry);
 

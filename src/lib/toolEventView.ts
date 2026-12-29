@@ -24,6 +24,8 @@ export interface SavedNoteEvent {
    *  one, else the reader's page number. */
   pageLabel?: string | null;
   quote?: string | null;
+  /** When the note was entered (ISO). Absent on cards from before 2026-12-28. */
+  at?: string | null;
 }
 
 /** Tools that only look things up. Their failures are Chat's business (it

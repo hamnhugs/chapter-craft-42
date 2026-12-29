@@ -4,6 +4,8 @@ import { parseLocators } from "@/lib/cardLocators";
 import { openPassage } from "@/lib/openPassage";
 import { DAILY_RECALL_SIZE, locatorBookId, markDailyRecallDone } from "@/lib/dailyRecall";
 import { useApp } from "@/context/AppContext";
+import { NoteDate } from "@/components/NoteDate";
+import { fetchNoteDates, type NoteDates } from "@/lib/noteDates";
 
 // Daily recall: three notes a day, answer first, then check. Retrieval
 // practice and spacing are the two study techniques with the strongest
@@ -18,6 +20,7 @@ const DailyRecall: React.FC<{
 }> = ({ wikiId, open, onClose, onReviewed }) => {
   const app = useApp();
   const [cards, setCards] = useState<DueReview[]>([]);
+  const [dates, setDates] = useState<Map<string, NoteDates>>(new Map());
   const [idx, setIdx] = useState(0);
   const [answer, setAnswer] = useState("");
   const [revealed, setRevealed] = useState(false);
@@ -29,7 +32,11 @@ const DailyRecall: React.FC<{
     let cancelled = false;
     setLoading(true); setCards([]); setIdx(0); setRevealed(false); setDone(0); setAnswer("");
     fetchDueReviews(wikiId, DAILY_RECALL_SIZE)
-      .then((c) => { if (!cancelled) setCards(c); })
+      .then((c) => {
+        if (cancelled) return;
+        setCards(c);
+        void fetchNoteDates(c.map((n) => n.id)).then((d) => { if (!cancelled) setDates(d); });
+      })
       .catch(() => { if (!cancelled) setCards([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -128,6 +135,7 @@ const DailyRecall: React.FC<{
                   )}
                   {card.hook && <p className="text-sm font-medium text-foreground">{card.hook}</p>}
                   <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">{card.content}</p>
+                  <NoteDate at={dates.get(card.id)?.entered} showLabel long tap className="block text-xs text-on-surface-variant" />
                   {firstLoc && (
                     <div className="flex items-center gap-2 flex-wrap text-xs text-on-surface-variant pt-1">
                       <span className="material-symbols-outlined text-sm" aria-hidden>bookmark</span>

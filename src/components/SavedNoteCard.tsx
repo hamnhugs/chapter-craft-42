@@ -9,6 +9,8 @@
 import type { ReactNode } from "react";
 import { pageText, type SavedNoteEvent } from "@/lib/toolEventView";
 import type { ToolEvent } from "@/lib/chatTools";
+import { NoteDate } from "@/components/NoteDate";
+import { exactDate } from "@/lib/noteDates";
 
 /** "Toxic Superfoods (Sally K. Norton)" → "Toxic Superfoods": the author in
  *  brackets is the library's filing, not the title a reader says. */
@@ -55,7 +57,7 @@ export function SavedNoteCard({
     if (many && first.notebookId && onOpenNotebook) onOpenNotebook(first.notebookId);
     else onOpenNote(first.entryId);
   };
-  const label = many ? `${headline(first, notes.length)}. Open the notebook.` : `${headline(first, 1)}: ${first.title}. Open the note.`;
+  const label = many ? `${headline(first, notes.length)}. Open the notebook.` : `${headline(first, 1)}: ${first.title}.${first.at ? ` Added ${exactDate(first.at)}.` : ""} Open the note.`;
   return (
     <button
       type="button"
@@ -77,6 +79,7 @@ export function SavedNoteCard({
             <li key={n.entryId} className="min-w-0">
               <span className="block truncate font-headline text-[15px] font-bold leading-snug text-foreground">{n.title}</span>
               <Source n={n} />
+              <NoteDate at={n.at} className="block text-xs text-on-surface-variant tabular-nums" />
             </li>
           ))}
           {notes.length > 3 && <li className="text-[13px] text-on-surface-variant">and {notes.length - 3} more</li>}
@@ -85,6 +88,7 @@ export function SavedNoteCard({
         <>
           <span className="mt-2 block font-headline text-[17px] font-bold leading-snug text-foreground line-clamp-2">{first.title}</span>
           <span className="mt-1 block"><Source n={first} /></span>
+          <NoteDate at={first.at} className="mt-1 block text-xs text-on-surface-variant tabular-nums" />
         </>
       )}
     </button>

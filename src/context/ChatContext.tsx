@@ -57,6 +57,7 @@ import { studioToolsActive } from "@/lib/studioTools";
 import { highlightsForTurn } from "@/lib/highlights";
 import { TOOL_ROUNDS_PER_REPLY } from "@/lib/deepResearchPrompt";
 import { libraryReading, librarySearchReady } from "@/lib/wormholes/engine";
+import { clockNote } from "@/lib/noteDates";
 import { attachTurnContext, isModelVisibleMessage, resolveUtilityModel, toolTraceNote } from "@/lib/chatHistory";
 import { namespacedNvidiaId, nvidiaModelInfo, nvidiaNoThinkingBody, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { namespacedGeminiId, GEMINI_STARTER_MODEL } from "@/lib/geminiCatalog";
@@ -1654,7 +1655,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // made every history token a cache miss on every request. Next turn
       // this message re-enters history WITHOUT that context, so the prefix
       // still matches up to the user's own words.
-      const turnContextSuffix = turnContext ? `\n\n${turnContext}` : "";
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;

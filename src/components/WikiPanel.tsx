@@ -37,6 +37,8 @@ import {
 } from "@/lib/knowledgeApi";
 import { parseLocators, type CardLocator } from "@/lib/cardLocators";
 import { fallbackHook } from "@/lib/notesIndex";
+import { NoteDate } from "@/components/NoteDate";
+import { exactDate, fetchRetiredRows, readNoteOrder, resolveNoteDates, saveNoteOrder, sortByEntered, type NoteOrder, type RetiredRow } from "@/lib/noteDates";
 import { openPassage, OPEN_NOTE_EVENT, OPEN_NOTE_PENDING_KEY } from "@/lib/openPassage";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, MoreHorizontal, Search, X, ChevronDown, Check } from "lucide-react";
@@ -106,6 +108,8 @@ const WikiPanel: React.FC = () => {
   // conflicts from every notebook).
   const [extraEntries, setExtraEntries] = useState<Record<string, KnowledgeEntry>>({});
   const [conflictsEverywhere, setConflictsEverywhere] = useState(false);
+  const [retired, setRetired] = useState<RetiredRow[]>([]);
+  const [order, setOrder] = useState<NoteOrder>(readNoteOrder);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<WikiView>("entries");
   const [selectedEntry, setSelectedEntry] = useState<KnowledgeEntry | null>(null);
@@ -157,17 +161,19 @@ const WikiPanel: React.FC = () => {
     const reqId = ++requestIdRef.current;
     setLoading(true);
     try {
-      const [es, g, c, mode] = await Promise.all([
+      const [es, g, c, mode, old] = await Promise.all([
         fetchKnowledgeEntries(wikiId),
         fetchMemoryGraph(wikiId).catch(() => [] as MemoryGraphEdge[]),
         fetchConflicts("open", conflictsEverywhere ? null : wikiId).catch(() => [] as KnowledgeConflict[]),
         getMemoryMode().catch(() => "recording" as MemoryMode),
+        fetchRetiredRows(),
       ]);
       if (reqId !== requestIdRef.current) return;
       setEntries(es);
       setGraph(g);
       setConflicts(c);
       setMemoryModeState(mode);
+      setRetired(old);
     } catch (err: any) {
       if (reqId === requestIdRef.current) toast.error(err.message || "Couldn't load your notes");
     } finally {
@@ -326,16 +332,21 @@ const WikiPanel: React.FC = () => {
     setActiveTab("chat");
   };
 
+  const noteDates = useMemo(
+    () => new Map([...entryById.values()].map((e) => [e.id, resolveNoteDates(e, retired)])),
+    [entryById, retired],
+  );
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter((e) =>
+    const sorted = sortByEntered(entries, noteDates, order);
+    if (!q) return sorted;
+    return sorted.filter((e) =>
       e.title.toLowerCase().includes(q) ||
       (e.hook || "").toLowerCase().includes(q) ||
       e.content.toLowerCase().includes(q) ||
       e.tags.some((t) => t.toLowerCase().includes(q)),
     );
-  }, [entries, searchQuery]);
+  }, [entries, searchQuery, noteDates, order]);
 
   // ── Press and hold a note to pick it; then tap to pick more ─────────────
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -784,7 +795,17 @@ const WikiPanel: React.FC = () => {
                   </button>
                 </div>
               ) : filteredEntries.length > 1 ? (
-                <p className="mb-2 text-xs text-on-surface-variant/80">Press and hold a note to pick it.</p>
+                <div className="mb-1 flex min-h-8 items-center justify-between gap-2 text-xs text-on-surface-variant/80">
+                  <p className="min-w-0">Press and hold a note to pick it.</p>
+                  <button
+                    onClick={() => { const o = order === "newest" ? "oldest" : "newest"; setOrder(o); saveNoteOrder(o); }}
+                    aria-label={`Order: ${order} first. Switch to ${order === "newest" ? "oldest" : "newest"} first.`}
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 font-semibold text-on-surface-variant hover:bg-surface-container-high hover:text-foreground"
+                  >
+                    <span className="material-symbols-outlined text-base" aria-hidden>{order === "newest" ? "arrow_downward" : "arrow_upward"}</span>
+                    {order === "newest" ? "Newest first" : "Oldest first"}
+                  </button>
+                </div>
               ) : null}
               <ul
                 aria-busy={loading}
@@ -817,7 +838,10 @@ const WikiPanel: React.FC = () => {
                           </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold text-foreground">{cleanNoteTitle(entry.title)}</span>
+                          <span className="flex items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{cleanNoteTitle(entry.title)}</span>
+                            <NoteDate at={noteDates.get(entry.id)?.entered} className="shrink-0 text-xs text-on-surface-variant tabular-nums" />
+                          </span>
                           <span className="block truncate text-xs text-on-surface-variant">
                             {entry.hook || fallbackHook(entry.content)}
                           </span>
@@ -864,7 +888,7 @@ const WikiPanel: React.FC = () => {
                             {KIND_LABEL[f.kind] || "File"}
                             {f.meta?.language ? ` · ${languageLabel(f.meta.language)}` : ""}
                             {" · "}
-                            {new Date(f.createdAt).toLocaleDateString()}
+                            <NoteDate at={f.createdAt} />
                           </span>
                         </span>
                         <span className="material-symbols-outlined text-lg text-on-surface-variant shrink-0" aria-hidden>open_in_new</span>
@@ -935,6 +959,7 @@ const WikiPanel: React.FC = () => {
               const related = getRelatedEntries(selectedEntry.id);
               const book = selectedEntry.source_book_id ? books.find((b) => b.id === selectedEntry.source_book_id) : null;
               const who = selectedEntry.author === "user" ? "You saved this" : "Chat saved this";
+              const { entered, corrected } = resolveNoteDates(selectedEntry, retired);
               return (
                 <>
                   <header className="space-y-1">
@@ -944,6 +969,12 @@ const WikiPanel: React.FC = () => {
                         <button onClick={startEdit} className="h-9 px-3 rounded-lg text-sm text-on-surface-variant hover:bg-surface-container-high">Edit</button>
                         <button onClick={() => requestDeleteEntry(selectedEntry)} className="h-9 px-3 rounded-lg text-sm text-destructive hover:bg-error-container/20">Forget</button>
                       </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 text-xs text-on-surface-variant">
+                      {entered
+                        ? <NoteDate at={entered} showLabel long tap className="py-1.5" />
+                        : <span className="py-1.5">Date not recorded</span>}
+                      {corrected && <NoteDate at={corrected} label="Corrected" showLabel long tap className="py-1.5" />}
                     </div>
                     {firstPage && (
                       <NotePageLink loc={firstPage} book={books.find((b) => b.id === locatorBookId(firstPage, books))} onOpen={openPage} />
@@ -983,9 +1014,9 @@ const WikiPanel: React.FC = () => {
                         <div className="space-y-3">
                           <h3 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Why this is here</h3>
                           <p className="text-sm text-on-surface-variant">
-                            {who} on {new Date(selectedEntry.created_at).toLocaleDateString()}
+                            {who}{entered ? ` on ${exactDate(entered)}` : ""}
                             {book ? `, while you were reading "${book.title}"` : locs.length === 0 ? ", from a chat" : ""}.
-                            {" "}Last changed {new Date(selectedEntry.updated_at).toLocaleDateString()}.
+                            {corrected ? ` The text was corrected on ${exactDate(corrected)}.` : ""}
                           </p>
                           {locs.length > 0 && (
                             <ul className="space-y-2">
@@ -1105,7 +1136,10 @@ const WikiPanel: React.FC = () => {
                         <span className="block text-xs text-on-surface-variant mb-0.5">{label}</span>
                         <span className="block text-sm font-semibold text-foreground">{entry?.title || "This note no longer exists"}</span>
                         {entry && (
-                          <span className="block text-xs text-on-surface-variant mt-1 line-clamp-3">{entry.hook || fallbackHook(entry.content)}</span>
+                          <>
+                            <span className="block text-xs text-on-surface-variant mt-1 line-clamp-3">{entry.hook || fallbackHook(entry.content)}</span>
+                            <NoteDate at={noteDates.get(entry.id)?.entered} showLabel className="mt-1.5 block text-xs text-on-surface-variant" />
+                          </>
                         )}
                       </button>
                     ))}

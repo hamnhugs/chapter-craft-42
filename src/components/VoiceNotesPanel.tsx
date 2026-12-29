@@ -4,11 +4,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, Pencil, Trash2, Save, X, StickyNote, ChevronRight, Eraser } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { NoteDate } from "@/components/NoteDate";
+import { parseDate } from "@/lib/noteDates";
 
 export interface VoiceNote {
   id: string;
   text: string;
   createdAt: number;
+  /** Set only when the text was changed after it was saved. */
+  editedAt?: number;
 }
 
 const LEGACY_STORAGE_KEY = "voice_notes_v1";
@@ -25,7 +29,7 @@ export async function loadVoiceNotes(): Promise<VoiceNote[]> {
   if (!uid) return [];
   const { data, error } = await supabase
     .from("notes")
-    .select("id, content, created_at")
+    .select("id, content, created_at, updated_at")
     .eq("user_id", uid)
     .is("book_id", null)
     .order("created_at", { ascending: false });
@@ -34,6 +38,9 @@ export async function loadVoiceNotes(): Promise<VoiceNote[]> {
     id: r.id,
     text: r.content ?? "",
     createdAt: new Date(r.created_at).getTime(),
+    // This table has no "touch on every write" trigger: only an edit here
+    // (handleSaveEdit) moves updated_at, so it can be trusted.
+    ...(Date.parse(r.updated_at) - Date.parse(r.created_at) > 1000 ? { editedAt: Date.parse(r.updated_at) } : {}),
   }));
 }
 
@@ -92,6 +99,9 @@ async function migrateLegacyLocalNotes() {
           book_id: null,
           title: VOICE_NOTE_TITLE,
           content: n.text.trim(),
+          // The day it was really said, not the day it was copied over.
+          created_at: (parseDate(n.createdAt) ?? new Date()).toISOString(),
+          updated_at: (parseDate(n.createdAt) ?? new Date()).toISOString(),
         }));
       if (rows.length > 0) {
         // Only discard the local copy once the insert is confirmed — on
@@ -187,9 +197,11 @@ const VoiceNotesPanel: React.FC<Props> = ({ open, onClose }) => {
     const t = editText.trim();
     if (!t) return;
     const prev = notes;
-    setNotes(prev.map((n) => (n.id === id ? { ...n, text: t } : n)));
     setEditingId(null);
-    const { error } = await supabase.from("notes").update({ content: t }).eq("id", id);
+    if (prev.find((n) => n.id === id)?.text === t) return; // nothing changed
+    const editedAt = Date.now();
+    setNotes(prev.map((n) => (n.id === id ? { ...n, text: t, editedAt } : n)));
+    const { error } = await supabase.from("notes").update({ content: t, updated_at: new Date(editedAt).toISOString() }).eq("id", id);
     if (error) {
       toast.error("Could not save edit");
       setNotes(prev);
@@ -319,9 +331,10 @@ const VoiceNotesPanel: React.FC<Props> = ({ open, onClose }) => {
                   <>
                     <p className="text-sm text-foreground whitespace-pre-wrap break-words">{note.text}</p>
                     <div className="flex items-center justify-between mt-2">
-                      <span className="text-[10px] text-on-surface-variant/70">
-                        {new Date(note.createdAt).toLocaleString()}
-                      </span>
+                      <div className="flex min-w-0 flex-wrap gap-x-3 text-xs text-on-surface-variant">
+                        <NoteDate at={note.createdAt} long tap className="py-1" />
+                        {note.editedAt && <NoteDate at={note.editedAt} label="Edited" showLabel long tap className="py-1" />}
+                      </div>
                       <div className="flex gap-1">
                         <button
                           onClick={() => { setEditingId(note.id); setEditText(note.text); }}
