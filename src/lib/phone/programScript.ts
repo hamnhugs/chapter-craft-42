@@ -5,36 +5,54 @@
 // This only turns lines into the shape readSteps checks; it decides nothing. A
 // line that is not exactly one of these is an error, never a guess.
 
-import { durationsIn, timesIn } from "@/lib/phone/phoneWords";
+import { durationsIn } from "@/lib/phone/phoneWords";
 
 type Raw = Record<string, unknown>;
 interface Line { n: number; indent: number; text: string }
 
 export const SCRIPT_EXAMPLE = "repeat 3 times\n  flashlight on\n  wait 0.5 seconds\n  flashlight off\n  wait 0.5 seconds";
 export const SCRIPT_LINES =
-  "youtube <what to search for>, screenshot, open <app>, directions to <place>, volume 20%, volume up, volume down, flashlight on, flashlight off, " +
+  "youtube <what to search for>, screenshot, open <app> (open YouTube, if no search was asked for), directions to <place>, volume 20%, volume up, volume down, flashlight on, flashlight off, " +
   "play, pause, next, previous, forward, rewind, music <artist or song>, timer 30 minutes, alarm 07:30, alarm 07:30 weekdays, show alarms, say <words spoken aloud>, wait 30 seconds, " +
   "repeat 3 times, if <battery below 20, battery above 80, charging, not charging, playing, not playing, before 09:00, after 21:30, day monday friday>, otherwise";
 
-const seconds = (s: string): number | null => {
-  const all = [...s.matchAll(/(\d+(?:\.\d+)?|\.\d+)\s*(h|hours?|hrs?|m|minutes?|mins?|s|seconds?|secs?)\b/gi)];
-  if (all.length) return all.reduce((t, m) => t + Number(m[1]) * ({ h: 3600, m: 60, s: 1 } as Record<string, number>)[m[2][0].toLowerCase()], 0);
-  if (/^\d+(\.\d+)?$/.test(s.trim())) return Number(s); // "wait 5"
+// Each of these reads the WHOLE of what it is given or nothing: "weekends" that
+// quietly became "no days" would be an alarm nobody asked for.
+const LEN = "(?:\\d+(?:\\.\\d+)?|\\.\\d+) ?(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)";
+const seconds = (raw: string): number | null => {
+  const s = raw.trim().toLowerCase().replace(/[.]$/, "");
+  if (/^\d+(\.\d+)?$/.test(s)) return Number(s); // "wait 5"
+  if (new RegExp(`^${LEN}(?:(?:,| and|, and)? ${LEN})*$`).test(s)) {
+    return [...s.matchAll(/(\d+(?:\.\d+)?|\.\d+) ?([hms])/g)].reduce((t, m) => t + Number(m[1]) * ({ h: 3600, m: 60, s: 1 } as Record<string, number>)[m[2]], 0);
+  }
+  if (!/^(?:an?|half|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|five|and| |-|hours?|minutes?|seconds?)+$/.test(s)) return null;
   const worded = durationsIn(s);
-  return worded.length ? worded.reduce((a, b) => a + b, 0) : null;
+  return worded.length === 1 ? worded[0] : null;
 };
-const clock = (s: string): string | null => {
-  const m = s.match(/\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/i);
-  if (m && !m[3]) return `${m[1]}:${m[2]}`;
-  const t = timesIn(s)[0];
-  return t?.sure ? `${t.hour}:${String(t.minute).padStart(2, "0")}` : null;
+const clock = (raw: string): string | null => {
+  const s = raw.trim().toLowerCase();
+  if (s === "noon" || s === "midday") return "12:00";
+  const m = s.match(/^(\d{1,2})(?::(\d{2}))? ?(a\.?m\.?|p\.?m\.?)?$/);
+  if (!m || (!m[2] && !m[3])) return null;
+  let h = Number(m[1]);
+  if (m[3]) { if (h < 1 || h > 12) return null; h = (h % 12) + (m[3][0] === "p" ? 12 : 0); }
+  return h < 24 && Number(m[2] ?? 0) < 60 ? `${h}:${m[2] ?? "00"}` : null;
 };
-const days = (s: string): string[] => {
-  const t = s.toLowerCase();
-  if (/\b(every ?day|daily)\b/.test(t)) return ["every day"];
-  if (/\bweekdays?\b/.test(t)) return ["weekdays"];
-  const all = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-  return (t.match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*/g) ?? []).map((d) => all.find((x) => x.startsWith(d.slice(0, 3)))!);
+const WEEK = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const dayIn = (t: string): number => { const x = t.replace(/s$/, ""); return /^(?:sun|mon|tues?|wed|thur?|thurs|fri|sat)$/.test(x) || WEEK.includes(x) ? WEEK.findIndex((d) => d.startsWith(x.slice(0, 3))) : -1; };
+/** Null: something in it is not a day. */
+const days = (raw: string): string[] | null => {
+  const t = raw.toLowerCase().trim().replace(/^(?:on|every) /, "");
+  if (/^(?:every ?day|day|daily)$/.test(t)) return [...WEEK];
+  if (/^weekdays?$/.test(t)) return WEEK.slice(1, 6);
+  if (/^weekends?$/.test(t)) return [WEEK[0], WEEK[6]];
+  const span = t.match(/^(\w+) ?(?:to|through|-) ?(\w+)$/);
+  if (span) {
+    const a = dayIn(span[1]), b = dayIn(span[2]);
+    return a < 0 || b < 0 ? null : Array.from({ length: ((b - a + 7) % 7) + 1 }, (_, i) => WEEK[(a + i) % 7]);
+  }
+  const all = t.split(/(?:,|\band\b|\s)+/).filter(Boolean).map(dayIn);
+  return all.length && all.every((d) => d >= 0) ? [...new Set(all)].map((d) => WEEK[d]) : null;
 };
 
 function when(s: string): Raw | null {
@@ -51,8 +69,8 @@ function when(s: string): Raw | null {
   const at = m && clock(m[2]);
   if (m && at) return { [m[1]]: at };
   m = t.match(/^(?:day|days|on)?:? ?(.+)$/);
-  const d = m ? days(m[1]) : [];
-  return d.length ? { days: d } : null;
+  const d = m && days(m[1]);
+  return d ? { days: d } : null;
 }
 
 function one(t: string): Raw | null {
@@ -83,9 +101,12 @@ function one(t: string): Raw | null {
   v = after(/^(?:set +|start +)?(?:an? +)?(.+?) timer$/i);
   if (v) { const s = seconds(v); return s === null ? null : { act: "timer", seconds: s }; }
   v = after(/^(?:set +|start +)?(?:a +)?timer:? +(?:for +)?(.+)$/i);
-  if (v) { const s = seconds(v), label = v.match(/\b(?:called|named|label) +["“]?([^"”]+)/i)?.[1]; return s === null ? null : { act: "timer", seconds: s, ...(label ? { label } : {}) }; }
+  if (v) { const [, len, label] = v.match(/^(.+?)(?:,? +(?:called|named|label):? +["“]?([^"”]+)["”]?)?$/i)!; const s = seconds(len); return s === null ? null : { act: "timer", seconds: s, ...(label ? { label } : {}) }; }
   v = after(/^(?:set +)?(?:an +)?alarm:? +(?:for +|at +)?(.+)$/i);
-  if (v) { const time = clock(v), d = days(v); return time ? { act: "alarm", time, ...(d.length ? { days: d } : {}) } : null; }
+  if (v) {
+    const m = v.match(/^(\d{1,2}(?::\d{2})?(?: ?[ap]\.?m\.?(?![a-z]))?|noon|midday)(?:,? +(.+))?$/i), time = m && clock(m[1]), d = m?.[2] ? days(m[2]) : [];
+    return time && d ? { act: "alarm", time, ...(d.length ? { days: d } : {}) } : null;
+  }
   return null;
 }
 
@@ -141,6 +162,9 @@ export function readScript(script: string): { steps: Raw[] } | { error: string }
       }
       if (isEnd(l) || isElse(l)) fail(l, "nothing above it is open");
       if (/^(?:call|text|message|sms|email)\b/i.test(l.text)) fail(l, "a program cannot call or message anyone; leave it out and tell the user");
+      // "youtube lofi, wait 30 minutes" would all be one search.
+      const more = l.text.match(/^(?!say\b).+?(?:,| then| and then|;) *(.+)$/i)?.[1];
+      if (more && more.split(/, *| then |; */).some((p) => one(p.trim()))) fail(l, "one step per line");
       out.push(one(l.text) ?? fail(l, "not a step I know"));
     }
     return out;

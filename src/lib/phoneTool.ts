@@ -13,7 +13,8 @@
 // own screen, filled in.
 
 import { shortTitle } from "@/lib/phone/shortTitle";
-import { askPhone, phoneLinked, programsLinked, type PhoneAnswer } from "@/lib/phone/phoneLink";
+import { appAudioBusy } from "@/lib/appAudio";
+import { askPhone, phoneCan, phoneLinked, programsLinked, type PhoneAnswer } from "@/lib/phone/phoneLink";
 import { askedFor, durationsIn, NOT_ASKED, phoneReflex, plainWords } from "@/lib/phone/phoneWords";
 import { MAX_STEPS, sayLength, walk, type WalkPlan, type WalkStep } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
@@ -256,8 +257,17 @@ export const offers = {
 
 /** Runs a plain spoken or typed command. Null = not one (or it could not be
  *  settled here, like a contact nobody has): let Chat make sense of it. */
-export async function runPhoneReflex(text: string): Promise<{ line: string; widget?: WidgetCardRecord } | null> {
+/** A reflex this app can do. "Rewind" while Bookworm itself is reading a book
+ *  aloud is about the book. */
+function reflexHere(text: string): ReturnType<typeof phoneReflex> {
   const r = phoneLinked() ? phoneReflex(text) : null;
+  if (!r || "approve" in r) return r;
+  if (!phoneCan(r.action) || (r.action === "media" && /^(forward|rewind)$/.test(String(r.fields.do)) && appAudioBusy())) return null;
+  return r;
+}
+
+export async function runPhoneReflex(text: string): Promise<{ line: string; widget?: WidgetCardRecord } | null> {
+  const r = reflexHere(text);
   if (!r) return null;
   if ("approve" in r) {
     if (!pending || Date.now() - pending.at > OFFER_MS) return null;
@@ -267,7 +277,7 @@ export async function runPhoneReflex(text: string): Promise<{ line: string; widg
   return answer.ok || answer.code === "busy" || answer.code === "permission" || answer.code === "no_answer" ? { line, widget } : null;
 }
 export const isPhoneReflex = (text: string): boolean => {
-  const r = phoneLinked() ? phoneReflex(text) : null;
+  const r = reflexHere(text);
   return !!r && (!("approve" in r) || (!!pending && Date.now() - pending.at <= OFFER_MS));
 };
 
@@ -281,9 +291,12 @@ export const isFinishedPhoneReflex = (text: string): boolean => {
 
 // ── The tool ────────────────────────────────────────────────────────────────
 
-/** They want something made to run later, not done now. */
+/** They want something made to run later, not done now. Only this message
+ *  counts (`said` may hold the ones before it), and only "make a … program",
+ *  not "an alarm for my morning routine". */
 export const asksForProgram = (said: string): boolean =>
-  /\b(?:make|create|build|write|set up|design|automate|program)\b(?:(?! [.] ).){0,40}\b(?:program|routine|automation|macro|script)\b|\bautomate\b/.test(said.toLowerCase());
+  /\b(?:make|create|build|write|set up|design|program)\b(?: me)? (?:an?|another|the|my|some|new)? ?(?:(?!(?:for|to|about|on|in|with|of|from|that|and)\b)[a-z0-9']+ ){0,4}(?:program|routine|automation)\b(?! notes?\b)|\bautomate\b/
+    .test(plainWords(said.split(" . ").pop()!));
 
 export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Promise<Out> {
   const name = PHONE_TOOL;
@@ -294,6 +307,7 @@ export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Prom
 
   // "Make a program that turns the volume down" is not "turn the volume down".
   // Small models do the steps on the spot; that is the wrong thing, done now.
+  if (action !== "walk" && !phoneCan(action)) return fail(`The Bookworm app on this phone is too old for '${action}'. Tell the user to install the newest one.`, "That needs the newest Bookworm app.", { retriable: false });
   if (programsLinked() && asksForProgram(ctx.said)) {
     return fail("Not done: the user asked for a program, not for this to happen now. Call phone_program with action 'make' and put these things in its steps.", "Writing that as a program instead.", { use_instead: "phone_program" }, true);
   }

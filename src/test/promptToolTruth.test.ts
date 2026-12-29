@@ -502,8 +502,8 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // only, says what `phone` can do and that waiting is not done (+844).
   // Re-captured 2026-12-28 (phone programs): one gated line, inside the Android
   // app 4.4+ only, says Chat can write programs that run on the phone.
-  const BASELINE_LENGTH = 29753;
-  const BASELINE_DIGEST = "63698727";
+  const BASELINE_LENGTH = 29811;
+  const BASELINE_DIGEST = "994c6956";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

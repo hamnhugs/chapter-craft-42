@@ -103,6 +103,15 @@ export const openAssistantSettings = () => sendNative({ type: "assistant-setting
 // The phrase can be heard on any tab, but hands-free lives in Chat, which may
 // not be mounted yet. The request waits here until Chat takes it.
 let pendingWake = false;
+/** A program's home-screen icon was tapped. The app says so right after
+ *  "hello", long before React is there to listen, so it waits here. */
+export const PROGRAM_ICON_EVENT = "bookworm-program-icon";
+let pendingProgram: string | null = null;
+export function takePendingProgram(): string | null {
+  const was = pendingProgram;
+  pendingProgram = null;
+  return was;
+}
 
 /** Chat calls this on mount and on WAKE_PHRASE_EVENT: true once per wake. */
 export function takePendingWake(): boolean {
@@ -190,6 +199,11 @@ if (isNativeShell) {
   onNative("wake", () => {
     pendingWake = true;
     window.dispatchEvent(new Event(WAKE_PHRASE_EVENT));
+  });
+
+  onNative("program-run", (msg) => {
+    pendingProgram = String(msg.program ?? "");
+    window.dispatchEvent(new Event(PROGRAM_ICON_EVENT));
   });
 
   onNative("session", (msg) => {

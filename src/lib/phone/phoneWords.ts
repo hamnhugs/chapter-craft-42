@@ -185,7 +185,8 @@ export function phoneReflex(text: string): Reflex | null {
 
   if (/^(?:take|grab|get) (?:a |another )?screen ?shot$|^screen ?shot(?: this)?$/.test(t)) return { action: "screenshot", fields: {} };
   m = t.match(/^(?:search|look on) you ?tube for (.{2,60})$|^(?:search|look) for (.{2,60}) on you ?tube$|^(?:play|find|put on) (.{2,60}) on you ?tube$/);
-  if (m) return { action: "youtube", fields: { query: m[1] ?? m[2] ?? m[3] } };
+  // "Look for my notes on youtube" is about their notes.
+  if (m && !/\b(?:my|this|that|these|those|chapter|page|notes?|book|notebook|library)\b/.test(m[1] ?? m[2] ?? m[3])) return { action: "youtube", fields: { query: m[1] ?? m[2] ?? m[3] } };
 
   const MUSIC = "(?:the |my |this )?(?:music|song|track|podcast|audio|video|you ?tube)";
   if (/^(?:fast ?forward|skip (?:ahead|forward)|jump ahead)$/.test(t)) return { action: "media", fields: { do: "forward" } };

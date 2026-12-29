@@ -32,6 +32,8 @@ let wake: (() => void) | null = null;
 const subs = new Set<() => void>();
 const set = (next: ProgramRun | null) => { state = next; for (const cb of Array.from(subs)) cb(); };
 const patch = (p: Partial<ProgramRun>) => { if (state) set({ ...state, ...p }); };
+/** Once each: a step in a repeat fails the same way every time round. */
+const note = (p: string) => { if (state && !state.problems.includes(p)) patch({ problems: [...state.problems, p].slice(-20) }); };
 const active = () => !!state && !["done", "stopped", "failed"].includes(state.phase);
 
 class Stopped extends Error {}
@@ -47,7 +49,7 @@ async function until(ms: number, mine: number): Promise<void> {
 
 async function speak(text: string, mine: number): Promise<void> {
   const v = voice;
-  if (!v) return;
+  if (!v) { note(`Could not say “${text}” aloud`); return; }
   const giveUp = Date.now() + QUIET_MAX_MS;
   let since = 0;
   while (Date.now() < giveUp) {
@@ -85,7 +87,7 @@ async function go(steps: ProgramStep[], mine: number): Promise<void> {
     if (s.act === "repeat") { for (let i = 0; i < s.times; i++) await go(s.steps, mine); continue; }
     if (s.act === "if") {
       let yes = false;
-      try { yes = await holds(s.when); } catch (e) { patch({ problems: [...(state?.problems ?? []), `${sayStep(s).replace(/:$/, "")}: ${(e as Error).message}`] }); }
+      try { yes = await holds(s.when); } catch (e) { note(`${sayStep(s).replace(/:$/, "")}: ${(e as Error).message}`); }
       if (mine !== gen) throw new Stopped();
       const way = yes ? s.then : s.else;
       const skipped = Math.max(countActs(s.then), countActs(s.else)) - countActs(way);
@@ -98,11 +100,12 @@ async function go(steps: ProgramStep[], mine: number): Promise<void> {
     else {
       patch({ phase: "running", line: sayStep(s), endsAt: undefined });
       if (s.act === "flashlight") { await until(lightAt + LIGHT_MS - Date.now(), mine); lightAt = Date.now(); }
+      // Before asking: Stop may come while the phone is still answering.
+      if (s.act === "flashlight") lit = s.fields.on === true;
       const a = await askPhone(s.act, s.fields);
       if (mine !== gen) throw new Stopped();
-      if (s.act === "flashlight" && a.ok) lit = s.fields.on === true;
       const problem = !a.ok ? a.error || "that did not work" : a.shown === "tap" ? "tap the notification to open it" : a.shown === "waiting" ? "it opens when you unlock the phone" : "";
-      if (problem) patch({ problems: [...(state?.problems ?? []), `${sayStep(s)}: ${problem}`].slice(-20) });
+      if (problem) note(`${sayStep(s)}: ${problem}`);
     }
     patch({ done: Math.min(state!.total, state!.done + 1), endsAt: undefined });
   }
@@ -139,7 +142,7 @@ export const programRunner = {
     if (!active()) return;
     gen += 1;
     wake?.();
-    voice?.stop();
+    if (state?.phase === "speaking") voice?.stop(); // not somebody else's reply
     // Stopped halfway through a blink, the light must not be left burning.
     if (lit) void askPhone("flashlight", { on: false });
     end("stopped", "Stopped");
@@ -148,4 +151,6 @@ export const programRunner = {
   reset(): void { gen += 1; wake?.(); holdAppAudio(HOLD, false); lightAt = 0; set(null); },
 };
 
+// The page is going: nothing would be left to put the light out.
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => programRunner.stop());
 onNative("program-stop", () => programRunner.stop());

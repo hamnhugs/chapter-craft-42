@@ -14,7 +14,7 @@ import { programRunner } from "@/lib/phone/programRunner";
 import { walk, walkCommand, type WalkVoice } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { holdReloads } from "@/lib/lazyFresh";
-import { isNativeShell, onNative, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { isNativeShell, PROGRAM_ICON_EVENT, takePendingProgram, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
 /**
@@ -143,11 +143,18 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // An icon on the home screen was tapped: that program, if it is still saved.
   const iconRef = useRef(injectDisplayMessage);
   iconRef.current = injectDisplayMessage;
-  useEffect(() => onNative("program-run", (msg) => {
-    const { line, widget } = runFromIcon(String(msg.program ?? ""));
-    if (widget) iconRef.current("", [{ name: "phone_program", summary: line, ok: true, widget }]);
-    else toast(line);
-  }), []);
+  useEffect(() => {
+    const go = () => {
+      const id = takePendingProgram();
+      if (id === null) return;
+      const { line, widget } = runFromIcon(id);
+      if (widget) iconRef.current("", [{ name: "phone_program", summary: line, ok: true, widget }]);
+      else toast(line);
+    };
+    go();
+    window.addEventListener(PROGRAM_ICON_EVENT, go);
+    return () => window.removeEventListener(PROGRAM_ICON_EVENT, go);
+  }, []);
   const running = useSyncExternalStore(programRunner.subscribe, programRunner.active, () => false);
 
   // Hands busy, eyes on the pan: the screen stays on until the steps are over.

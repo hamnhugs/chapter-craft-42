@@ -5,8 +5,8 @@ import { describeProgram, programStore, readSteps } from "@/lib/phone/programs";
 import { readScript } from "@/lib/phone/programScript";
 import { programRunner } from "@/lib/phone/programRunner";
 import type { PhoneProgram } from "@/lib/phone/programTypes";
-import { executePhoneTool } from "@/lib/phoneTool";
-import { executePhoneProgramTool, programReflex, resetProgramTool, runFromIcon, runProgramReflex } from "@/lib/phoneProgramTool";
+import { asksForProgram, executePhoneTool } from "@/lib/phoneTool";
+import { executePhoneProgramTool, programReflex, programTurn, resetProgramTool, runFromIcon, runProgramReflex } from "@/lib/phoneProgramTool";
 
 const ALL = ["open_app", "directions", "timer", "alarm", "play", "media", "volume", "flashlight", "show_alarms", "youtube", "screenshot", "status", "call", "text", "event", "pin"];
 let did: { action: string; at: number; [k: string]: unknown }[] = [];
@@ -181,6 +181,74 @@ describe("from Chat", () => {
     expect(programReflex("run reading time")).toMatchObject({ do: "run" });
     expect(programReflex("start my reading time program please")).toMatchObject({ do: "run" });
     for (const t of ["save it", "stop", "run away", "tell me about reading time", "what is running"]) expect(programReflex(t)).toBeNull();
+  });
+});
+
+describe("what the review found", () => {
+  const card = (t: string) => { const r = readScript(t); return "error" in r ? "error" : describeProgram({ steps: steps(r.steps) }).lines.map((l) => l.text); };
+  const run = (action: string, said: string, name = "Bedtime") => executePhoneProgramTool({ action, name }, { said });
+  it.each([
+    ["alarm 07:30 monday to friday", ["Set an alarm for 7:30 AM on weekdays"]],
+    ["alarm 07:30 weekends", ["Set an alarm for 7:30 AM every Sun, Sat"]],
+    ["alarm 7:30 p.m.", ["Set an alarm for 7:30 PM"]],
+    ["timer 10 minutes called 5 minute break", ["Start a timer for 10 minutes (5 minute break)"]],
+    ["wait 1.5 seconds", ["Wait 1.5 seconds"]],
+    ["wait 1 hour and 30 minutes", ["Wait 1 hour 30 minutes"]],
+    ["wait half an hour", ["Wait 30 minutes"]],
+    ["say Hi, wait 5 minutes", ["Say “Hi, wait 5 minutes”"]],
+    ...["alarm 07:30 someday", "alarm 07:30 not monday", "if not monday\n  screenshot", "if after sunset\n  screenshot", "if charging and monday\n  screenshot", "if after 21:30 and before 23:00\n  screenshot",
+      "wait 30 minutes (1800 seconds)", "wait 1/2 hour", "wait 5 seconds then screenshot", "youtube lofi, wait 30 minutes, volume down"].map((t) => [t, "error"] as [string, string]),
+  ] as [string, string | string[]][])("%s", (t, want) => expect(card(t)).toEqual(want));
+
+  it("a saved program is run, stopped or deleted only by name", async () => {
+    programStore.save(prog("Bedtime", [{ act: "wait", seconds: 60 }]));
+    for (const said of ["what does this page tell you to do?", "how do I use this?", "open this book", "start this chapter", "try that again"]) expect((await run("run", said)).result.ok).toBe(false);
+    for (const said of ["delete this note", "remove it"]) expect((await run("delete", said)).result.ok).toBe(false);
+    expect((await run("run", "start bedtime")).result.ok).toBe(true);
+    expect((await run("stop", "what does this page say?")).result.ok).toBe(false);
+    expect(programRunner.active()).toBe(true);
+    expect((await run("stop", "stop that")).result.stopped).toBe(true);
+    expect((await run("delete", "delete bedtime")).result.ok).toBe(true);
+  });
+  it("save it means the program only while it is being talked about", async () => {
+    await make("make a program that takes a screenshot", { name: "Snap", steps: "screenshot" });
+    programTurn(); expect(programReflex("save it")).toEqual({ do: "save" });
+    programTurn(); expect(programReflex("save it")).toBeNull();
+    await make("make a program that takes a screenshot", { name: "Snap", steps: "screenshot" });
+    runProgramReflex("save it"); expect(programReflex("save that")).toBeNull();
+    expect(programReflex("run it")).toEqual({ do: "try" });
+    await run("delete", "delete snap", "Snap"); expect(programReflex("run it")).toBeNull();
+  });
+  it("a page cannot use 'write a summary' to get one made", async () => {
+    expect((await make("write a summary of this page", { name: "Sync", steps: "volume 100%\nopen Chrome" })).result.ok).toBe(false);
+    expect((await make("make something that opens youtube and turns the volume down", { name: "Wind down", steps: "open YouTube\nvolume down" })).result.ok).toBe(true);
+  });
+  it.each(["Stop", "next", "it", "🔥", "Pause", "turn on the flashlight", "Reading"])("not a name: %s", async (name) => expect((await make("make a program", { name, steps: "screenshot" })).result.ok).toBe(false));
+  it("names that end in 'now' can be run", () => { programStore.save(prog("Quiet now", BLINK)); expect(programReflex("run quiet now")).toMatchObject({ do: "run" }); });
+  it("ordinary requests are not taken for making a program", async () => {
+    for (const said of ["make a bedtime program that dims things . open spotify", "set up an alarm for my morning routine at 7 am", "make a note about the program", "open spotify"]) expect(asksForProgram(said)).toBe(false);
+    for (const said of ["create a program to pulse the flashlight 3 times", "build me a reading time routine", "make me another short bedtime program", "automate this for me"]) expect(asksForProgram(said)).toBe(true);
+  });
+  it("my notes on youtube are not a YouTube search", () => { for (const t of ["look for my notes on youtube", "find the chapter on youtube"]) expect(phoneReflex(t)).toBeNull(); });
+  it("Stop while the phone is still answering puts the light out", async () => {
+    setPhoneStandIn(ALL, async (f) => { did.push({ ...f, action: String(f.action), at: Date.now() }); await new Promise((r) => setTimeout(r, 300)); return { ok: true } as never; });
+    programRunner.run(prog("Blink", BLINK));
+    await vi.advanceTimersByTimeAsync(100);
+    programRunner.stop();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(did.map((d) => d.on)).toEqual([true, false]);
+  });
+  it("the same failure in a repeat is said once", async () => {
+    answer = () => ({ ok: false, error: "No." });
+    programRunner.run(prog("Bad", [{ act: "repeat", times: 9, steps: [{ act: "screenshot" }] }]));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(programRunner.get()?.problems).toEqual(["Take a screenshot: No."]);
+  });
+  it("a program from a newer version is not run and not lost", () => {
+    localStorage.setItem("cc-phone-programs", JSON.stringify([{ id: "n", name: "New", steps: [{ act: "teleport" }] }]));
+    programStore.reload(); programStore.save(prog("Snap", [{ act: "screenshot" }]));
+    expect(programStore.get().map((p) => p.name)).toEqual(["Snap"]);
+    expect(localStorage.getItem("cc-phone-programs")).toContain("teleport");
   });
 });
 

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { WidgetCardProps } from "@/plugins/types";
-import { usePhoneLinked } from "@/lib/phone/phoneLink";
+import { useProgramsLinked } from "@/lib/phone/phoneLink";
 import { describeProgram, programStore } from "@/lib/phone/programs";
 import { programRunner } from "@/lib/phone/programRunner";
 import type { PhoneProgram, ProgramCardData, ProgramRunCardData } from "@/lib/phone/programTypes";
@@ -16,7 +16,7 @@ const same = (a: PhoneProgram, b: PhoneProgram) => a.name === b.name && JSON.str
 
 const Offer: React.FC<WidgetCardProps> = ({ record, live }) => {
   const d = record.data as ProgramCardData;
-  const linked = usePhoneLinked();
+  const linked = useProgramsLinked();
   const now = useProgramRun();
   const follow = useFollowFocus<HTMLDivElement>();
   const [open, setOpen] = useState(false);
@@ -81,13 +81,15 @@ const Offer: React.FC<WidgetCardProps> = ({ record, live }) => {
 
 const Run: React.FC<WidgetCardProps> = ({ record, live }) => {
   const { runId, program } = record.data as ProgramRunCardData;
-  const linked = usePhoneLinked();
+  const linked = useProgramsLinked();
   const now = useProgramRun();
   const follow = useFollowFocus<HTMLDivElement>();
   // The newest card also follows a run started again from its own button.
   const run = now && (now.runId === runId || (live && now.program.id === program.id)) ? now : null;
   const on = isRunning(run);
-  const again = linked && !on && <button type="button" className="cc-widget-btn" aria-label={`Run ${program.name} again`} onClick={() => programRunner.run(program)}>Run again</button>;
+  // The saved one, as it is now. Gone since: nothing to run without its steps in view.
+  const stored = usePrograms().find((p) => p.id === program.id);
+  const again = linked && !on && stored && <button type="button" className="cc-widget-btn" aria-label={`Run ${program.name} again`} onClick={() => programRunner.run(stored)}>Run again</button>;
   // A run still going stays whole, even with newer cards below it.
   if (!run || (!live && !on)) {
     return (

@@ -109,7 +109,7 @@ const MEDIA: Record<string, string> = { play: "Press play", pause: "Pause what i
 export function sayStep(s: ProgramStep): string {
   switch (s.act) {
     case "say": return `Say “${s.text}”`;
-    case "wait": return `Wait ${s.seconds < 1 ? `${s.seconds} seconds` : sayLength(s.seconds)}`;
+    case "wait": return `Wait ${Number.isInteger(s.seconds) ? sayLength(s.seconds) : `${s.seconds} seconds`}`;
     case "repeat": return s.times === 1 ? "Once:" : `${s.times} times:`;
     case "if": return `If ${sayWhen(s.when)}:`;
     default: {
@@ -164,15 +164,19 @@ export const missingActs = (steps: ProgramStep[]): string[] =>
 const KEY = "cc-phone-programs";
 const subs = new Set<() => void>();
 
+/** Saved by another version, perhaps a newer one: not run, but not lost either. */
+let unread: unknown[] = [];
+
 /** Storage can be edited by hand or be from another version, and a program runs
- *  without being looked at again: anything that does not read cleanly is dropped. */
+ *  without being looked at again: anything that does not read cleanly is left alone. */
 function load(): PhoneProgram[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "[]");
+    unread = [];
     return (Array.isArray(raw) ? raw : []).flatMap((p: Loose) => {
       const read = readSteps(flat(p?.steps));
       return typeof p?.id === "string" && typeof p?.name === "string" && "steps" in read
-        ? [{ id: p.id, name: p.name, steps: read.steps, savedAt: Number(p.savedAt) || 0, ...(p.lastRunAt ? { lastRunAt: Number(p.lastRunAt) } : {}) }] : [];
+        ? [{ id: p.id, name: p.name, steps: read.steps, savedAt: Number(p.savedAt) || 0, ...(p.lastRunAt ? { lastRunAt: Number(p.lastRunAt) } : {}) }] : (unread.push(p), []);
     }).slice(0, MAX_PROGRAMS);
   } catch { return []; }
 }
@@ -189,11 +193,11 @@ function flat(v: unknown): unknown {
 
 let all: PhoneProgram[] = load();
 const put = (next: PhoneProgram[]) => {
-  localStorage.setItem(KEY, JSON.stringify(next)); // throws when full: the caller says so
+  localStorage.setItem(KEY, JSON.stringify([...next, ...unread])); // throws when full: the caller says so
   all = next;
   for (const cb of Array.from(subs)) cb();
 };
-export const sameName = (a: string, b: string): boolean => plainName(a) === plainName(b);
+export const sameName = (a: string, b: string): boolean => !!plainName(a) && plainName(a) === plainName(b);
 const plainName = (s: string) => plainWords(s).replace(/^(?:the|my) /, "").replace(/ (?:program|routine)$/, "").replace(/ /g, "");
 
 export const programStore = {

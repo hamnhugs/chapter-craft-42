@@ -1,3 +1,4 @@
+import { programTurn } from "@/lib/phoneProgramTool";
 import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "@/lib/phone/phoneLink";
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
@@ -1093,6 +1094,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       bookContextStore.init(userIdRef.current);
+      programTurn(); // "save it" soon means something else
       // Uploaded images that were registered in the library carry a ref —
       // attach those to the user message so (a) the bubble renders them
       // durably and (b) every future history rebuild can re-annotate the ids.
