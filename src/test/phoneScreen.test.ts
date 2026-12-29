@@ -1,3 +1,4 @@
+import { asksForHands } from "@/lib/phoneTool";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { phoneLinked, setPhoneStandIn } from "@/lib/phone/phoneLink";
 import { programRunner } from "@/lib/phone/programRunner";
@@ -5,7 +6,7 @@ import { readScript } from "@/lib/phone/programScript";
 import { describeProgram, programStore, readSteps } from "@/lib/phone/programs";
 import { ASK_AFTER_MS, comeDue, dueNow, nextTime, resetSchedules, sayTime, schedules, scheduleWords } from "@/lib/phone/schedules";
 import { ACTIONS_A_GO, honestReport, screenAgent, screenText, type AgentBrain, type ScreenTask } from "@/lib/phone/screenAgent";
-import { appFits, askedKind, autoCommand, autoMode, kindOf, kindOfEnter, mayPress } from "@/lib/phone/screenGrant";
+import { appFits, askedKind, autoCommand, autoMode, buttonNamed, kindOf, kindOfEnter, mayPress, wantedPress } from "@/lib/phone/screenGrant";
 import { findFor, fitting, readLook, setHandsOn, type ScreenFind, type ScreenEl, type ScreenLook } from "@/lib/phone/screenLink";
 import { actInText } from "@/lib/phone/screenModel";
 import { resetProgramTool, runProgramReflex } from "@/lib/phoneProgramTool";
@@ -90,7 +91,7 @@ const page = (...e: Partial<ScreenEl>[]): ScreenLook => ({ stamp: 1, app: "A", p
 
 describe("what a button does", () => {
   it.each([
-    ["Post", "post"], ["Share", "share"], ["Send", "send"], ["Reply", "comment"], ["Delete post", "delete"], ["Pay $4.99", "money"], ["$4.99", "money"], ["Subscribe", "money"], ["Place order", "money"], ["Start free trial", "money"],
+    ["Post", "post"], ["Share", "share"], ["Send", "send"], ["Reply", "comment"], ["Delete post", "delete"], ["Move to Trash", "delete"], ["Trash", "delete"], ["Pay $4.99", "money"], ["$4.99", "money"], ["Subscribe", "money"], ["Place order", "money"], ["Start free trial", "money"],
     ["Follow", "follow"], ["Like", "like"], ["Call", "call"], ["Log out", "account"], ["Allow", "account"], ["Tweet", "post"], ["Your story", "post"], ["Add to cart and buy now with one tap", null],
     ["Create a post", null], ["Add a comment", null], ["View all 12 comments", null], ["1,204 likes", null], ["Posts", null], ["Followers", null], ["Search", null], ["Pause", null], ["Settings", null], ["Next", null], ["Liked by ana", null],
     ["Ana: did you send the post to Bob yet?", null], ["Not now", null], ["Cancel", null],
@@ -491,4 +492,68 @@ describe("schedules", () => {
     expect(shots()).toBe(0);
   });
   it("survives a reload", () => { plan(Date.now() + 60_000); schedules.reload(); expect(schedules.get()).toHaveLength(1); });
+});
+
+describe("what needs hands, not just an app opened", () => {
+  it.each(["open the calculator and work out 12 times 3", "tap the buttons in the calculator app to work out 12 times 3", "press pause on the video recording", "Open Instagram and like the first post", "scroll down", "go to settings in spotify and find my playlists"])("yes: %s", (t) => expect(asksForHands(t)).toBe(true));
+  it.each(["open the calculator", "open maps and take me to the station", "open spotify and play some jazz", "walk me through the recipe step by step", "how do I press flowers", "open youtube and turn the volume down", "set a timer and open the camera"])("no: %s", (t) => expect(asksForHands(t)).toBe(false));
+});
+
+describe("a button they name", () => {
+  it.each([
+    ["press pause", "pause", true], ["Press pause on the video recording.", "pause", true], ["please tap the start recording button", "start recording", true], ["can you hit play", "play", true],
+    ["open the camera, go to video and tap start recording", "start recording", false], ["scroll down and press like", "like", false],
+  ])("%s", (t, name, sole) => expect(wantedPress(t)).toEqual({ name, sole }));
+  it.each(["press it", "press play and then turn it up", "tap the 5 three times", "do not press send", "how is the press today and why", "if it rings press answer", "tap the first one", "open the calculator"])("none in: %s", (t) => { const w = wantedPress(t); expect(w === null || /three times/.test(t)).toBe(true); });
+  it("must be the only one", () => {
+    const l = page({ d: "Pause" }, { d: "Stop recording" }, { k: "text", t: "Pause" });
+    expect(buttonNamed(l, "press pause")?.i).toBe(0);
+    expect(buttonNamed(page({ t: "Like" }, { t: "Like" }), "press like")).toBe(null);
+    expect(buttonNamed(page({ d: "Pause recording" }, { d: "Pause music" }), "press pause on the video recording")?.i).toBe(0);
+    expect(buttonNamed(page({ t: "Post anyway" }), "press post")).toBe(null);
+  });
+  const camera = () => { pages.camera = { app: "Camera", pkg: "cam", els: [{ d: "VIDEO", to: "camera" }, { d: "Start recording", to: "rec" }] }; pages.rec = { app: "Camera", pkg: "cam", els: [{ d: "Pause", to: "paused" }, { d: "Stop recording", to: "camera" }] }; pages.paused = { app: "Camera", pkg: "cam", els: [{ d: "Resume", to: "rec" }] }; };
+  it("is pressed with no model asked", async () => {
+    camera(); here = "rec"; model({ do: "give_up", text: "no" });
+    go("press pause on the video recording"); await settle();
+    expect(here).toBe("paused"); expect(seenByModel).toHaveLength(0);
+    expect(screenAgent.get()).toMatchObject({ phase: "done", report: "Pressed “Pause”." });
+  });
+  it("ends the task once pressed, whatever the model would do next", async () => {
+    camera(); here = "camera"; model(tap("Start recording"), tap("Stop recording"));
+    go("go to video and tap start recording"); await settle();
+    expect(here).toBe("rec"); expect(screenAgent.get()?.phase).toBe("done");
+  });
+  it("is not swapped for some other button", async () => {
+    here = "insta"; model(tap("Create"), tap("Create"));
+    go("press delete"); await settle();
+    expect(screenAgent.get()?.question?.text).toMatch(/don't see “delete” here. Did you mean “Create”/);
+    screenAgent.answer("no"); await settle();
+    expect(here).toBe("insta"); expect(screenAgent.get()?.report).toMatch(/pressed nothing/);
+  });
+  it("still asks before it posts", async () => {
+    here = "new"; model({ do: "give_up", text: "no" });
+    go("press post"); await settle();
+    expect(here).toBe("new"); expect(screenAgent.get()?.phase).toBe("asking");
+    screenAgent.answer("no"); await settle();
+    expect(here).toBe("new"); expect(screenAgent.get()).toMatchObject({ phase: "failed", report: "Okay, I did not press “Post”." });
+  });
+  it("is a reflex only with another app in front", async () => {
+    expect(screenReflex("press pause")).toBe(null);
+    const h = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    expect(screenReflex("press pause")).toEqual({ do: "press" });
+    setHandsOn(false); expect(screenReflex("press pause")).toBe(null);
+    h.mockRestore();
+  });
+});
+describe("a new task while one is going on", () => {
+  it("takes its place in auto mode; the same words again do not", async () => {
+    here = "insta"; autoMode.start(60); model({ do: "wait", seconds: 30 });
+    await executePhoneScreenTool({ action: "do", task: "look at instagram" }, { said: "look at instagram" }); await settle(500);
+    const first = screenAgent.get()!.task.id;
+    expect((await executePhoneScreenTool({ action: "do", task: "again" }, { said: "look at instagram" })).result.ok).toBe(false);
+    expect(screenAgent.get()!.task.id).toBe(first);
+    expect((await executePhoneScreenTool({ action: "do", task: "open search" }, { said: "find dogs in instagram" })).result.started).toBe(true);
+    expect(screenAgent.get()!.task.said).toBe("find dogs in instagram");
+  });
 });

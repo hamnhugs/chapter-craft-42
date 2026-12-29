@@ -14,7 +14,7 @@ import { onNative } from "@/lib/nativeShell";
 import { askPhone } from "@/lib/phone/phoneLink";
 import { plainWords } from "@/lib/phone/phoneWords";
 import type { ProgramStep } from "@/lib/phone/programTypes";
-import { appAllowed, askedKind, autoMode, kindOf, kindOfEnter, mayPress, namesAnApp, type PressKind } from "@/lib/phone/screenGrant";
+import { appAllowed, askedKind, autoMode, buttonNamed, kindOf, kindOfEnter, mayPress, namesAnApp, wantedPress, type PressKind } from "@/lib/phone/screenGrant";
 import { SCREEN_KEYS, SCREEN_OVER, findFor, screen, STOPPED_BY, SWIPES, type ScreenAnswer, type ScreenEl, type ScreenKey, type ScreenLook, type ScreenTarget, type SwipeDir } from "@/lib/phone/screenLink";
 import type { WalkVoice } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
@@ -261,12 +261,16 @@ async function work(mine: number): Promise<void> {
   let typed = "", approved: string | null = null;
   /** What they said no to: never asked twice. */
   const refusals = new Set<string>();
-  let missed = 0, still = 0, refused = 0, idle = 0, logged = 0, told = "", goes = 1, waited = 0, busy = 0, eyes = false;
+  let missed = 0, still = 0, refused = 0, idle = 0, logged = 0, told = "", goes = 1, waited = 0, busy = 0, eyes = false, direct = false;
 
   const take = (a: ScreenAnswer) => { if (a.look) look = a.look; if (!a.ok && SCREEN_OVER.has(a.code)) throw new Over(OVER[a.code] ?? a.error); };
   const relook = async () => { const a = await screen.look(); live(); if (a.code === "own") look = null; else take(a); };
   const did = (d: AgentDone, step?: ProgramStep) => patch({ log: [...state!.log, d], steps: step && d.worked ? [...state!.steps, step] : state!.steps });
   const ask = async (text: string, kind: AgentQuestion["kind"]) => { const from = Date.now(); const a = await question(text, kind, mine); waited += Date.now() - from; return a; };
+
+  // One button, by its name, in the app in front: one press at most.
+  const sole = wantedPress(task.said);
+  const one = sole?.sole && !namesAnApp(task.said) ? sole.name : "";
 
   /** True: press it. False: `tell` says why not. */
   const may = async (kind: PressKind | null, what: string, app: string): Promise<boolean> => {
@@ -282,6 +286,7 @@ async function work(mine: number): Promise<void> {
     const a = await ask(`Should I press ${what}${app ? ` in ${app}` : ""}? ${v.why}${out}`, "yesno");
     if (a === null) throw new Over(`Nobody answered, so I did not press ${what}. I stopped there.`);
     if (yesNo(a) === "yes") { approved = key; return true; }
+    if (one && yesNo(a) === "no") throw new Over(`Okay, I did not press ${what}.`);
     refused++;
     if (yesNo(a) === null) extra.push(a); else refusals.add(`${kind}|${what}|${app}`);
     tell = yesNo(a) === null ? `NOT done. The user answered: "${a}"` : `NOT done: the user said no to pressing ${what}. Do not try it again. If nothing else is left to do, say done.`;
@@ -289,6 +294,15 @@ async function work(mine: number): Promise<void> {
     return false;
   };
 
+  const isThatOne = async (el: ScreenEl, thing: string): Promise<boolean> => {
+    const has = new Set(plainWords(`${el.t ?? ""} ${el.d ?? ""}`).split(" "));
+    if (one.split(" ").some((w) => has.has(w))) return true;
+    const a = await ask(`I don't see “${one}” here. Did you mean ${thing}?`, "yesno");
+    if (a !== null && yesNo(a) === "yes") return true;
+    if (a === null || yesNo(a) === "no") throw new Over(`I don't see “${one}” here, so I pressed nothing.`);
+    extra.push(a); tell = `NOT done. The user answered: "${a}"`;
+    return false;
+  };
   if (!look) await relook();
   // "Press pause here": what is in front is what they mean, unless they named another.
   if (look && !namesAnApp(task.said)) opened.add(look.pkg);
@@ -322,15 +336,20 @@ async function work(mine: number): Promise<void> {
       (task.hint && plainWords(task.hint) !== plainWords(task.said) ? `What that means, from the chat before: ${clip(task.hint, 600)}\n` : "") +
       (task.text ? `Write exactly this text, nothing added and nothing changed:\n"""${task.text}"""\n` : "") +
       (task.note ? `${task.note}\n` : "") +
+      (one ? `This is about ONE button on this screen, "${one}". Tap it, or the one that clearly means the same. If there is none, give_up and say you do not see it. Tap nothing else.\n` : "") +
       (past ? `\nDone so far:\n${past}\n` : "\nNothing has been done yet.\n") +
       (notes.length ? `Your notes: ${notes.slice(-6).join(" | ")}\n` : "") +
       (tell ? `\nThe last action: ${tell}\n` : "") +
+      (state!.log.some((d) => d.worked) ? "If what the user asked for has now happened, say done. Do nothing extra and undo nothing.\n" : "") +
       `\nThe screen now:\n${look ? screenText(look) : "Bookworm is in front. Open the app you need."}` +
       (shot ? "\nThe picture shows the same screen. For something without a number, give x and y in thousandths." : "") +
       `\n\n${left === 1 ? "This is the last action: say done if it is done, or give_up." : `${left} actions left.`}\n` +
       `The user said: "${words()}". ${state!.log.length ? "Look at what is done so far and at the screen. Is that everything they asked for? Then answer with do: done, and nothing more: no extra taps. If they asked a question and the answer is on the screen, do: done with that answer in text. If not, do the next step." : "Do the first step."} One \`act\` call.`;
     patch({ phase: "thinking" });
-    const r = await brain.next({
+    // "Press pause", and there it is: nothing to think about. Once only.
+    const plain = !direct && !extra.length && !task.text && look && wantedPress(task.said)?.sole && appAllowed(look, words(), opened) ? buttonNamed(look, task.said) : null;
+    if (plain) direct = true;
+    const r = plain ? { args: { do: "tap", n: plain.i }, text: "" } : await brain.next({
       messages: [{ role: "system", content: SYSTEM }, { role: "user", content: shot ? [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${shot}` } }] : prompt }],
       tools: [brain.sees() ? ACT_TOOL : BLIND_TOOL], image: !!shot, force: missed > 0, signal: ctl!.signal,
     });
@@ -440,6 +459,8 @@ async function work(mine: number): Promise<void> {
       if (!target) { tell = `NOT done: ${what} needs n, the number of the thing on the screen.`; continue; }
       const thing = el ? sayEl(el) : "a spot with no name";
       kind = el ? kindOf(el, at) : "unknown";
+      // Asked for "delete" where there is none, a weak model pressed "Ask".
+      if (one && !extra.length && el && !(await isThatOne(el, thing))) continue;
       // "Comment" with nowhere to write on the screen only opens the place to.
       if (kind === "comment" && !typed && !at.els.some((e) => e.k === "field")) kind = null;
       if (!(await may(kind, thing, at.app))) { await relook(); continue; }
@@ -501,6 +522,10 @@ async function work(mine: number): Promise<void> {
     if (kind && OUT.includes(kind) && changed) typed = "";
     tell = changed ? `${doneLine}. The screen changed.` : `${doneLine}, but nothing on the screen changed.${still >= SAME_HINT ? " That is several in a row: try another way." : ""}`;
     did({ line: doneLine, kind, app: at.app, worked: true, changed }, changed || what === "type" ? step : undefined);
+    // The button they named, as the last thing they asked for, was pressed and
+    // did something. A weak model went on from here: it stopped the recording it
+    // had just started, and took four photos (on the phone, 2026-12-29).
+    if (changed && el && !extra.length && (what === "tap" || what === "long_press") && (one || buttonNamed(at, task.said)?.i === el.i)) { patch({ report: `Pressed ${sayEl(el)}.` }); return; }
   }
 }
 

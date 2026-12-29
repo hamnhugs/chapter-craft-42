@@ -29,7 +29,7 @@ interface Rule { kind: PressKind; /** On a button. */ label: RegExp; /** In the 
 const RULES: readonly Rule[] = [
   { kind: "secret", label: /\b(?:password|passcode|pass ?phrase|pin code|cvv|cvc|security code|verification code|one time code|card number|social security)\b/, asks: /$^/, says: "uses a password or a code" },
   { kind: "money", label: /\b(?:buy|pay|payment|purchase|check ?out|order|subscribe|subscription|donate|tip|bid|top up|add funds|transfer|withdraw|deposit|start (?:my |your )?(?:free )?trial|book now|reserve|rent|redeem|super (?:chat|thanks)|boost post|promote)\b|[$€£¥]\s?\d|\d\s?(?:usd|eur|gbp)\b/, asks: /$^/, says: "may spend money" },
-  { kind: "delete", label: /\b(?:delete|remove|erase|discard|clear (?:all|history|chat)|unsend|deactivate|empty (?:trash|bin)|reset|archive all)\b/, asks: /\b(?:delete|remove|erase|discard|clear|unsend|get rid of|trash|empty)\b/, says: "deletes something" },
+  { kind: "delete", label: /\b(?:delete|remove|erase|discard|clear (?:all|history|chat)|unsend|deactivate|(?:empty|move to|to|send to) (?:the )?(?:trash|recycle bin|bin)|trash|reset|archive all)\b/, asks: /\b(?:delete|remove|erase|discard|clear|unsend|get rid of|trash|empty)\b/, says: "deletes something" },
   { kind: "install", label: /\b(?:install|uninstall|update all)\b/, asks: /\b(?:install|uninstall|download|get the app)\b/, says: "installs or removes an app" },
   { kind: "account", label: /\b(?:log ?out|sign ?out|log ?in|sign ?in|sign ?up|create (?:an |new )?account|join|leave (?:group|chat)|accept(?: all)?|agree|i agree|allow|authori[sz]e|grant|link account|connect account|block|report|make public|go public)\b/, asks: /\b(?:log ?(?:in|out)|sign ?(?:in|out|up)|join|leave|accept|agree|allow|block|report|connect)\b/, says: "changes an account or agrees to something" },
   { kind: "call", label: /\b(?:call|dial|video chat|start call|go live|facetime)\b/, asks: /\b(?:call|ring|dial|phone|go live|video chat)\b/, says: "calls someone or goes live" },
@@ -138,6 +138,32 @@ export function appFits(app: string, said: string, text?: string): boolean {
   if (saidName(app, said)) return true;
   const named = [...ownWords(said, text).matchAll(KNOWN)].map((m) => CALLED[m[0]] ?? m[0]);
   return !named.length || named.includes(CALLED[plainWords(app)] ?? plainWords(app));
+}
+
+/** The button they named as the (last) thing to press: "press pause on the video
+ *  recording", "go to video and tap start recording". `sole`: it is all they
+ *  asked for. Null when no button is named. */
+export function wantedPress(said: string): { name: string; sole: boolean } | null {
+  const t = plainWords(said).replace(/\b(?:please|bookworm|for me|right now|now)\b/g, " ").replace(/\s+/g, " ").trim();
+  const m = t.match(/^(.*?)\b(?:tap|press|click|hit|push) (?:on )?(?:the )?((?:(?!\b(?:tap|press|click|hit|push)\b).)+)$/);
+  if (!m || /\b(?:and|then|until|till|every|times|twice|again|if|when|dont|not|without|or|because|after|before)\b/.test(m[2]) || /\b(?:dont|not|never|if|when)\b/.test(m[1])) return null;
+  const name = m[2].replace(/ (?:on|in|at|of|from) .*$/, "").replace(/ (?:button|icon|key)$/, "").trim();
+  if (!name || name.split(" ").length > 5 || /^(?:it|that|this|them|one|(?:first|second|third|last|next|top|bottom)(?: (?:one|1))?|anything|something|button|screen|here|there)$/.test(name)) return null;
+  return { name, sole: !m[1].trim() || /^(?:can|could|would|will) you$|^(?:hey|ok|okay|and|then|just)$/.test(m[1].trim()) };
+}
+/** The one thing on the screen that is that button, or null when none or
+ *  several could be: then somebody has to think. */
+export function buttonNamed(look: ScreenLook, said: string): ScreenEl | null {
+  const want = wantedPress(said);
+  if (!want) return null;
+  const all = look.els.filter((e) => e.k !== "text" && e.k !== "field" && e.k !== "list");
+  const names = (e: ScreenEl) => [e.t, e.d].filter(Boolean).map((n) => plainWords(n!));
+  const exact = all.filter((e) => names(e).includes(want.name));
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  // "Pause recording", for "pause on the video recording".
+  const theirs = new Set(plainWords(said).split(" "));
+  const near = all.filter((e) => names(e).some((n) => n.startsWith(`${want.name} `) && n.split(" ").length <= LONGEST && n.split(" ").every((w) => theirs.has(w))));
+  return near.length === 1 ? near[0] : null;
 }
 
 export type Verdict = { go: true } | { go: false; ask: true; why: string } | { go: false; ask: false; why: string };

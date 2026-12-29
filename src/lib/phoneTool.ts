@@ -15,6 +15,7 @@
 import { shortTitle } from "@/lib/phone/shortTitle";
 import { askPhone, phoneCan, phoneLinked, programsLinked, type PhoneAnswer } from "@/lib/phone/phoneLink";
 import { askedFor, durationsIn, NOT_ASKED, phoneReflex, plainWords } from "@/lib/phone/phoneWords";
+import { screenLinked } from "@/lib/phone/screenLink";
 import { MAX_STEPS, sayLength, walk, type WalkPlan, type WalkStep } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
 import type { WidgetCardRecord } from "@/plugins/types";
@@ -307,6 +308,19 @@ export const asksForProgram = (said: string): boolean =>
   /\b(?:make|create|build|write|set up|design|program)\b(?: me)? (?:an?|another|the|my|some|new)? ?(?:(?!(?:for|to|about|on|in|with|of|from|that|and)\b)[a-z0-9']+ ){0,4}(?:program|routine|automation)\b(?! notes?\b)|\bautomate\b/
     .test(plainWords(said.split(" . ").pop()!));
 
+/** They want something pressed or done inside an app, which `phone` cannot:
+ *  "open the calculator and work out 12 times 3", "tap the shutter". Small
+ *  models opened the app and stopped there, or read out which button to press.
+ *  Seen on the phone, 2026-12-29. */
+export function asksForHands(said: string): boolean {
+  const t = plainWords(said.split(" . ").pop()!);
+  if (/\b(?:how (?:do|can|to|would)|walk me through|guide me|show me how|teach me|step by step)\b/.test(t)) return false;
+  if (/\b(?:tap|click|scroll|swipe|(?:press|hit|push) (?:the|on|record|post|send|like|play|pause|stop|start|ok|yes))\b/.test(t)) return true;
+  const rest = t.match(/\b(?:open|launch|go (?:in)?to|pull up)\b .{2,40}? (?:and|then) (?:then )?(.+)/)?.[1];
+  // What `phone` does itself, next to opening something.
+  return !!rest && !/^(?:turn|set|start (?:a|the|my) (?:timer|walk)|play|pause|resume|skip|call|ring|text|remind|wake|navigate|take (?:me|a (?:screenshot|screen shot|picture of the screen))|screenshot|tell me (?:how|what|when|why)|show me (?:the way|how)|open|launch|close|volume|mute|flashlight|that is|thats)\b/.test(rest);
+}
+
 export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Promise<Out> {
   const name = PHONE_TOOL;
   const fail = (error: string, summary: string, extra: Record<string, unknown> = {}, hidden = false): Out => ({ result: { ok: false, error, ...extra }, event: { name, summary, ok: false, ...(hidden ? { hidden } : {}) } });
@@ -319,6 +333,10 @@ export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Prom
   if (action !== "walk" && !phoneCan(action)) return fail(`The Bookworm app on this phone is too old for '${action}'. Tell the user to install the newest one.`, "That needs the newest Bookworm app.", { retriable: false });
   if (programsLinked() && asksForProgram(ctx.said)) {
     return fail("Not done: the user asked for a program, not for this to happen now. Call phone_program with action 'make' and put these things in its steps.", "Writing that as a program instead.", { use_instead: "phone_program" }, true);
+  }
+
+  if ((action === "open_app" || action === "walk" || (action === "media" && /\b(?:record(?:ing)?|camera)\b/i.test(ctx.said))) && screenLinked() && asksForHands(ctx.said)) {
+    return fail("Not done: the user wants this done for them inside the app, which `phone` cannot. Call phone_screen with action 'do' and the whole task; it opens the app itself.", "Using the screen for that instead.", { use_instead: "phone_screen" }, true);
   }
 
   const source = sourceOf(args, ctx);

@@ -16,7 +16,7 @@ import { describeProgram, programStore } from "@/lib/phone/programs";
 import type { ProgramLine } from "@/lib/phone/programTypes";
 import { daysIn, dueNow, nextTime, sayTime, schedules, scheduleWords, tellPhone, type Due, type Schedule, type ScheduleRun, type ScheduleWhen } from "@/lib/phone/schedules";
 import { screenAgent, yesNo } from "@/lib/phone/screenAgent";
-import { askedKind, autoCommand, autoMode, type PressKind } from "@/lib/phone/screenGrant";
+import { askedKind, autoCommand, autoMode, wantedPress, type PressKind } from "@/lib/phone/screenGrant";
 import { handsOn, screenLinked } from "@/lib/phone/screenLink";
 import type { WidgetCardRecord } from "@/plugins/types";
 import { wormGesture } from "@/lib/wormGesture";
@@ -184,7 +184,9 @@ export async function executePhoneScreenTool(args: Record<string, unknown>, ctx:
   if (!handsOn()) {
     return { result: { ok: false, retriable: false, error: "Screen control is switched off in Android's settings. A card shows the button that opens them. Say in one sentence that they switch on Bookworm there once, and then ask again." }, event: { name, summary: OFF_LINE, ok: false, widget: screenCard("screen-auto", {}) } };
   }
-  if (screenAgent.active()) return fail("A task is still going on the screen. The user can say 'stop' first. Do not call this again now.", "I'm still busy with the last one.", { retriable: false });
+  // The newest words win: a new task takes the place of the one going on. The
+  // same words again are a model calling twice.
+  if (screenAgent.active() && screenAgent.get()!.task.said === said) return fail("That task is already going on. Do not call this again.", "I'm already on it.", { retriable: false }, true);
   const data: ScreenOfferData = { offerId: crypto.randomUUID(), said, hint: task, ...(text ? { text } : {}), warn: warnings(said, task, false) };
   if (autoMode.on()) {
     const { widget } = startTask(data);
@@ -225,10 +227,16 @@ function readWhen(a: Record<string, unknown>): ScheduleWhen | string {
 // ── Without a model ─────────────────────────────────────────────────────────
 
 type Reflex =
+  | { do: "press" }
   | { do: "stop" } | { do: "auto"; on: boolean; minutes?: number } | { do: "answer"; open: boolean } | { do: "steer" } | { do: "due"; a: "yes" | "no" }
   | { do: "accept"; auto?: boolean } | { do: "refuse" } | { do: "keep"; name: string } | { do: "schedule"; offer: NonNullable<ReturnType<typeof scheduleWords>> };
 
 const STOP = /^(?:stop|cancel|halt|abort|quit|enough|freeze)(?: (?:it|that|this|now|everything|please|bookworm|the task|right now|right there|doing that)){0,2}$/;
+
+/** "Press pause", said while another app is in front: done at once, with no
+ *  model asked first. In Bookworm itself it may mean Bookworm. What posts,
+ *  sends or costs still asks (screenGrant.ts). */
+const pressNow = (text: string): boolean => handsOn() && text.length < 90 && wantedPress(text)?.sole === true && (screenAgent.active() || document.hidden);
 
 export function screenReflex(text: string): Reflex | null {
   if (!screenLinked() || !text.trim()) return null;
@@ -238,6 +246,7 @@ export function screenReflex(text: string): Reflex | null {
   if (screenAgent.active()) {
     if (STOP.test(t) || /^stop\b/.test(t)) return { do: "stop" };
     if (screenAgent.get()?.phase === "asking") return { do: "answer", open: yesNo(text) === null || screenAgent.get()?.question?.kind === "open" };
+    if (pressNow(text)) return { do: "press" };
     return /^(?:no|not|instead|actually|the other|use|pick|choose|try|wrong|also|and)\b/.test(t) ? { do: "steer" } : null;
   }
   const due = dueNow.get();
@@ -248,6 +257,7 @@ export function screenReflex(text: string): Reflex | null {
     if (w.kind === "task" && /^(?:(?:start|do it|go|run it|yes) )?(?:in |on |with )?auto(?: ?pilot)?(?: mode)?$/.test(t)) return { do: "accept", auto: true };
     if (yesNo(text) === "yes" || (w.kind === "task" ? /^(?:start|begin|start it|start now)$/ : /^(?:schedule|save|approve) ?(?:it|that)?$/).test(t)) return { do: "accept" };
   }
+  if (pressNow(text)) return { do: "press" };
   const run = screenAgent.get();
   const keep = run?.steps.length && text.length < 90 && t.match(/^(?:save|keep|remember) (?:that|this|it|what you did) as (?:a program (?:called|named) |a |my |the )?(.{2,40}?)(?: program)?$/);
   if (keep) return { do: "keep", name: keep[1][0].toUpperCase() + keep[1].slice(1) };
@@ -259,7 +269,7 @@ export function screenReflex(text: string): Reflex | null {
  *  words may go on. */
 export const isFinishedScreenReflex = (text: string): boolean => {
   const r = screenReflex(text);
-  return !!r && (r.do === "stop" || r.do === "auto" || r.do === "due" || r.do === "accept" || r.do === "refuse" || (r.do === "answer" && !r.open));
+  return !!r && (r.do === "stop" || r.do === "press" || r.do === "auto" || r.do === "due" || r.do === "accept" || r.do === "refuse" || (r.do === "answer" && !r.open));
 };
 
 const until = () => new Date(autoMode.until()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -279,6 +289,12 @@ export async function runScreenReflex(text: string): Promise<Said | null> {
     case "stop": screenAgent.stop(); return { line: screenAgent.get()?.report ?? "Stopped." };
     case "auto": return { line: setAuto(r.on, r.minutes), widget: screenCard("screen-auto", {}) };
     case "answer": screenAgent.answer(text); return { line: "" };
+    case "press": {
+      const said = text.trim(), taskId = crypto.randomUUID();
+      programRunner.stop();
+      screenAgent.start({ id: taskId, said, mode: "ask" });
+      return { line: "", widget: screenCard("screen-run", { taskId, said } satisfies ScreenRunData) };
+    }
     case "steer": screenAgent.add(text); return { line: "Okay." };
     case "due": dueNow.answer(r.a); return { line: r.a === "yes" ? "Starting." : "Left it out." };
     case "refuse": { const w = waiting!; if (w.kind === "task") dropTask(w.data); else dropSchedule(w.data); return { line: "Okay, I left it." }; }
