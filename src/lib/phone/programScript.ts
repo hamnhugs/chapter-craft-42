@@ -12,8 +12,8 @@ interface Line { n: number; indent: number; text: string }
 
 export const SCRIPT_EXAMPLE = "repeat 3 times\n  flashlight on\n  wait 0.5 seconds\n  flashlight off\n  wait 0.5 seconds";
 export const SCRIPT_LINES =
-  "youtube <what to search for>, screenshot, open <app> (open YouTube, if no search was asked for), directions to <place>, volume 20%, volume up, volume down, flashlight on, flashlight off, " +
-  "play, pause, next, previous, forward, rewind, music <artist or song>, timer 30 minutes, alarm 07:30, alarm 07:30 weekdays, show alarms, say <words spoken aloud>, wait 30 seconds, " +
+  "youtube <what to search for>, youtube <link to one video, which plays>, screenshot, open <app> (open YouTube, if no search was asked for), directions to <place>, volume 20%, volume up, volume down, flashlight on, flashlight off, " +
+  "play, pause, next, previous, music <artist or song>, timer 30 minutes, alarm 07:30, alarm 07:30 weekdays, show alarms, say <words spoken aloud>, wait 30 seconds, " +
   "repeat 3 times, if <battery below 20, battery above 80, charging, not charging, playing, not playing, before 09:00, after 21:30, day monday friday>, otherwise";
 
 // Each of these reads the WHOLE of what it is given or nothing: "weekends" that
@@ -80,7 +80,7 @@ function one(t: string): Raw | null {
   if (/^show (?:my )?alarms$/.test(word)) return { act: "show_alarms" };
   let m = word.match(/^(?:turn )?(?:the )?flash ?light (on|off)$/) ?? word.match(/^turn (on|off) (?:the )?flash ?light$/);
   if (m) return { act: "flashlight", on: m[1] === "on" };
-  m = word.match(/^(?:media )?(play|pause|next|previous|forward|rewind)$/);
+  m = word.match(/^(?:media )?(play|pause|next|previous)$/);
   if (m) return { act: "media", do: m[1] };
   m = word.match(/^(?:set )?(?:the )?volume (?:to )?(\d+) ?(?:%|percent)?$/);
   if (m) return { act: "volume", percent: Number(m[1]) };

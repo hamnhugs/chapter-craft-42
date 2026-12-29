@@ -104,7 +104,7 @@ const ASKS: Record<string, RegExp> = {
   alarm: /\b(alarm|wake me|get me up)\b/,
   timer: /\b(timer|countdown|count down|time (?:this|it|me|that)|remind me in|minutes?|hours?|seconds?)\b/,
   event: /\b(calendar|event|appointment|schedule|meeting|remind|put (?:it|this|that) (?:on|in)|book (?:it|me|a))\b/,
-  media: /\b(play|pause|resume|stop|skip|next|previous|last|unpause|music|song|track|podcast|video|you ?tube|rewind|fast ?forward|forward|back)\b/,
+  media: /\b(play|pause|resume|stop|skip|next|previous|last|unpause|music|song|track|podcast|video|you ?tube)\b/,
   play: /\b(play|put on|listen to|hear)\b/,
   youtube: /\byou ?tube\b/,
   screenshot: /\b(screen ?shot|screen ?grab|screen ?cap(?:ture)?|capture (?:the |my |this )?screen|(?:picture|photo) of (?:the |my |this )?screen)\b/,
@@ -137,7 +137,9 @@ export function askedFor(action: string, f: Record<string, unknown>, said: strin
   switch (action) {
     case "open_app": return name(f.app);
     case "directions": return name(f.to);
-    case "play": case "youtube": return name(f.query);
+    case "play": return name(f.query);
+    // A video by its link: they asked for YouTube, and the link is on the card.
+    case "youtube": return f.video ? { yes: true } : name(f.query);
     case "call": case "text": return name(f.who);
     case "alarm": {
       const times = timesIn(said);
@@ -189,8 +191,6 @@ export function phoneReflex(text: string): Reflex | null {
   if (m && !/\b(?:my|this|that|these|those|chapter|page|notes?|book|notebook|library)\b/.test(m[1] ?? m[2] ?? m[3])) return { action: "youtube", fields: { query: m[1] ?? m[2] ?? m[3] } };
 
   const MUSIC = "(?:the |my |this )?(?:music|song|track|podcast|audio|video|you ?tube)";
-  if (/^(?:fast ?forward|skip (?:ahead|forward)|jump ahead)$/.test(t)) return { action: "media", fields: { do: "forward" } };
-  if (/^(?:rewind|jump back|skip back)$/.test(t)) return { action: "media", fields: { do: "rewind" } };
   if (new RegExp(`^(?:pause|stop) ${MUSIC}$`).test(t)) return { action: "media", fields: { do: "pause" } };
   if (new RegExp(`^(?:play|resume|unpause|continue) ${MUSIC}$`).test(t)) return { action: "media", fields: { do: "play" } };
   if (/^(?:next|skip)(?: the| this)? (?:song|track|video)$|^skip this (?:one|song)$/.test(t)) return { action: "media", fields: { do: "next" } };

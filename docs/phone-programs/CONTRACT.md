@@ -6,7 +6,7 @@ Page → app (JSON over `BookwormNative`, as in `src/lib/nativeShell.ts`):
   What is on the screen right now goes to Pictures/Bookworm in the phone's gallery.
   Bookworm must be the assistant app; else `{ok:false, code:"assistant"}`. Locked: `{ok:false, code:"locked"}`.
   Never sent to the page or anywhere else.
-- `{type:"phone", id, action:"youtube", query}` → `{ok:true, shown, playing?:bool}`. Opens YouTube on that search
+- `{type:"phone", id, action:"youtube", query}` (or `video`: an 11-character id) → `{ok:true, shown, playing?:bool}`. Opens YouTube on that search
   (or playing it, if there is an honest way without a key or scraping). `shown` as for other actions.
 - `{type:"phone", id, action:"media", do:"play"|"pause"|"next"|"previous"|"forward"|"rewind"}`: `forward` and `rewind`
   are new (YouTube control: jump ahead or back).
@@ -24,6 +24,6 @@ App → page:
 App version 4.4.0-native, versionCode 8.
 
 As built: `screenshot` can also answer `setting`, `not_allowed` (a protected screen), `screen_off`, `busy`,
-`failed`; `pin` also `missing`, `locked`, `background`. `youtube` only searches and never says `playing`: whether
-YouTube's "play from search" really plays was not seen. Behind another app the page's timers fire about once a
+`failed`; `pin` also `missing`, `locked`, `background`. `youtube` only searches and never says `playing`: YouTube's
+"play from search" only searches, and it ignores `forward` and `rewind` (Galaxy A16), so the page does not use those. Behind another app the page's timers fire about once a
 second, so half-second waits stretch to a second there.

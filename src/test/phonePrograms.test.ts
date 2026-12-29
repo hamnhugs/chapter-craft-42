@@ -50,8 +50,8 @@ describe("reading a program", () => {
 describe("a program written as lines", () => {
   const card = (t: string) => { const r = readScript(t); return "error" in r ? r.error : describeProgram({ steps: steps(r.steps) }).lines.map((l) => `${l.depth}${l.text}`); };
   it("reads every kind of line", () => {
-    expect(card("youtube lofi beats\nscreenshot\nopen YouTube\ndirections to the Bellagio\nvolume 20%\nvolume down\nflashlight on\nforward\nmusic Miles Davis\ntimer 1 hour 30 minutes\nalarm 07:30 weekdays\nshow alarms\nsay \"Hello there\"\nwait 0.5 seconds")).toEqual([
-      "0Search YouTube for lofi beats", "0Take a screenshot", "0Open YouTube", "0Show directions to the Bellagio", "0Volume to 20%", "0Volume down", "0Flashlight on", "0Jump ahead", "0Ask your music app for Miles Davis", "0Start a timer for 1 hour 30 minutes", "0Set an alarm for 7:30 AM on weekdays", "0Show your alarms", "0Say “Hello there”", "0Wait 0.5 seconds"]);
+    expect(card("youtube lofi beats\nscreenshot\nopen YouTube\ndirections to the Bellagio\nvolume 20%\nvolume down\nflashlight on\nnext\nmusic Miles Davis\ntimer 1 hour 30 minutes\nalarm 07:30 weekdays\nshow alarms\nsay \"Hello there\"\nwait 0.5 seconds")).toEqual([
+      "0Search YouTube for lofi beats", "0Take a screenshot", "0Open YouTube", "0Show directions to the Bellagio", "0Volume to 20%", "0Volume down", "0Flashlight on", "0Skip to the next one", "0Ask your music app for Miles Davis", "0Start a timer for 1 hour 30 minutes", "0Set an alarm for 7:30 AM on weekdays", "0Show your alarms", "0Say “Hello there”", "0Wait 0.5 seconds"]);
   });
   it("nests by indent or by end, the same", () => {
     const want = ["0If something is playing:", "12 times:", "2Pause what is playing", "2Wait 1 second", "0Otherwise:", "1Take a screenshot", "0Volume up"];
@@ -66,7 +66,7 @@ describe("a program written as lines", () => {
 
 describe("keeping", () => {
   it("survives a reload with every kind of step", () => {
-    const p = prog("Everything", [{ act: "alarm", time: "07:30", days: ["monday"], label: "Up" }, { act: "timer", minutes: 5 }, { act: "media", do: "rewind" }, { act: "volume", percent: 20 }, { act: "open_app", app: "Maps" }, { act: "directions", to: "Home" }, { act: "if", when: { days: ["sunday"] }, then: BLINK, else: [{ act: "say", text: "Hi" }] }]);
+    const p = prog("Everything", [{ act: "alarm", time: "07:30", days: ["monday"], label: "Up" }, { act: "timer", minutes: 5 }, { act: "media", do: "next" }, { act: "volume", percent: 20 }, { act: "open_app", app: "Maps" }, { act: "directions", to: "Home" }, { act: "if", when: { days: ["sunday"] }, then: BLINK, else: [{ act: "say", text: "Hi" }] }]);
     programStore.save(p); programStore.reload();
     expect(programStore.get()[0].steps).toEqual(p.steps);
   });
@@ -252,13 +252,23 @@ describe("what the review found", () => {
   });
 });
 
+describe("one YouTube video", () => {
+  it.each(["https://www.youtube.com/watch?v=aqz-KE-bpKQ", "https://youtu.be/aqz-KE-bpKQ?si=x", "youtube.com/watch?app=x&v=aqz-KE-bpKQ&t=9", "https://m.youtube.com/shorts/aqz-KE-bpKQ"])("%s", (l) => {
+    const r = readScript(`youtube ${l}`) as { steps: unknown };
+    const p = { id: "v", name: "Video", steps: steps(r.steps), savedAt: 0 };
+    expect(describeProgram(p).lines[0].text).toBe("Play youtu.be/aqz-KE-bpKQ on YouTube");
+    programStore.save(p); programStore.reload();
+    expect(programStore.get()[0].steps).toEqual([{ act: "youtube", fields: { video: "aqz-KE-bpKQ" } }]);
+  });
+  it("only YouTube's own links", () => { for (const video of ["https://evil.com/watch?v=aqz-KE-bpKQ", "https://youtube.com.evil.com/watch?v=aqz-KE-bpKQ", "javascript:alert(1)"]) expect(readSteps([{ act: "youtube", video }])).toHaveProperty("error"); });
+});
+
 describe("YouTube and screenshots by voice", () => {
   it.each([
     ["take a screenshot", "screenshot", {}],
     ["search youtube for lofi beats", "youtube", { query: "lofi beats" }],
     ["play lofi beats on youtube", "youtube", { query: "lofi beats" }],
     ["pause youtube", "media", { do: "pause" }],
-    ["fast forward", "media", { do: "forward" }],
-    ["rewind", "media", { do: "rewind" }],
+    ["next video", "media", { do: "next" }],
   ])("%s", (said, action, fields) => expect(phoneReflex(said)).toEqual({ action, fields }));
 });

@@ -8,7 +8,7 @@ Say what you want once, look at the steps, save it, and run it by name.
 Asked for on 2026-12-28: "will I be able to create complex programs?", after Chat
 refused "create a program to pulse the flashlight 3 times". YouTube control and
 screenshots came with it, by themselves too: "search YouTube for…", "pause YouTube",
-"rewind", "take a screenshot".
+"next video", "take a screenshot".
 
 ## What a program can do
 
@@ -18,9 +18,10 @@ error, never a guess (`src/lib/phone/programScript.ts`).
 | Line | |
 | --- | --- |
 | `youtube lofi beats` | opens YouTube on that search |
+| `youtube https://youtu.be/…` | plays that video |
 | `screenshot` | saves the screen to the gallery, in Pictures/Bookworm |
 | `open Spotify`, `directions to the Bellagio`, `music Miles Davis` | |
-| `play` `pause` `next` `previous` `forward` `rewind` | whatever is playing, YouTube too |
+| `play` `pause` `next` `previous` | whatever is playing, YouTube too |
 | `volume 20%`, `volume up`, `flashlight on` | |
 | `timer 30 minutes`, `alarm 07:30 weekdays`, `show alarms` | in the clock app |
 | `say Time to switch` | aloud |
@@ -29,7 +30,8 @@ error, never a guess (`src/lib/phone/programScript.ts`).
 | `if battery below 20` … `otherwise` | also charging, playing, before/after a time, days |
 
 It **cannot** call, text, add to the calendar, tap inside other apps, or read the
-screen or messages. It can start a YouTube search; picking the video is your tap.
+screen or messages. A YouTube search leaves the picking to you; a link plays by itself. YouTube ignores
+Android's rewind and fast-forward keys (tried on a Galaxy A16), so those are not offered.
 
 ## Who decides what
 

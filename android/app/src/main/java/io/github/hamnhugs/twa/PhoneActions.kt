@@ -78,7 +78,7 @@ object PhoneActions {
                 "call", "text" -> { person(ctx, action, msg, done); return }
                 "status" -> status(ctx)
                 "screenshot" -> { screenshot(ctx, done); return }
-                "youtube" -> youtube(ctx, msg.optString("query"))
+                "youtube" -> youtube(ctx, msg.optString("query"), msg.optString("video"))
                 "pin" -> ProgramIcon.pin(ctx, msg.optString("program"), msg.optString("name"), locked(ctx))
                 else -> throw Refused("unknown_action", "This version of the app cannot do \"$action\".")
             }
@@ -203,10 +203,18 @@ object PhoneActions {
         return screen(ctx, intent, "directions") + ("name" to to)
     }
 
-    /** YouTube's search; the person picks. Its app also lists itself for
-     *  "play from search" (as in [play]), but whether it then plays has not been
-     *  seen, so nothing here says so. */
-    private fun youtube(ctx: Context, query: String): Map<String, Any?> {
+    /** One video by its id, which plays; or YouTube's search, where the person
+     *  picks. "Play from search" (as in [play]) only searches there too (seen on
+     *  a Galaxy A16, Android 16). */
+    private fun youtube(ctx: Context, query: String, video: String): Map<String, Any?> {
+        if (video.isNotEmpty()) {
+            if (!Regex("[A-Za-z0-9_-]{11}").matches(video)) throw Refused("missing", "Which video?")
+            val watch = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$video"))
+            val inApp = Intent(watch).setPackage("com.google.android.youtube")
+            val how = screen(ctx, if (inApp.resolveActivity(ctx.packageManager) != null) inApp else watch, "YouTube")
+            if (how["shown"] == "opened") playIfQuiet(ctx)
+            return how
+        }
         val q = query.trim().take(200)
         if (q.isEmpty()) throw Refused("missing", "What should YouTube look for?")
         val url = Uri.parse("https://www.youtube.com/results").buildUpon().appendQueryParameter("search_query", q).build()
@@ -216,6 +224,18 @@ object PhoneActions {
             Intent(Intent.ACTION_VIEW, url).setPackage(app),
         ).firstOrNull { it.resolveActivity(ctx.packageManager) != null } ?: Intent(Intent.ACTION_VIEW, url) // the browser
         return screen(ctx, intent, "YouTube") + ("name" to q)
+    }
+
+    /** A video that was already open and paused stays paused when it is opened
+     *  again (seen on a Galaxy A16). Once it has had time to start, press play,
+     *  unless something is already playing. */
+    private fun playIfQuiet(ctx: Context) {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val am = audio(ctx)
+            if (!am.isMusicActive) for (press in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                am.dispatchMediaKeyEvent(KeyEvent(press, KeyEvent.KEYCODE_MEDIA_PLAY))
+            }
+        }, 4_000)
     }
 
     /** Answers later: the picture comes from the system. See [Screenshot]. */

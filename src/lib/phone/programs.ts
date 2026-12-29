@@ -103,7 +103,7 @@ const USES: Record<PhoneAct, string> = {
   open_app: "opening apps", directions: "maps", timer: "timers", alarm: "alarms", play: "your music app", media: "play and pause", volume: "volume",
   flashlight: "flashlight", show_alarms: "your alarms list", youtube: "YouTube", screenshot: "screenshots",
 };
-const MEDIA: Record<string, string> = { play: "Press play", pause: "Pause what is playing", next: "Skip to the next one", previous: "Go back one", forward: "Jump ahead", rewind: "Jump back" };
+const MEDIA: Record<string, string> = { play: "Press play", pause: "Pause what is playing", next: "Skip to the next one", previous: "Go back one" };
 
 /** One step in plain words, from its data: what is on the card is what runs. */
 export function sayStep(s: ProgramStep): string {
@@ -124,7 +124,7 @@ export function sayStep(s: ProgramStep): string {
         case "volume": return f.percent !== undefined ? `Volume to ${f.percent}%` : f.change > 0 ? "Volume up" : "Volume down";
         case "flashlight": return f.on ? "Flashlight on" : "Flashlight off";
         case "show_alarms": return "Show your alarms";
-        case "youtube": return `Search YouTube for ${f.query}`;
+        case "youtube": return f.video ? `Play youtu.be/${f.video} on YouTube` : `Search YouTube for ${f.query}`;
         case "screenshot": return "Take a screenshot";
       }
     }
@@ -187,6 +187,7 @@ function flat(v: unknown): unknown {
     if (s?.act === "repeat") return { ...s, steps: flat(s.steps) };
     if (s?.act === "if") return { ...s, when: s.when?.days ? { days: (s.when.days as number[]).map((d) => ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][d - 1]) } : s.when, then: flat(s.then), else: flat(s.else) };
     if (s?.act === "alarm" && s.fields) return { act: "alarm", time: `${s.fields.hour}:${String(s.fields.minute).padStart(2, "0")}`, label: s.fields.label, days: ((s.fields.days as number[]) ?? []).map((d) => ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][d - 1]) };
+    if (s?.act === "youtube" && s.fields?.video) return { act: "youtube", video: `https://youtu.be/${s.fields.video}` };
     return s?.fields ? { ...s.fields, act: s.act } : s;
   });
 }
