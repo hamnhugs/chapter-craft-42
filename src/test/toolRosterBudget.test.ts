@@ -85,6 +85,9 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // fallback for everything said less plainly, and it folds into no existing
 // verb: open_view only LOOKS, and nothing else touches the mic. One object
 // (the voice session), one intent, a description that names no sibling.
+// Since then (+0): change_modes took its slot. The user asked that Chat turn
+// hands-free ON too, and work the other switches of the conversation; one verb
+// with a field per switch, not a verb per switch.
 //
 // +1 (the calendar): calendar. The user asked to manage their calendar from
 // the chat. The calendar is Equilibrium, a separate app, and nothing here

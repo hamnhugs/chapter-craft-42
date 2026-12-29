@@ -114,15 +114,24 @@ const WAIT_MS: Record<Patience, Record<TurnGuess, number>> = {
  *  about one time in four. So patience grows with the message, from 8 words up
  *  to 1.6 times the usual wait at 32. Short requests are answered as fast as
  *  before. Numbers: docs/context-meter/README.md. */
-const LONG_FROM = 8, LONG_AT = 32, LONG_EXTRA = 0.6;
+const LONG_FROM = 8, LONG_AT = 32;
+/** How far a long message may stretch the wait, and how far a speaker who keeps
+ *  carrying on may. Together they once made Quick wait 4.2 s, longer than
+ *  Patient's own 3.5 s, so the setting seemed to do nothing. Quick now stays
+ *  quick: a cut-off there is mended by the mic staying open after a send. */
+const STRETCH: Record<Patience, { long: number; learned: number }> = {
+  quick: { long: 0.3, learned: 1.2 },
+  normal: { long: 0.6, learned: 1.5 },
+  patient: { long: 0.6, learned: 2 },
+};
 const MAX_WAIT_MS = 8000;
 
 /** `learned` (1 or more) is how much slower this speaker has proved to be:
  *  see useHandsFree, which raises it when someone carries on after a send. */
 export function turnWaitMs(text: string, patience: Patience = "normal", learned = 1): number {
   const n = words(normalizeSpeech(text)).length;
-  const grown = 1 + LONG_EXTRA * Math.min(1, Math.max(0, (n - LONG_FROM) / (LONG_AT - LONG_FROM)));
-  return Math.min(MAX_WAIT_MS, Math.round(WAIT_MS[patience][guessTurn(text)] * grown * learned));
+  const grown = 1 + STRETCH[patience].long * Math.min(1, Math.max(0, (n - LONG_FROM) / (LONG_AT - LONG_FROM)));
+  return Math.min(MAX_WAIT_MS, Math.round(WAIT_MS[patience][guessTurn(text)] * grown * Math.min(learned, STRETCH[patience].learned)));
 }
 
 /** What `full` adds to `sent`, by word count: "" when it only corrects it. */
@@ -130,21 +139,4 @@ export function wordsAfter(full: string, sent: string): string {
   const spoken = (s: string) => s.split(/\s+/).filter((w) => normalizeSpeech(w));
   const rest = spoken(full).slice(spoken(sent).length).join(" ");
   return isOnlyFiller(rest) ? "" : rest;
-}
-
-// ── The setting ─────────────────────────────────────────────────────────────
-
-export const PATIENCE_KEY = "hands_free_patience";
-
-/** Read at each pause, so a change in Settings applies to a live session. */
-export function readPatience(): Patience {
-  try {
-    const v = localStorage.getItem(PATIENCE_KEY);
-    if (v === "quick" || v === "patient") return v;
-  } catch { /* storage blocked */ }
-  return "normal";
-}
-
-export function savePatience(p: Patience): void {
-  try { localStorage.setItem(PATIENCE_KEY, p); } catch { /* this session only */ }
 }

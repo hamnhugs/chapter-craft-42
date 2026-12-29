@@ -496,8 +496,10 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // from `library_activity` (+256).
   // Re-captured 2026-12-25 (saves that work, one answer): a standing instruction
   // to save as you go counts as asking, and one line says to answer once (+446).
-  const BASELINE_LENGTH = 28000;
-  const BASELINE_DIGEST = "f8f13900";
+  // Re-captured 2026-12-28 (modes by asking): one gated line says Chat switches
+  // hands-free and the other modes itself with `change_modes` (+304).
+  const BASELINE_LENGTH = 28304;
+  const BASELINE_DIGEST = "05d959ab";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

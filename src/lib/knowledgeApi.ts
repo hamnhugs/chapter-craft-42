@@ -504,6 +504,9 @@ export async function isOffTheRecord(): Promise<boolean> {
   return (await getMemoryMode().catch(() => "recording" as MemoryMode)) === "retrieval";
 }
 
+/** Fired after a change, so an open screen shows the new state. */
+export const MEMORY_MODE_EVENT = "cc-memory-mode";
+
 export async function setMemoryMode(mode: MemoryMode): Promise<void> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Not authenticated");
@@ -511,6 +514,7 @@ export async function setMemoryMode(mode: MemoryMode): Promise<void> {
     .from("user_settings")
     .upsert({ user_id: user.id, is_recording_mode: mode === "recording" }, { onConflict: "user_id" });
   if (error) throw error;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(MEMORY_MODE_EVENT));
 }
 
 // ── Sleep Cycle ────────────────────────────────────────────────────────────────

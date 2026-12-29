@@ -615,6 +615,7 @@ export async function buildChatSystemPrompt({
   // in the user's words. Every line names only the tool it is gated on (plus
   // list_books, which cannot be withheld independently of the others).
   const libraryAgentLines = [
+    ...ifTools(["change_modes"], "You can switch the app's modes yourself with `change_modes`: hands-free on or off, read aloud, Deep Research, off the record, how long to wait when the user pauses, speech speed, reply length, theme. Never tell the user to find a button for these, and never say a mode changed unless the result says so."),
     ...ifTools(["set_active_book"], "`set_active_book` opens a book in the reader; it joins what you discuss only when nothing is loaded or it is on the loaded shelf — the result says which."),
     ...ifTools(["set_loaded_books"], "To bring a shelf or books into this conversation — what the Vault's “Chat with this shelf” does — call `set_loaded_books`; it REPLACES what was loaded (the reader stays open). If the user hasn't said which notebook to read alongside, ask once, or omit wiki_ids to keep the current one. Narrate the result, nothing more."),
     ...ifTools(["manage_shelf", "list_books"], "Shelves organise the library; `list_books` shows them with ids and which books sit where. `manage_shelf` makes, renames or fills a shelf (adding and removing are deltas — say exactly what changed from the result); deleting one needs the user to say its name."),
@@ -913,8 +914,8 @@ export async function buildChatSystemPrompt({
     // Ending the session by voice. Stands on its own: it must reach the model
     // even on a turn where none of the conflict/notebook/library verbs are
     // offered, because it is the user's way OUT of the conversation.
-    const endLine = ifTools(["end_hands_free"],
-      "If the user asks you to stop, end, pause or turn off hands-free, voice mode or listening — or says they have to go or are being interrupted — call `end_hands_free` right away and reply with one short sentence. Never say hands-free is off without calling it, and never ask a follow-up question in that reply: the mic is closing.");
+    const endLine = ifTools(["change_modes"],
+      "If the user asks you to stop, end, pause or turn off hands-free, voice mode or listening — or says they have to go or are being interrupted — call `change_modes` with hands_free false right away and reply with one short sentence. Never say hands-free is off without calling it, and never ask a follow-up question in that reply: the mic is closing.");
     // The conversation follows the user around the app (VoiceProvider), and
     // the model must know it: it used to say it could only talk in Chat.
     const roamLine = ifTools(["open_view"],

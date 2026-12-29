@@ -1,5 +1,6 @@
 import { trackAudio } from "@/lib/appAudio";
-import { readPatience, savePatience, type Patience } from "@/lib/turnEnd";
+import type { Patience } from "@/lib/turnEnd";
+import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
@@ -74,10 +75,6 @@ import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/
 
 const VOICE_QUICK_SEARCH_KEY = "voice_quick_search";
 const VOICE_QUICK_SEARCH_MODEL_KEY = "voice_quick_search_model";
-const BARGE_IN_KEY = "hands_free_barge_in";
-/** The pocket screen defaults ON — it is a battery and phantom-tap guard, and
- *  it existed before it was a setting, so absence must read as enabled. */
-const POCKET_SCREEN_KEY = "hands_free_pocket_screen";
 const LAST_SECTION_KEY = "cc-settings-section";
 
 type SectionId =
@@ -424,16 +421,12 @@ const SettingsPanel: React.FC = () => {
   // localStorage-backed toggles shared with Chat (it re-reads them when shown).
   const [voiceQuickSearch, setVoiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
-  const [bargeInEnabled, setBargeInEnabled] = useState(() => localStorage.getItem(BARGE_IN_KEY) === "true");
-  const [patience, setPatience] = useState<Patience>(readPatience);
-  const [pocketScreen, setPocketScreen] = useState(() => localStorage.getItem(POCKET_SCREEN_KEY) !== "false");
+  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen } = useVoicePrefs();
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
   const [wakeBackground, setWakeBackground] = useState(() => wakeBackgroundEnabled());
   const wakeAnywhere = nativeInfo().background; // the installed app may be older
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_KEY, String(voiceQuickSearch)); }, [voiceQuickSearch]);
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_MODEL_KEY, voiceQuickSearchModel); }, [voiceQuickSearchModel]);
-  useEffect(() => { localStorage.setItem(BARGE_IN_KEY, String(bargeInEnabled)); }, [bargeInEnabled]);
-  useEffect(() => { localStorage.setItem(POCKET_SCREEN_KEY, String(pocketScreen)); }, [pocketScreen]);
 
   // Off the record (user_settings.is_recording_mode, inverted). The notebook
   // view and Chat re-read it on mount.
@@ -1289,7 +1282,7 @@ const SettingsPanel: React.FC = () => {
                   <Choice<Patience>
                     ariaLabel="When I pause"
                     value={patience}
-                    onChange={(v) => { setPatience(v); savePatience(v); }}
+                    onChange={(v) => voicePrefs.set("patience", v)}
                     options={[
                       { value: "quick", label: "Quick" },
                       { value: "normal", label: "Normal" },
@@ -1300,10 +1293,10 @@ const SettingsPanel: React.FC = () => {
                 <Row
                   id="barge-in"
                   label="Interrupt by talking"
-                  description={bargeInEnabled ? "Talk over a reply to stop it." : "Turn-based — no echo."}
+                  description={isNativeShell ? "Works in a browser, not in the app yet." : bargeInEnabled ? "Talk over a reply to stop it." : "Turn-based — no echo."}
                   more="When on, hands-free keeps listening while the assistant speaks and stops it the moment you start talking. Headphones give the most reliable results."
                 >
-                  <Switch checked={bargeInEnabled} onCheckedChange={setBargeInEnabled} aria-label="Interrupt by talking" />
+                  <Switch checked={bargeInEnabled && !isNativeShell} disabled={isNativeShell} onCheckedChange={(on) => voicePrefs.set("bargeIn", on)} aria-label="Interrupt by talking" />
                 </Row>
                 <Row
                   id="pocket"
@@ -1311,7 +1304,7 @@ const SettingsPanel: React.FC = () => {
                   description="On phones, dims after 12s untouched. Double-tap to wake."
                   more="Hands-free holds the screen awake for the mic, which leaves a bright, touch-live display in your pocket. After 12 seconds untouched this covers it with a near-black layer that swallows stray taps — the BookWorm keeps you company on it."
                 >
-                  <Switch checked={pocketScreen} onCheckedChange={setPocketScreen} aria-label="Pocket screen" />
+                  <Switch checked={pocketScreen} onCheckedChange={(on) => voicePrefs.set("pocket", on)} aria-label="Pocket screen" />
                 </Row>
                 <Row
                   id="wake-phrase"
