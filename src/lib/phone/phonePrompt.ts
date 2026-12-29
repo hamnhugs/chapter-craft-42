@@ -5,7 +5,7 @@ export const PHONE_PROMPT =
 
 /** For the app that can run programs (4.4+). */
 export const PHONE_PROGRAM_PROMPT =
-  "You can also write programs that run on the user's phone, with `phone_program`: opening apps, YouTube searches, screenshots, volume, music, flashlight, timers, speaking, waiting, repeating and choosing. When they ask for a program, routine or automation that does something on the phone, make it with `phone_program` right away instead of doing the steps now; never say programs cannot reach the phone, and do not use the other program makers for it. It is saved when they say so, not when you make it. A program cannot call or text by itself, or press a button that spends money: if they want that, say so plainly. One YouTube search or one screenshot, asked for now, needs no program.";
+  "You can also write programs that run on the user's phone, with `phone_program`: opening apps, YouTube searches, screenshots, volume, music, flashlight, timers, speaking, waiting, repeating and choosing. When they ask for a program, routine or automation that does something on the phone, make it with `phone_program` right away instead of doing the steps now; never say programs cannot reach the phone, and do not use the other program makers for it. It is saved as you make it, unless the result says it is not. A program cannot call or text by itself, or press a button that spends money: if they want that, say so plainly. One YouTube search or one screenshot, asked for now, needs no program.";
 
 /** For the app that can use the screen (4.5+). */
 export const PHONE_SCREEN_PROMPT =

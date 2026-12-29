@@ -1,9 +1,9 @@
 # Phone programs
 
-Say what you want once, look at the steps, save it, and run it by name.
+Say what you want once. It is saved as it is made, and you run it by name.
 
 > "Make a program called Chill that searches YouTube for lofi beats, waits 30 minutes, then turns the volume down to 10%."
-> "Save it." … "Run Chill."
+> "Run Chill."
 
 Asked for on 2026-12-28: "will I be able to create complex programs?", after Chat
 refused "create a program to pulse the flashlight 3 times". YouTube control and
@@ -35,9 +35,11 @@ Android's rewind and fast-forward keys (tried on a Galaxy A16), so those are not
 
 ## Who decides what
 
-- **Chat writes, you save.** The card is worked out from the program's own data, not
-  written by the model, so what it shows is what runs. Nothing runs before you tap
-  Save or Try it, say so, or ask for it by name.
+- **Chat writes and saves.** The card is worked out from the program's own data, not
+  written by the model, so what it shows is what runs. Saving runs nothing: it runs when
+  you tap or ask for it by name. "Undo", straight after, brings back what was there.
+- **One that posts, deletes or sends waits for "save it".** Saving such a step is what
+  lets it stop asking each time (`keepNow`).
 - **Asking has to be yours.** A program is made, run or deleted only if your own words
   asked (`executePhoneProgramTool`). A book page giving orders gets nothing.
 - **Data, not code.** There is nothing in it that could do something not in the table.

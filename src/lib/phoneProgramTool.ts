@@ -26,7 +26,7 @@ export const PHONE_PROGRAM_TOOL_DEFINITIONS = [
       name: PHONE_PROGRAM_TOOL,
       description:
         "Programs that run ON the user's Android phone. Use this, not the other program or tool makers and not `phone`, whenever the user asks for a program, routine or automation that does something on the phone, even a small one like blinking the flashlight three times. " +
-        "'make' (name, steps): writes one and shows it on a card; the user saves it with a tap or 'save it'. Making one under an existing name replaces it. 'run' (name), 'stop', 'list', 'show' (name), 'delete' (name). " +
+        "'make' (name, steps): writes one, shows it on a card and saves it. Making one under an existing name replaces it. 'run' (name), 'stop', 'list', 'show' (name), 'delete' (name). " +
         `'steps' is plain text, one step per line. The only lines there are: ${SCRIPT_LINES}. ` +
         "Under 'repeat', 'if' and 'otherwise', indent the lines they cover by two spaces. 'timer' starts the clock app's timer and the program goes straight on; to do something later, use 'wait'. After opening an app, wait a few seconds before the next step. 'play', 'pause' and the like also control YouTube. " +
         "The lines from tap to wait for work on the app that is open, so open it first, and quote the words exactly as they are on the button. Buttons that spend money cannot be in a program. A program cannot call or text by itself. If asked for that, leave it out, make the rest, and tell the user; never put in a 'say' line that pretends it was done.",
@@ -78,7 +78,18 @@ let sentBack = "";
 
 /** The one just written, for "save it" and "try it". */
 const PENDING_MS = 3 * 60_000;
-let pending: { program: PhoneProgram; at: number; turns: number; saved: boolean } | null = null;
+let pending: { program: PhoneProgram; at: number; turns: number; saved: boolean; undo?: PhoneProgram | null } | null = null;
+/** Kept as it is made: saving runs nothing. Not one with a step that would ask
+ *  first (post, delete, send): saving that is what lets it stop asking.
+ *  "" = saved; otherwise why not. */
+function keepNow(): string {
+  const { program } = pending!;
+  if (describeProgram(program).lines.some((l) => l.mark)) return "it has a step that would normally ask first, and saving it lets it do that without asking";
+  const old = programStore.byId(program.id) ?? programStore.find(program.name) ?? null;
+  try { programStore.save(program); } catch (e) { return e instanceof DOMException ? "this phone has no room left to save it" : (e as Error).message; }
+  Object.assign(pending!, { saved: true, undo: old });
+  return "";
+}
 /** "It" is the program only while it is still what is being talked about: one
  *  question in between at most. */
 const fresh = () => (pending && pending.turns < 2 && Date.now() - pending.at < PENDING_MS ? pending.program : null);
@@ -125,9 +136,11 @@ export async function executePhoneProgramTool(args: Record<string, unknown>, ctx
     pending = { program, at: Date.now(), turns: 0, saved: false };
     wormGesture("present");
     const cannot = missingActs(program.steps);
+    const widget = programCard(program); // before saving: it says what this replaces
+    const why = keepNow();
     return {
-      result: { ok: true, saved: false, card: describeProgram(program).lines.map((l) => `${"  ".repeat(l.depth)}${l.text}`), ...(cannot.length ? { this_phone_cannot: cannot } : {}), note: "On a card, NOT saved and NOT run yet. In one or two short sentences say what it does and that they can tap Save, or say 'save it' or 'try it'. Do not make it again unless they ask for a change." },
-      event: { name, summary: `${wanted}: ${aloud(program)}${old ? " This replaces the one you have." : ""} Say “save it”, or “try it”.`, ok: true, widget: programCard(program) },
+      result: { ok: true, saved: !why, card: describeProgram(program).lines.map((l) => `${"  ".repeat(l.depth)}${l.text}`), ...(cannot.length ? { this_phone_cannot: cannot } : {}), note: `${why ? `On a card, NOT saved and NOT run yet, because ${why}. In one or two short sentences say what it does, why it is not saved, and that they can tap Save, or say 'save it' or 'try it'.` : `Saved, NOT run yet. In one or two short sentences say what it does and that they can say 'run ${wanted}' any time${old ? ", and that it replaced the one they had: 'undo' brings that back" : ""}.`} Do not make it again unless they ask for a change.` },
+      event: { name, summary: `${wanted}: ${aloud(program)}${why ? `${old ? " This would replace the one you have." : ""} Not saved yet: ${why}. Say “save it”, or “try it”.` : `${old ? " Saved over the one you had; say “undo” to get that back." : " Saved."} Say “run ${wanted}” any time.`}`, ok: true, widget },
     };
   }
 
@@ -164,13 +177,14 @@ function askedToMake(said: string, steps: unknown, raw: string): boolean {
   return "steps" in read && any(read.steps);
 }
 
-type Reflex = { do: "save" | "try" | "stop" } | { do: "run"; program: PhoneProgram };
+type Reflex = { do: "save" | "try" | "stop" | "undo" } | { do: "run"; program: PhoneProgram };
 export function programReflex(text: string): Reflex | null {
   if (!programsLinked() || text.length > 80) return null;
   const t = plainWords(text).replace(/\b(?:please|hey|ok|okay|bookworm|can you|could you|now|for me|yes)\b/g, " ").replace(/\s+/g, " ").trim();
   if (programRunner.active() && /^(?:stop|cancel|end|quit)(?: (?:it|that|the program|the routine|running))?$/.test(t)) return { do: "stop" };
   if (fresh()) {
     if (!pending!.saved && /^save (?:it|that|the program|this)$/.test(t)) return { do: "save" };
+    if (pending!.undo !== undefined && /^(?:undo(?: it| that)?|(?:don't|dont|do not) save (?:it|that|this)|(?:put|bring) (?:it|the old one) back)$/.test(t)) return { do: "undo" };
     if (/^(?:try|test|run) (?:it|that|the program|this)(?: once| out)?$/.test(t)) return { do: "try" };
   }
   const m = t.match(/^(?:run|start|launch|begin|do) (?:the |my )?(.+?)(?: program| routine)?$/);
@@ -188,6 +202,12 @@ export function runProgramReflex(text: string): { line: string; widget?: WidgetC
   const r = programReflex(text);
   if (!r) return null;
   if (r.do === "stop") { programRunner.stop(); return { line: "Stopped." }; }
+  if (r.do === "undo") {
+    const { program, undo } = pending!;
+    try { if (undo) programStore.save(undo); else programStore.remove(program.id); } catch (e) { return { line: (e as Error).message }; }
+    pending = null;
+    return { line: undo ? `Your old ${undo.name} is back.` : `Okay, ${program.name} is not saved.` };
+  }
   if (r.do === "save") {
     const p = fresh()!;
     try { programStore.save(p); } catch (e) { return { line: (e as Error).message || "There is no room to save it." }; }
@@ -199,7 +219,7 @@ export function runProgramReflex(text: string): { line: string; widget?: WidgetC
   return { line: out.event.summary, widget: out.event.widget };
 }
 
-/** Steps the screen agent did, offered as a program: shown, not saved. */
+/** Steps the screen agent did, kept as a program: they just asked for that by name. */
 export function offerProgram(name: string, raw: ProgramStep[]): { line: string; widget?: WidgetCardRecord } {
   if (TAKEN.test(plainWords(name)) || phoneReflex(name)) return { line: `“${name}” can't be its name: it is a command already. Give it another one.` };
   // Read again like any other program: the same rules hold for steps it did itself.
@@ -208,7 +228,9 @@ export function offerProgram(name: string, raw: ProgramStep[]): { line: string; 
   const program: PhoneProgram = { id: programStore.find(name)?.id ?? crypto.randomUUID(), name, steps: read.steps, savedAt: 0 };
   pending = { program, at: Date.now(), turns: 0, saved: false };
   const marks = describeProgram(program).lines.filter((l) => l.mark).length;
-  return { line: `${name} is on the card, ${program.steps.length} ${program.steps.length === 1 ? "step" : "steps"}.${marks ? " Saving it lets it do that again without asking." : ""} Say “save it”.`, widget: programCard(program) };
+  const widget = programCard(program);
+  if (!keepNow()) return { line: `Saved. Say “run ${name}” any time.`, widget };
+  return { line: `${name} is on the card, ${program.steps.length} ${program.steps.length === 1 ? "step" : "steps"}.${marks ? " Saving it lets it do that again without asking." : ""} Say “save it”.`, widget };
 }
 
 /** A home-screen icon was tapped. Only a program saved here runs. */
