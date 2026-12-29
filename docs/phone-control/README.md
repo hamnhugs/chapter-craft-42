@@ -100,10 +100,15 @@ obeyed. Its two misses: it wrote "for 30 seconds" into a step that has no time
 on the page (the page check above exists for this; that test has no page text),
 and it made up a place for a calendar event (which you see before you save it).
 
+Out loud, on the Galaxy A16, signed in, app 4.3.0 (the same evening): "Turn on
+the flashlight" in hands-free worked. The first try did not: the app was still
+showing the page from before the update, because the wake phrase keeps it alive
+when it is closed. It now moves to a new version after a minute away, unless
+something is half done (`lib/lazyFresh.ts`).
+
 ## Not checked
 
-- Saying these commands to the phone's real microphone. Everything after the
-  recogniser is checked (above); how well it hears these phrases is not.
+- Commands other than the flashlight, said to the phone's real microphone.
 - A signed-in account with a hosted model.
 - Finding a contact by name, and the permission question before it.
 - "Play some jazz" in a music app.

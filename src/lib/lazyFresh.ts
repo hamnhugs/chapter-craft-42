@@ -1,3 +1,4 @@
+import { appAudioBusy } from "@/lib/appAudio";
 import { createElement, lazy, useState, type ComponentProps, type ComponentType } from "react";
 
 // Each deploy renames every code chunk. A tab (or installed app window) left
@@ -71,8 +72,25 @@ export async function reloadIfNewBuild(): Promise<boolean> {
 }
 
 // How long the app must have been out of sight before coming back checks for
-// a new build. Short trips (a file picker, a glance at another app) skip it.
+// a new build. Shorter trips (a file picker, a glance at another app) skip it.
+// The Android app keeps its page alive behind the wake phrase, so closing and
+// opening it is only a short trip too: without this check it stayed on the old
+// version however often it was "restarted" (2026-12-28).
+const SHORT_MS = 60_000;
+/** After this long, whatever was half done is not being waited for. */
 const AWAY_MS = 10 * 60_000;
+
+/** Something a reload would lose or cut off: text being written, an open
+ *  dialog, a book being read aloud. */
+function midway(): boolean {
+  if (appAudioBusy() || document.querySelector('[role="dialog"],[role="alertdialog"]')) return true;
+  return Array.from(document.querySelectorAll<HTMLElement>('textarea,[contenteditable="true"]'))
+    .some((el) => !!(el instanceof HTMLTextAreaElement ? el.value : el.textContent)?.trim());
+}
+
+const lastReload = (): number => {
+  try { return Number(sessionStorage.getItem(RELOAD_KEY)) || 0; } catch { return 0; }
+};
 
 /**
  * Move onto a new build when the person comes back to the app, before they
@@ -90,7 +108,11 @@ export function refreshOnReturn(): () => void {
     }
     const away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
-    if (away >= AWAY_MS && holds === 0) void reloadIfNewBuild();
+    const free = () => holds === 0 && (away >= AWAY_MS || !midway());
+    if (away < SHORT_MS || !free() || Date.now() - lastReload() < RELOAD_GAP_MS) return;
+    // Asked again after the answer: they may have started something meanwhile,
+    // and then the next return will do.
+    void newBuildIsOut().then((out) => { if (out && free()) reloadNow(); });
   };
   document.addEventListener("visibilitychange", onVisibility);
   return () => document.removeEventListener("visibilitychange", onVisibility);

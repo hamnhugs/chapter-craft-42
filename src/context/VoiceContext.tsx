@@ -11,6 +11,7 @@ import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { isFinishedPhoneReflex, isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
 import { walk, walkCommand } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { holdReloads } from "@/lib/lazyFresh";
 import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
@@ -137,6 +138,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Hands busy, eyes on the pan: the screen stays on until the steps are over.
   const walking = useSyncExternalStore(walk.subscribe, walk.running, () => false);
   useWakeLock(walking);
+  // Nor may an update reload the page under a reply or the steps.
+  useEffect(() => (walking || isLoading ? holdReloads() : undefined), [walking, isLoading]);
 
   // Wake phrase (Android app): "activate hands free mode" was heard, on any
   // tab. The confirmation is spoken BEFORE start() so the session's first
