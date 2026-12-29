@@ -19,6 +19,10 @@ offered.
 - **Take me there.** A place named on a page becomes a card with the book and
   page on it. Tap it, or say "do it".
 
+- **Pulse the flashlight three times.** Up to ten, one a second (a fast strobe
+  can harm people with photosensitive epilepsy), then it is left as it was.
+  Programs written in Chat still cannot reach the phone.
+
 It never calls or sends anything. Calls, texts and calendar events open the
 phone's own screen, filled in, and you press the last button. The app has no
 permission to call or to send texts, and no Accessibility access.

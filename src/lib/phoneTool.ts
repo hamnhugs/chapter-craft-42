@@ -14,7 +14,7 @@
 
 import { shortTitle } from "@/lib/phone/shortTitle";
 import { askPhone, phoneLinked, type PhoneAnswer } from "@/lib/phone/phoneLink";
-import { askedFor, durationsIn, NOT_ASKED, phoneReflex, plainWords } from "@/lib/phone/phoneWords";
+import { askedFor, durationsIn, MAX_PULSES, NOT_ASKED, phoneReflex, plainWords } from "@/lib/phone/phoneWords";
 import { MAX_STEPS, sayLength, walk, type WalkPlan, type WalkStep } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
 import type { WidgetCardRecord } from "@/plugins/types";
@@ -35,7 +35,7 @@ export const PHONE_TOOL_DEFINITIONS = [
         "'open_app' (app: its name). 'directions' (to: a place or address; mode); 'take me there' means the place on the page. 'timer' (minutes and/or seconds; label). 'alarm' (time 'HH:MM' 24-hour; label; days for a repeating one). " +
         "'event' (title, start 'YYYY-MM-DDTHH:MM', end, place, notes): opens a filled-in calendar event the user saves. " +
         "'call' and 'text' (who: a contact's name or a number; message): open the phone's own screen filled in, and the USER presses call or send. " +
-        "'play' (query: a song, artist or playlist). 'media' (do: play, pause, next, previous) for whatever is playing. 'volume' (percent 0 to 100, or change like -15). 'flashlight' (on). 'show_alarms'. 'status' (battery, volume, what is on). " +
+        "'play' (query: a song, artist or playlist). 'media' (do: play, pause, next, previous) for whatever is playing. 'volume' (percent 0 to 100, or change like -15). 'flashlight' (on; or times, to pulse it). 'show_alarms'. 'status' (battery, volume, what is on). " +
         "'walk' guides the user through something to DO, hands-free: a recipe, exercise, stretch, meditation, repair or ritual. Give title and steps in order, each {say: one short spoken instruction, including its time if it has one, seconds: that same time}. The app then reads each step aloud, times it and moves on, and obeys 'next', 'again', 'pause' and 'how long' by itself (with the screen off too, in hands-free). For a page in a book, read the page first, keep its order, amounts and times, invent none, and pass book_id and page. " +
         "Use the user's own words for names and places. When a place, time or name comes from a book, a note or the web instead of from the user, pass it as it is, with book_id and page if it is from a book: the user then gets a card to tap, and the result says so.",
       parameters: {
@@ -63,6 +63,7 @@ export const PHONE_TOOL_DEFINITIONS = [
           percent: { type: "number", description: "volume: 0 to 100." },
           change: { type: "number", description: "volume: louder (+) or quieter (-) by this much." },
           on: { type: "boolean", description: "flashlight." },
+          times: { type: "number", description: `flashlight: pulse it this many times (1 to ${MAX_PULSES}), one a second. Leave out 'on'.` },
           steps: {
             type: "array",
             description: "walk: the steps, in order.",
@@ -165,12 +166,18 @@ export function phoneFields(action: string, a: Loose): Record<string, unknown> |
       const p = num(a.percent), c = num(a.change);
       return p !== undefined ? { percent: Math.round(Math.min(100, Math.max(0, p))) } : c !== undefined ? { change: Math.round(c) } : "percent, or change";
     }
-    case "flashlight": return typeof a.on === "boolean" ? { on: a.on } : "on: true or false";
+    case "flashlight": {
+      const times = num(a.times);
+      if (times !== undefined && times >= 1) return Math.round(times) <= MAX_PULSES ? { times: Math.round(times) } : `times: 1 to ${MAX_PULSES}`;
+      return typeof a.on === "boolean" ? { on: a.on } : "on: true or false, or times";
+    }
     default: return {};
   }
 }
 
 const OFFER_UNASKED: ReadonlySet<string> = new Set(["directions", "timer", "alarm", "event"]);
+
+const count = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
 /** What an offer would do: the line on its card, in this file's words. */
 function offerLine(action: string, f: Loose): { line: string; button: string } {
@@ -185,7 +192,7 @@ function offerLine(action: string, f: Loose): { line: string; button: string } {
     case "play": return { line: `Play ${f.query}?`, button: "Play" };
     case "media": return { line: ({ play: "Play the music?", pause: "Pause the music?", next: "Skip to the next one?", previous: "Go back one?" } as Record<string, string>)[f.do], button: "Yes" };
     case "volume": return { line: f.percent !== undefined ? `Volume to ${f.percent}%?` : f.change > 0 ? "Turn it up?" : "Turn it down?", button: "Yes" };
-    default: return { line: f.on ? "Flashlight on?" : "Flashlight off?", button: "Yes" };
+    default: return f.times ? { line: `Pulse the flashlight ${count(f.times)}?`, button: "Yes" } : { line: f.on ? "Flashlight on?" : "Flashlight off?", button: "Yes" };
   }
 }
 
@@ -206,7 +213,7 @@ function doneLine(action: string, f: Loose, r: PhoneAnswer): string {
     case "play": return screen(`Asked your music app for ${f.query}.`, `to play ${f.query}`);
     case "media": return ({ play: "Playing.", pause: "Paused.", next: "Next one.", previous: "Going back one." } as Record<string, string>)[f.do];
     case "volume": return `Volume ${r.now}%.`;
-    case "flashlight": return r.now ? "Flashlight on." : "Flashlight off.";
+    case "flashlight": return f.times ? `Pulsed the flashlight ${count(f.times)}.` : r.now ? "Flashlight on." : "Flashlight off.";
     case "show_alarms": return screen("Here are your alarms.", "to see your alarms");
     default: return `Battery ${r.battery}%${r.charging ? ", charging" : ""}. Volume ${r.volume}%.`;
   }
@@ -216,9 +223,30 @@ const undoOf = (action: string, r: PhoneAnswer): PhoneDoneData["undo"] =>
   action === "volume" && r.before !== r.now ? { action, fields: { percent: r.before } }
     : action === "flashlight" && r.before !== r.now ? { action, fields: { on: r.before } } : undefined;
 
+const PULSE_MS = 500;
+/** Blinks the light, then leaves it as it was found. The app only knows on and
+ *  off, so the rhythm is kept here. */
+async function pulse(times: number): Promise<PhoneAnswer> {
+  let before: unknown;
+  for (let i = 0; i < times * 2; i++) {
+    const answer = await askPhone("flashlight", { on: i % 2 === 0 });
+    if (!answer.ok) {
+      if (i) await askPhone("flashlight", { on: before === true });
+      return answer;
+    }
+    if (i === 0) {
+      before = answer.before;
+      if (before === true) await askPhone("flashlight", { on: false }).then(() => new Promise((r) => setTimeout(r, PULSE_MS))).then(() => askPhone("flashlight", { on: true }));
+    }
+    if (i < times * 2 - 1) await new Promise((r) => setTimeout(r, PULSE_MS));
+  }
+  if (before === true) await askPhone("flashlight", { on: true });
+  return { ok: true };
+}
+
 /** Does it, no questions. Callers have already settled who asked. */
 export async function doOnPhone(action: string, fields: Record<string, unknown>, source?: PhoneSource): Promise<{ answer: PhoneAnswer; line: string; widget: WidgetCardRecord }> {
-  const answer = await askPhone(action, fields);
+  const answer = action === "flashlight" && fields.times ? await pulse(Number(fields.times)) : await askPhone(action, fields);
   const choices = Array.isArray(answer.choices) ? answer.choices.map(String) : [];
   const line = answer.ok ? doneLine(action, fields, answer) : `${answer.error || "That didn't work."}${choices.length ? ` Which one: ${choices.join(", ")}?` : ""}`;
   wormGesture(answer.ok ? "present" : "oops");
