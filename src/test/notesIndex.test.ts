@@ -24,7 +24,7 @@ const note = (over: Partial<IndexNote>): IndexNote => ({
   locators: [{ chapter_id: "c36", char_start: 0, char_end: 40, page: 214, quote: "All visible objects, man, are but as pasteboard masks", book_title: "Moby-Dick" }],
   aliases: [],
   wiki_id: "w1",
-  created_at: "2026-10-01T00:00:00Z",
+  created_at: "2026-10-01T12:00:00Z",
   ...over,
 });
 const clean = (t: string, max: number) => t.slice(0, max);
@@ -48,7 +48,7 @@ describe("hooks", () => {
 describe("renderIndexLines", () => {
   it("prints ref, title, hook and anchor on one line", () => {
     const { lines } = renderIndexLines([note({})], 1000, clean);
-    expect(lines).toEqual([`- [1b2c3d4e] Pasteboard masks — Ahab's speech on fate vs will; your thesis (Moby-Dick, p. 214)`]);
+    expect(lines).toEqual([`- [1b2c3d4e] Pasteboard masks — Ahab's speech on fate vs will; your thesis (Moby-Dick, p. 214) · 2026-10-01`]);
   });
 
   it("falls back to the body when a note has no hook yet", () => {
