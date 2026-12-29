@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { AUTO_APPROVE, autoApproveOn } from "@/lib/foundryAuto";
 import { RUN_PROGRAM } from "@/lib/toolAvailability";
 import { programFingerprint, approveProgram, mirrorApprovedProgram } from "@/lib/programFoundry";
 import type { ProgramProposal } from "@/lib/chatTools";
@@ -63,7 +64,7 @@ const verdictLabel = (v?: ProgramProposal["verifier"]) => {
 };
 
 const ProgramApprovalCard: React.FC<{ proposal: ProgramProposal }> = ({ proposal }) => {
-  const [state, setState] = useState<"pending" | "approving" | "approved" | "rejected">("pending");
+  const [state, setState] = useState<"pending" | "approving" | "approved" | "rejected">(proposal.autoApproved ? "approved" : "pending");
   const [showCode, setShowCode] = useState(false);
   const [carryState, setCarryState] = useState(false);
   const { chatToolPermissions, setChatToolPermission, loaded: settingsLoaded } = useChatSettings();
@@ -78,7 +79,7 @@ const ProgramApprovalCard: React.FC<{ proposal: ProgramProposal }> = ({ proposal
   // state, so the choice only exists from v2 on.
   const carryChoice = proposal.manifest?.persist === true && proposal.version > 1;
 
-  const onApprove = async () => {
+  const onApprove = async (always = false) => {
     setState("approving");
     try {
       const fp = await programFingerprint(proposal.program_id);
@@ -100,6 +101,7 @@ const ProgramApprovalCard: React.FC<{ proposal: ProgramProposal }> = ({ proposal
         });
       } catch { /* the neuron mirror is best-effort */ }
 
+      if (always && settingsLoaded) setChatToolPermission(AUTO_APPROVE, true);
       let granted = false;
       if (!runOn && settingsLoaded) {
         try { setChatToolPermission(RUN_PROGRAM, true); granted = true; } catch { granted = false; }
@@ -186,9 +188,14 @@ const ProgramApprovalCard: React.FC<{ proposal: ProgramProposal }> = ({ proposal
       )}
       {state === "pending" && (
         <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={onApprove} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold">
+          <button onClick={() => void onApprove()} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold">
             Approve — let the AI run this on my VPS
           </button>
+          {settingsLoaded && !autoApproveOn(chatToolPermissions) && (
+            <button onClick={() => void onApprove(true)} className="px-3 py-1.5 rounded-lg border border-primary/60 text-primary text-xs font-bold">
+              Approve, and stop asking
+            </button>
+          )}
           <button onClick={onReject} className="px-3 py-1.5 rounded-lg bg-surface-container-highest text-on-surface-variant text-xs font-bold hover:text-destructive">
             Discard
           </button>
