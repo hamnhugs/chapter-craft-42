@@ -323,9 +323,15 @@ async function hydrateOne(book: BookDocument, signal?: AbortSignal): Promise<Boo
 
 export async function hydrateBooksForContext(
   ordered: BookDocument[],
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; onFailed?: (book: BookDocument) => void } = {},
 ): Promise<BookDocument[]> {
-  return Promise.all(ordered.map((b) => hydrateOne(b, opts.signal)));
+  // One book's failed download must not cost the others theirs. With
+  // `onFailed` the book comes back as its chapter map; without it, throws.
+  return Promise.all(ordered.map((b) => hydrateOne(b, opts.signal).catch((e) => {
+    if (!opts.onFailed || opts.signal?.aborted) throw e;
+    opts.onFailed(b);
+    return b;
+  })));
 }
 
 /** Rough char budget for a model, scaled down when its catalog declares a
@@ -465,6 +471,9 @@ export function buildBookContextBlock(
      *  Stage 1). Omitted/"full" serializes byte-for-byte what it always did —
      *  the same additive contract as offeredTools. */
     mode?: BookContextMode;
+    /** Books that ride as their chapter map whatever the mode, by id, with
+     *  the app's own sentence on why ("" = nothing to explain). */
+    mapOnly?: ReadonlyMap<string, string>;
   } = {},
   nonce: string = SESSION_BOOK_NONCE,
 ): { message: string | null; used: UsedBookContext[] } | null {
@@ -482,7 +491,7 @@ export function buildBookContextBlock(
   // chapter, or none at all. So a book rides catalog only when it HAS a
   // catalog; a book with no gists keeps its full-text tier, and the picker
   // nudges the user to generate one.
-  const ridesCatalog = (b: BookDocument) => wantCatalog && bookHasCatalog(b);
+  const ridesCatalog = (b: BookDocument) => !!opts.mapOnly?.has(b.id) || (wantCatalog && bookHasCatalog(b));
   const anyFullText = books.some((b) => !ridesCatalog(b));
   // Budgets follow what is actually being serialized. All-catalog keeps the
   // small catalog budgets (byte-identical to the configuration E2 measured);
@@ -571,7 +580,7 @@ export function buildBookContextBlock(
       // finding).
       used.push({ id: book.id, title: (book.title || "Untitled").slice(0, 120), state: "catalog", chaptersSent: listed, chaptersTotal });
       sections.push(
-        `### Book ${sections.length + 1}: "${title}" (book_id: ${book.id}, ${chaptersTotal} chapters — CATALOG: chapter map with one-line summaries, no text)${paperNote(book)}\n` +
+        `### Book ${sections.length + 1}: "${title}" (book_id: ${book.id}, ${chaptersTotal} chapters — CATALOG: chapter map with one-line summaries, no text)${paperNote(book)}${opts.mapOnly?.get(book.id) ? `\n${opts.mapOnly.get(book.id)}` : ""}\n` +
         fenced(body, nonce)
       );
       continue;

@@ -44,9 +44,10 @@ import { computeCacheBreakpoints } from "@/lib/cacheLayout";
 import { makeCatalogEnqueuer } from "@/lib/catalogJobs";
 import {
   bookContextStore, selectContextBooks, hydrateBooksForContext, resolveLoadedFocus, lastSentFocus,
-  buildBookContextBlock, bookContextCharBudget, resolveBookContextMode, bookHasCatalog, type UsedBookContext,
+  buildBookContextBlock, bookContextCharBudget, resolveBookContextMode, bookHasCatalog, isEmptySelection, type UsedBookContext,
   type BookContextMode,
 } from "@/lib/chatBooks";
+import { blankBooks, discussedSelection, focusExtras, TEXT_IS_BLANK, TEXT_NOT_FETCHED, waitForLibrary } from "@/lib/loadedBooks";
 import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { NotSetUpError, openSetup } from "@/lib/setupNav";
@@ -472,7 +473,7 @@ function loadRollingSummary(uid: string): RollingSummary {
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const {
-    books, activeBookId, activeWiki, activeWikiId, activeWikis, wikis, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
+    books: booksNow, activeBookId: activeBookIdNow, activeWiki, activeWikiId, activeWikis, wikis, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
     // The library agent's seams (docs/library-agent.md §2.1): live readers
     // and AppContext's own mutators — a tool never writes the database or a
     // focus layer itself.
@@ -1044,14 +1045,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new NotSetUpError();
       }
 
-      // The book the prompt calls "active" is Chat's FOCUS book, derived
-      // (counselFocus.focusBookId): the reader's book only when nothing is
-      // loaded or it is a member of the effective selection. A shelf load
-      // therefore drops a non-member reader book from the prompt, the tool
-      // scope and the chips together — the composition report 1 described.
       bookContextStore.init(userIdRef.current);
-      const focusId = focusBookId(books, bookContextStore.get(), activeBookId ?? null);
-      const selectedBook = books.find((b) => b.id === focusId);
       // Uploaded images that were registered in the library carry a ref —
       // attach those to the user message so (a) the bubble renders them
       // durably and (b) every future history rebuild can re-annotate the ids.
@@ -1060,7 +1054,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .filter((r): r is ChatImageRef => !!r);
       const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
       setMessages((prev) => [...prev, userMsg]);
-      const saved = persistMessage(userMsg.id!, "user", trimmed, activeBookId, uploadRefs.length > 0 ? uploadRefs : undefined);
+      const saved = persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
@@ -1072,6 +1066,23 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       turnRef.current = thisTurn;
 
       setIsLoading(true);
+
+      // The library as it is NOW, not as it was when this callback was made:
+      // a question asked while it is still downloading waits for it, and a
+      // book opened a moment ago counts.
+      await waitForLibrary(bookContextStore.get(), turnSignal);
+      const books = getBooks();
+      const activeBookId = getActiveBookId();
+      if (books.length === 0 && !isEmptySelection(bookContextStore.get())) {
+        toast.error("Your library hasn't loaded, so Chat can't see the loaded books. Check the connection and try again.");
+      }
+      // The book the prompt calls "active" is Chat's FOCUS book, derived
+      // (counselFocus.focusBookId): the reader's book only when nothing is
+      // loaded or it is a member of the effective selection. A shelf load
+      // therefore drops a non-member reader book from the prompt, the tool
+      // scope and the chips together — the composition report 1 described.
+      const focusId = focusBookId(books, bookContextStore.get(), activeBookId);
+      const selectedBook = books.find((b) => b.id === focusId);
 
       const hasUploads = !!opts?.images && opts.images.length > 0;
       // Durable image handles: any message carrying image refs (user uploads
@@ -1300,12 +1311,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // a send that actually goes out.
       let loadedFocus: LoadedFocus | null = null;
       if (!preflightBlocked) {
-        const lf = resolveLoadedFocus(books, bookContextStore.get(), activeBookId ?? null, getShelves());
+        const lf = resolveLoadedFocus(books, discussedSelection(bookContextStore.get(), activeBookId).sel, activeBookId, getShelves());
         const label = lf.sig === "none" ? "" : loadedFocusLabel(lf);
         const before = lastSentFocus.read(userIdRef.current);
-        const switched = !!before && before.sig !== lf.sig && historySource.length > 1;
+        const switched = !!before && before.sig !== lf.sig && before.label !== label && historySource.length > 1;
         loadedFocus = lf.titles.length > 0 || switched
-          ? { shelfName: lf.shelfName, titles: lf.titles, notLoaded: lf.notLoaded, ...(switched ? { replaced: before!.label } : {}) }
+          ? { shelfName: lf.shelfName, titles: lf.titles, notLoaded: lf.notLoaded, ...focusExtras(books, bookContextStore.get(), activeBookId), ...(switched ? { replaced: before!.label } : {}) }
           : null;
         lastSentFocus.write(userIdRef.current, { sig: lf.sig, label });
       }
@@ -1344,7 +1355,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Same selection the book block is built from below; a book whose
         // block fails to hydrate still has `get_book` for its chapter ids.
         booksInContext: offeredNames.has("get_book")
-          ? selectContextBooks(books, bookContextStore.get(), activeBookId ?? null).map((b) => b.id)
+          ? selectContextBooks(books, discussedSelection(bookContextStore.get(), activeBookId).sel, activeBookId).map((b) => b.id)
           : [],
         loadedFocus,
       });
@@ -1594,6 +1605,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           bookCtxMode = "full";
         }
       }
+      // The book open in the reader, when nothing is hand-picked: the screen
+      // names it as the book being discussed, so it rides too, as its chapter
+      // map (the text is read on demand, so an open book costs a map, not a
+      // book, on every message).
+      const mapOnly = new Map<string, string>();
+      if (contextBooks.length === 0) {
+        contextBooks = selectContextBooks(books, discussedSelection(bookSelection, activeBookId).sel, activeBookId);
+        for (const b of contextBooks) mapOnly.set(b.id, "");
+      }
       // Stopped or taken back while notes were being looked up.
       if (turnSignal.aborted) {
         setMessages((prev) => prev.filter((m) => m.id !== assistantId));
@@ -1611,14 +1631,23 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // only when EVERY selected book has a catalog keeps the win where
           // it was measured and never starves the text tier.
           const needsText = bookCtxMode !== "catalog" || !contextBooks.every(bookHasCatalog);
-          const hydrated = needsText
-            ? await hydrateBooksForContext(contextBooks, { signal: turnSignal })
+          const failed: string[] = [];
+          const hydrated = needsText && mapOnly.size === 0
+            ? await hydrateBooksForContext(contextBooks, {
+                signal: turnSignal,
+                onFailed: (b) => { failed.push(b.title || "Untitled"); mapOnly.set(b.id, TEXT_NOT_FETCHED); },
+              })
             : contextBooks;
+          if (needsText && hydrated !== contextBooks) {
+            for (const b of blankBooks(hydrated)) if (!mapOnly.has(b.id) && !(bookCtxMode === "catalog" && bookHasCatalog(b))) mapOnly.set(b.id, TEXT_IS_BLANK);
+          }
+          if (failed.length > 0) toast.error(`Couldn't download the text of ${failed.map((t) => `“${t}”`).join(", ")}. Chat has the chapter list and will try again as it reads.`);
           bookBlock = buildBookContextBlock(hydrated, {
             voiceMode: isVoice,
             offeredTools: [...offeredNames],
             totalCharBudget: bookContextCharBudget(model),
             mode: bookCtxMode,
+            mapOnly,
           });
         } catch (e) {
           if (turnSignal.aborted) {
@@ -1676,7 +1705,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // What this request is made of, for the meter above the composer.
       const sentSizes = {
         total: charsOf(workingMessages),
-        books: bookBlock?.message.length ?? 0,
+        books: bookBlock?.message?.length ?? 0, // null when no loaded book has chapters
         rules: systemPrompt.length + (turnPromptBlock?.length ?? 0) + (toolDefs ? JSON.stringify(toolDefs).length : 0),
         pinned: focusBlock?.message.length ?? 0,
         notes: turnContextSuffix.length,
@@ -2773,7 +2802,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // foundryReady are the raw inputs computeToolGates now takes (it draws the
     // opt-in and availability distinction itself, so the pre-combined
     // forgeEnabled/runEnabled are no longer read here).
-    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, books, activeBookId, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
+    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, booksNow, activeBookIdNow, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
       getBooks, getActiveBookId, getShelves, multiShelf, createShelf, renameShelf, deleteShelf, setBookShelfMembership, addBook, addChapters, removeBook, loadFocus, enqueueCatalog, trashAvailable, refreshTrash, restoreBook, setActiveTab, openNotebook]
   );
 
