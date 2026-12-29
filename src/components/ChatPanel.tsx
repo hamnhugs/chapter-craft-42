@@ -15,6 +15,7 @@ import { LensImageFrame, MemoryChips } from "@/components/MemoryLensStrip";
 import ToolApprovalCard from "@/components/ToolApprovalCard";
 import ProgramApprovalCard from "@/components/ProgramApprovalCard";
 import { Loader2, BookmarkPlus } from "lucide-react";
+import { holdReloads } from "@/lib/lazyFresh";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { isToolBlocked } from "@/lib/leanMode";
 import { TOOL_PERMISSION } from "@/lib/toolPermissions";
@@ -145,6 +146,8 @@ const ChatPanel: React.FC = () => {
   }, []);
   // Pending image attachments for the next send (composer-local).
   const [pendingImages, setPendingImages] = useState<PendingChatImage[]>([]);
+  const picturesWaiting = pendingImages.length > 0;
+  useEffect(() => (picturesWaiting ? holdReloads() : undefined), [picturesWaiting]); // an update must not drop them
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Storage uploads start at ATTACH time (standard chat-app pattern) so the
   // file is usually already durable by the time the user hits send. Keyed by
