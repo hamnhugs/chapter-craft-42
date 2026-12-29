@@ -62,7 +62,6 @@ class MainActivity : Activity() {
         // shrinking viewport, as in Chrome).
         WindowCompat.setDecorFitsSystemWindows(window, false)
         root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F172A")) }
-        WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = false
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout(),
@@ -72,6 +71,9 @@ class MainActivity : Activity() {
         }
 
         setContentView(root)
+        // Only after setContentView: before it the window has no decor view, and
+        // asking for its insets controller crashes the launch (seen on Android 16).
+        WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = false
         handleIntent(intent)
         WebHost.attach(this, savedInstanceState)
     }
