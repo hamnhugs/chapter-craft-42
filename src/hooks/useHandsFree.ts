@@ -5,7 +5,8 @@ import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeSt
 import { holdReloads } from "@/lib/lazyFresh";
 import { isNativeShell, nativeHandsFree, onNative, wakePhraseEnabled } from "@/lib/nativeShell";
 import { listenForTurn, type TurnListener } from "@/lib/turnListener";
-import { turnWaitMs, wordsAfter } from "@/lib/turnEnd";
+import { guessTurn, turnWaitMs, wordsAfter } from "@/lib/turnEnd";
+import { voiceLog } from "@/lib/voiceLog";
 import { voicePrefs } from "@/lib/voicePrefs";
 import { checkMic, sayMicRefused, type MicAnswer, type MicCheck } from "@/lib/handsFreeMic";
 import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
@@ -36,6 +37,12 @@ import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
 //     now stays open for a few seconds of "thinking"; carry on talking and the
 //     message is taken back and sent again whole. Each time that happens the
 //     session waits longer, because it has just met a slower speaker.
+//   • NOTHING HEARD IS DROPPED: closing the mic always goes through a step that
+//     asks what it had heard. After those few seconds it stays open for as long
+//     as the reply takes; what is said then is the NEXT message (queuedRef). A
+//     hidden page or a sound in the app sends a whole sentence at once and keeps
+//     half of one for later (heldRef). Switching off hands the words back
+//     (onLeftover). docs/hands-free-send/README.md.
 //   • IT OUTLIVES THE CHAT SCREEN: the session belongs to VoiceProvider
 //     (context/VoiceContext.tsx), above the tabs. It used to live in ChatPanel,
 //     so the AI opening a notebook unmounted it and killed the conversation.
@@ -92,6 +99,8 @@ interface UseHandsFreeOpts {
    *  True = it is gone, send the whole message again; false = it had already
    *  done something, so it stays and only the rest is sent. */
   takeBack?: () => boolean;
+  /** Hands-free was switched off with these words heard and not sent. */
+  onLeftover?: (text: string) => void;
   /** Speak the reply; onDone settles exactly once on every terminal path. */
   speak: (text: string, opts?: { onDone?: (r: { reason: SpeakEndReason }) => void }) => void;
   /** Stop any in-flight speech (settles its session "stopped"). */
@@ -117,6 +126,8 @@ const LEARN_STEP = 1.3;           // carried on after a send: wait this much lon
 const LEARN_MAX = 2;              // …up to this
 const VERIFY_GIVE_UP_MS = 4000;   // barge-in: no words by now = a cough, carry on talking
 const RELOAD_AFTER_MS = 15_000;   // let the goodbye finish before a waiting reload
+const TALKING_MAX_MS = 10_000;    // a reply waits this long at most for someone still talking
+const HELD_MAX_MS = 5 * 60_000;   // half a sentence kept longer than this is no longer being said
 const SILENCE_STOP_MS = 5 * 60_000; // hands-free ends itself after this much total quiet
 
 const UA = typeof navigator !== "undefined" ? navigator.userAgent : "";
@@ -183,6 +194,8 @@ export interface HandsFreeController {
   release: (say: string) => void;
   stop: () => void;
   toggle: () => void;
+  /** Send what has been heard, without waiting for quiet. */
+  sendNow: () => void;
 }
 
 export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
@@ -215,6 +228,11 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const fullRef = useRef("");
   const keptRef = useRef<string | null>(null);
   const learnedRef = useRef(1);
+  /** Past the carry-on seconds: what the open mic hears is the next message. */
+  const queueingRef = useRef(false);
+  const queuedRef = useRef("");
+  /** Half a sentence, from a mic that had to close (page hidden, sound). */
+  const heldRef = useRef<{ text: string; at: number } | null>(null);
   /** A session started mid-reply (startHeld): its mic check, and the way on. */
   const micCheckRef = useRef<MicCheck | null>(null);
   const releaseRef = useRef<((say: string) => void) | null>(null);
@@ -246,7 +264,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const handleUtteranceRef = useRef<(t: string) => void>(() => {});
   const startRef = useRef<() => void>(() => {});
   const stopAllRef = useRef<() => void>(() => {});
-  const openRecognizerRef = useRef<(onText: (text: string) => void, giveUpMs?: number, onMore?: () => void) => boolean>(() => false);
+  const openRecognizerRef = useRef<(onText: (text: string) => void, giveUpMs?: number, onMore?: () => void, soFar?: string) => boolean>(() => false);
 
   const setFsm = useCallback((s: HandsFreeState) => {
     stateRef.current = s;
@@ -258,9 +276,34 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const teardownRecognition = useCallback(() => {
     if (carryOnRef.current) { window.clearTimeout(carryOnRef.current); carryOnRef.current = null; }
     sentRef.current = null;
+    queueingRef.current = false;
     recRef.current?.cancel();
     recRef.current = null;
   }, []);
+
+  /** What the open mic has heard that is in no message yet. */
+  const unsent = useCallback((): string => {
+    const text = recRef.current?.text() ?? "";
+    const already = sentRef.current !== null ? fullRef.current : keptRef.current;
+    return text && already ? wordsAfter(text, already) : text;
+  }, []);
+
+  /** Close the mic because something other than the speaker says so (the page
+   *  is hidden, a sound starts), without losing what it had heard. */
+  const closeMic = useCallback((why: string) => {
+    const rest = unsent();
+    teardownRecognition();
+    setInterim("");
+    if (!rest) return;
+    if (busyRef.current) { queuedRef.current = rest; voiceLog("kept for the next message", why, rest); return; }
+    if (guessTurn(rest) === "unfinished") {
+      heldRef.current = { text: rest, at: Date.now() };
+      voiceLog("half a sentence kept", why, rest);
+    } else {
+      voiceLog("sent early", why, rest);
+      handleUtteranceRef.current(rest);
+    }
+  }, [teardownRecognition, unsent]);
 
   // ---- Barge-in VAD lifecycle -------------------------------------------
   const destroyVad = useCallback(() => {
@@ -316,16 +359,25 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   /** Listen for one turn; `onText` receives all of it ("" when nobody spoke)
    *  once the speaker is finished. Used for normal listening AND barge-in
    *  verification. */
-  const openRecognizer = useCallback((onText: (text: string) => void, giveUpMs?: number, onMore?: () => void): boolean => {
+  const openRecognizer = useCallback((onText: (text: string) => void, giveUpMs?: number, onMore?: () => void, soFar?: string): boolean => {
     if (!SR || recRef.current) return false;
     setInterim("");
+    /** The words that are new: all of them, or those after the message sent. */
+    const fresh = (text: string) => (queueingRef.current ? wordsAfter(text, fullRef.current) : text);
     const listener = listenForTurn({
       SR,
-      waitMs: (text) =>
-        isStopHandsFreeCommand(text) || optsRef.current.isCommand?.(text)
+      waitMs: (all) => {
+        const text = fresh(all);
+        return isStopHandsFreeCommand(text) || optsRef.current.isCommand?.(text)
           ? COMMAND_WAIT_MS
-          : turnWaitMs(text, voicePrefs.get().patience, learnedRef.current),
-      processLocally: localAsrAvailable,
+          : turnWaitMs(text, voicePrefs.get().patience, learnedRef.current);
+      },
+      processLocally: () => localAsrAvailable,
+      soFar,
+      onStall: (opened) => {
+        voiceLog("recogniser stopped answering, replaced", opened ? "silent" : "never opened");
+        localAsrAvailable = false; // if it was the on-device one, use the other
+      },
       repeats: IS_ANDROID_WEB,
       continuous: !IS_IOS,
       native: isNativeShell,
@@ -335,9 +387,16 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       onMore,
       onText: (text) => {
         lastActivityRef.current = Date.now();
-        setInterim(text);
+        setInterim(fresh(text));
       },
       onError: (error) => {
+        voiceLog("mic error", error);
+        // The on-device engine can say it is ready and then refuse. The usual
+        // one still works, and the listener is about to be opened again.
+        if (localAsrAvailable && error !== "not-allowed" && error !== "audio-capture") {
+          localAsrAvailable = false;
+          return;
+        }
         if (error === "audio-capture") return; // the mic is briefly elsewhere; retried
         if (error === "not-allowed" || error === "service-not-allowed") {
           stopAllRef.current();
@@ -365,14 +424,29 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (recRef.current) return; // already listening (or a verifier is closing)
     const openedAt = Date.now();
     keptRef.current = null;
+    const held = heldRef.current;
+    heldRef.current = null;
+    const soFar = held && openedAt - held.at < HELD_MAX_MS ? held.text : undefined;
+    if (held && !soFar) optsRef.current.onLeftover?.(held.text);
     openRecognizer((text) => {
       if (!activeRef.current) { setFsm("idle"); return; }
+      if (text && busyRef.current && queueingRef.current) {
+        // Said while the reply is being worked out: the next message, unless
+        // it is "stop hands-free", which never waits.
+        const rest = wordsAfter(text, fullRef.current);
+        if (isStopHandsFreeCommand(rest)) { handleUtteranceRef.current(rest); return; }
+        queuedRef.current = rest;
+        setInterim(rest);
+        voiceLog("heard while thinking, sent next", "", rest);
+        return;
+      }
       if (text) {
         // Carried on after a turn that could not be taken back: only the rest.
         fullRef.current = text;
         handleUtteranceRef.current((keptRef.current && wordsAfter(text, keptRef.current)) || text);
       } else if (!busyRef.current) scheduleListenRef.current(Date.now() - openedAt < 400 ? DEAD_MIC_RETRY_MS : 0); // no speech — keep listening
     }, undefined, () => {
+      if (queueingRef.current) return; // the next message: this turn goes on
       // More words, just after a send: the sentence was not over.
       if (carryOnRef.current) { window.clearTimeout(carryOnRef.current); carryOnRef.current = null; }
       turnRef.current += 1; // the turn in progress must not speak
@@ -381,7 +455,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       sentRef.current = null;
       busyRef.current = false;
       setFsm("listening");
-    });
+    }, soFar);
   }, [openRecognizer, setFsm]);
 
   /** Open the mic after `delayMs`, deferring in LISTEN_RETRY_MS steps while
@@ -393,6 +467,9 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     const attempt = () => {
       cooldownRef.current = null;
       if (!activeRef.current || busyRef.current) return;
+      // A hidden tab's recogniser is ended at once by the browser. Coming back
+      // to the page opens the mic.
+      if (document.hidden && !isNativeShell) return;
       if (recRef.current) {
         cooldownRef.current = window.setTimeout(attempt, LISTEN_RETRY_MS);
         return;
@@ -428,13 +505,12 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   useEffect(() => onAppAudio((busy) => {
     if (!busy || !activeRef.current) return;
     if (busyRef.current) {
-      if (sentRef.current !== null) teardownRecognition(); // or the mic hears it as "more"
+      if (sentRef.current !== null) closeMic("sound"); // or the mic hears it as "more"
       return;
     }
-    teardownRecognition();
-    setInterim("");
-    scheduleListenRef.current(0);
-  }), [teardownRecognition]);
+    closeMic("sound");
+    if (!busyRef.current) scheduleListenRef.current(0);
+  }), [closeMic]);
 
   // ---- One full turn: send → speak (interruptible) → resume -------------
   /** `given`: a reply already on its way (startHeld), so nothing is sent. */
@@ -446,6 +522,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     // because they may not be looking; stopAll leaves the voice alone.
     if (isStopHandsFreeCommand(text)) {
       const speakFn = optsRef.current.speak;
+      teardownRecognition(); // its last words were the command, not a message
       stopAllRef.current();
       try { speakFn?.(offNotice(HANDS_FREE_OFF_NOTICE)); } catch { /* no-op */ }
       return;
@@ -457,18 +534,32 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     // stays open a little, in case the sentence was not finished.
     if (recRef.current && !optsRef.current.isCommand?.(text)) {
       sentRef.current = text;
-      const close = () => {
+      // From then on new words are a new message, and the mic stays open for
+      // them: a reply that uses tools can take half a minute.
+      const queueFromHere = () => {
         carryOnRef.current = null;
         // The app is mid-word (it reports whole stretches): wait for it.
-        if (recRef.current?.hearing()) carryOnRef.current = window.setTimeout(close, 900);
-        else teardownRecognition();
+        if (recRef.current?.hearing()) carryOnRef.current = window.setTimeout(queueFromHere, 900);
+        else queueingRef.current = true;
       };
       if (carryOnRef.current) window.clearTimeout(carryOnRef.current);
-      carryOnRef.current = window.setTimeout(close, CARRY_ON_MS);
+      carryOnRef.current = window.setTimeout(queueFromHere, CARRY_ON_MS);
     } else {
       teardownRecognition();
     }
     setFsm("thinking");
+    /** Before any sound: let whoever is talking finish, and keep it. False =
+     *  this turn is over (stopped, or carried on from). */
+    const quietMic = async (): Promise<boolean> => {
+      const mine = () => activeRef.current && gen === generationRef.current && turn === turnRef.current;
+      const until = Date.now() + TALKING_MAX_MS;
+      while (mine() && Date.now() < until && (recRef.current?.hearing() || recRef.current?.settling())) {
+        await new Promise((r) => window.setTimeout(r, 150));
+      }
+      if (!mine()) return false;
+      if (recRef.current) closeMic("reply");
+      return true;
+    };
     let pendingBargeText: string | null = null;
     // Set by the model (change_modes) during this turn: close the session
     // AFTER the reply has played, so its goodbye is heard and never cut off.
@@ -482,8 +573,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       // and ON again while the model was thinking — activeRef is true again,
       // but this turn belongs to the dead session and must not speak its
       // stale reply over the new session's open mic.
-      if (!activeRef.current || gen !== generationRef.current || turn !== turnRef.current) return;
-      teardownRecognition(); // about to make a sound
+      if (!(await quietMic())) return;
       if (reply && reply.trim()) {
         setFsm("speaking");
         await new Promise<void>((resolve) => {
@@ -553,7 +643,8 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
           optsRef.current.speak(reply, { onDone: () => finish() });
         });
       }
-    } catch {
+    } catch (e) {
+      voiceLog("the turn failed", e instanceof Error ? e.name : "error");
       // sendMessage's toast covers sighted use, but in hands-free the user may
       // not be looking at the screen — a swallowed failure here was pure
       // silence (mic reopens, nothing acknowledges the lost turn). Speak a
@@ -563,8 +654,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       // listening handoff — no timer, no new exit from "speaking". The
       // generation check mirrors the reply path: a turn orphaned by stopAll
       // must never speak over a newer session's open mic.
-      if (activeRef.current && gen === generationRef.current && turn === turnRef.current) {
-        teardownRecognition();
+      if (await quietMic()) {
         setFsm("speaking");
         await new Promise<void>((resolve) => {
           optsRef.current.speak(
@@ -586,10 +676,12 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
           // finished (or was cut short) — close the mic for good. This wins
           // over a barge-in: the user asked to stop.
           stopAllRef.current();
-        } else if (pendingBargeText) {
-          // Verified interruption — the user already spoke; treat it as the
-          // next turn immediately (no cooldown: they're mid-thought).
-          const t = pendingBargeText;
+        } else if (pendingBargeText || queuedRef.current) {
+          // Already said, during the reply (a verified interruption) or while
+          // it was being worked out: the next turn, at once (no cooldown:
+          // they're mid-thought).
+          const t = [queuedRef.current, pendingBargeText].filter(Boolean).join(" ");
+          queuedRef.current = "";
           void Promise.resolve().then(() => { if (activeRef.current) handleUtteranceRef.current(t); });
         } else {
           // Cooldown starts from the REAL end of audio (onDone), and
@@ -600,9 +692,15 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         }
       }
     }
-  }, [teardownRecognition, setFsm]);
+  }, [teardownRecognition, closeMic, setFsm]);
 
   const stopAll = useCallback(() => {
+    // Heard, and in no message: the pause after it was still running, or it
+    // was waiting for the reply to end. Not sent unasked, but not lost.
+    const leftover = [heldRef.current?.text, queuedRef.current && !unsent() ? queuedRef.current : unsent()].filter(Boolean).join(" ");
+    heldRef.current = null;
+    queuedRef.current = "";
+    if (leftover && activeRef.current) { voiceLog("switched off with words unsent", "", leftover); optsRef.current.onLeftover?.(leftover); }
     generationRef.current += 1; // orphan any in-flight turn (see handleUtterance)
     const wasVerifying = verifyingRef.current;
     activeRef.current = false;
@@ -630,7 +728,11 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (isNativeShell) nativeHandsFree.stop(); // releases the app's mic service
     try { wakeLockRef.current?.release?.(); } catch { /* no-op */ }
     wakeLockRef.current = null;
-  }, [teardownRecognition, destroyVad, setFsm]);
+  }, [teardownRecognition, unsent, destroyVad, setFsm]);
+
+  const sendNow = useCallback(() => {
+    if (activeRef.current) recRef.current?.flush();
+  }, []);
 
   // Keep callback refs current.
   useEffect(() => { startListeningRef.current = startListening; }, [startListening]);
@@ -741,7 +843,10 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       if (!activeRef.current) return;
       if (document.hidden) {
         const wasVerifying = verifyingRef.current;
-        teardownRecognition();
+        // Barge-in had already heard words: they are the interruption.
+        if (wasVerifying && recRef.current?.text()) { recRef.current.flush(); return; }
+        if (wasVerifying) teardownRecognition();
+        else closeMic("hidden");
         if (wasVerifying) {
           // The verify recognizer died with its onText callback — recover by
           // hand or the reply stays paused and busyRef never clears: audio
@@ -758,7 +863,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [teardownRecognition]);
+  }, [teardownRecognition, closeMic]);
 
   // The Stop button on the app's notification.
   useEffect(() => onNative("handsfree-stop", () => {
@@ -768,5 +873,5 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   // Cleanup on unmount.
   useEffect(() => () => { stopAllRef.current(); }, []);
 
-  return { supported, active, state, interim, start, startHeld, release, stop: stopAll, toggle };
+  return { supported, active, state, interim, start, startHeld, release, stop: stopAll, toggle, sendNow };
 }

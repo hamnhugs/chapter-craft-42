@@ -154,7 +154,9 @@ describe("send", () => {
     // A disabled button still occupies the corner the thumb reaches for. The
     // guard must be a render condition, not a `disabled` prop.
     expect(CHAT_PANEL).toContain("canSend ? (");
-    expect(CHAT_PANEL).toMatch(/const canSend = !!input\.trim\(\) \|\| pendingImages\.length > 0/);
+    expect(CHAT_PANEL).toMatch(/const typedSomething = !!input\.trim\(\) \|\| pendingImages\.length > 0/);
+    // Or when hands-free has heard words and is waiting for a pause.
+    expect(CHAT_PANEL).toContain("const canSend = typedSomething || canSendHeard");
   });
 
   it("shares one row with mic and hands-free, hit regions never overlapping", () => {

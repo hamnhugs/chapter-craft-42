@@ -91,6 +91,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // endSession lets Chat close hands-free when asked to (change_modes).
     onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
     takeBack: takeBackTurn,
+    onLeftover: (text) => toast("Hands-free is off. This was not sent:", {
+      description: `“${text}”`,
+      duration: 20_000,
+      action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
+    }),
     localCommand: obey,
     isCommand: (text) => parseModeCommand(text, true) !== null || readNav(text) !== null,
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).

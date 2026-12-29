@@ -34,7 +34,7 @@ const TEXT_CALL_NOTE: string = (NOTE_DECL.match(/"([^"]*)"/g) || []).map((s) => 
 /** Index of the send path's single roster computation. */
 const sendGatesAt = CTX.indexOf("const turnGates = computeToolGates({");
 /** Index of the prompt build. */
-const promptAt = CTX.indexOf("await buildChatSystemPrompt({");
+const promptAt = CTX.indexOf("await within(buildChatSystemPrompt({");
 /** Index of the salvage pass. Hoisted to module scope because two describe
  *  blocks below slice around it. */
 const scanAt = CTX.indexOf("scanTextForToolCalls(rawIterText, offeredNames, {");

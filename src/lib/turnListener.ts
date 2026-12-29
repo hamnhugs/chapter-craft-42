@@ -33,8 +33,13 @@ export interface TurnListenerOpts {
   onMore?: () => void;
   /** Stop waiting for a first word after this long (barge-in checks). */
   giveUpMs?: number;
-  /** On-device recognition, where the browser has it. */
-  processLocally?: boolean;
+  /** On-device recognition, where the browser has it. Asked at every open, so
+   *  it can be given up on in the middle of a turn. */
+  processLocally?: () => boolean;
+  /** Words kept from a turn that had to close its mic halfway. */
+  soFar?: string;
+  /** A recogniser stopped answering and was replaced. */
+  onStall?: (opened: boolean) => void;
   /** Android Chrome re-sends the whole phrase as new results. */
   repeats?: boolean;
   /** False where `continuous` cannot be trusted (iOS). */
@@ -50,6 +55,12 @@ export interface TurnListener {
   hearing: () => boolean;
   /** The patience setting changed: time the pause now running again. */
   recheck: () => void;
+  /** Everything heard in this turn, sent or not. "" for only "um". */
+  text: () => string;
+  /** Words have been heard and the wait after them is still running. */
+  settling: () => boolean;
+  /** Do not wait for quiet: the turn is over now. */
+  flush: () => void;
 }
 
 /** The app reports a stretch of speech once its own pause has passed
@@ -69,6 +80,16 @@ const FIRST_WORDS_MS = 2500;
  *  it. Let them in before deciding the speaker has finished. */
 const LATE_MS = 250;
 const MAX_DEAD_SESSIONS = 3;
+/** Android often refuses a recogniser opened the instant another closed, or
+ *  closes it at once. Three tries in the same millisecond are one try. */
+const DEAD_RETRY_MS = 300;
+/** A browser is meant to end a silent recogniser itself. Sometimes it neither
+ *  ends nor hears anything again, and shows as listening forever. */
+const STALL_MS = 45_000;
+/** Starting takes well under a second once the mic has been allowed. Before
+ *  that the permission question may be on screen, so there is no limit. */
+const START_MS = 6000;
+let everOpened = false;
 
 const join = (a: string, b: string) => `${a} ${b}`.replace(/\s+/g, " ").trim();
 
@@ -90,7 +111,7 @@ export function foldTranscript(soFar: string, next: string, repeats: boolean): s
 export function listenForTurn(o: TurnListenerOpts): TurnListener {
   let rec: any = null;
   let over = false;
-  let committed = ""; // words from recognisers that have already closed
+  let committed = o.soFar?.trim() || ""; // words from recognisers that have already closed
   let session = "";   // words from the open one
   let liveWords = false; // the last result still had unsettled words
   let speaking = false; // the app: a voice is going, words not in yet
@@ -101,15 +122,18 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
   let notBefore = 0; // no verdict before this, whatever the words say
   let sent: string | null = null; // what onDone was given, while the mic stays open
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let stall: ReturnType<typeof setTimeout> | null = null;
+  let flushing = false; // the app was asked for its last words, to send at once
 
   const full = () => foldTranscript(committed, session, !!o.repeats);
   const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
 
   const release = () => {
+    if (stall) { clearTimeout(stall); stall = null; }
     const r = rec;
     rec = null;
     if (!r) return;
-    r.onstart = r.onresult = r.onerror = r.onend = r.onspeechstart = r.onspeechend = null;
+    r.onstart = r.onresult = r.onerror = r.onend = r.onspeechstart = r.onspeechend = r.onaudiostart = r.onsoundstart = null;
     try { if (r.abort) r.abort(); else r.stop(); } catch { /* already closed */ }
   };
 
@@ -150,8 +174,20 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     }, due - Date.now());
   };
 
+  /** Any sign of life from the recogniser puts this off. */
+  const watch = (r: any, ms: number) => {
+    if (stall) clearTimeout(stall);
+    stall = setTimeout(() => {
+      if (rec !== r || over) return;
+      const opened = ms === STALL_MS;
+      release();
+      o.onStall?.(opened);
+      closed(!opened);
+    }, ms);
+  };
+
   const open = () => {
-    if (over) return;
+    if (over || rec) return;
     session = "";
     liveWords = false;
     speaking = false;
@@ -161,11 +197,14 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     r.continuous = o.continuous !== false;
     r.interimResults = true;
     r.lang = "en-US";
-    if (o.processLocally) { try { r.processLocally = true; } catch { /* older Chrome */ } }
+    if (o.processLocally?.()) { try { r.processLocally = true; } catch { /* older Chrome */ } }
 
-    r.onstart = () => { if (rec === r) o.onOpen?.(); };
+    const alive = () => { if (rec === r && !over) watch(r, STALL_MS); };
+    r.onaudiostart = r.onsoundstart = alive;
+    r.onstart = () => { if (rec !== r) return; everOpened = true; alive(); o.onOpen?.(); };
     r.onresult = (e: any) => {
       if (rec !== r || over) return;
+      alive();
       let settled = "";
       let live = "";
       let placeholder = false;
@@ -209,12 +248,14 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     // The app only (new versions): the voice stopped, words or not.
     if (o.native) {
       r.onspeechend = () => {
+        alive();
         if (rec !== r || over || !speaking) return;
         speaking = false;
         arm();
       };
     } else {
       r.onspeechstart = () => {
+        alive();
         if (rec !== r || over || session || !committed) return;
         notBefore = Date.now() + FIRST_WORDS_MS;
         arm();
@@ -228,23 +269,42 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     };
     r.onend = () => {
       if (rec !== r || over) return;
-      rec = null;
-      committed = full();
-      session = "";
-      speaking = false;
-      dead = Date.now() - openedAt < DEAD_SESSION_MS ? dead + 1 : 0;
-      // Nothing said: the caller decides whether to listen again.
-      const giveUp = broken || dead >= MAX_DEAD_SESSIONS;
-      if (sent !== null) { if (giveUp) over = true; else open(); return; }
-      if (!committed || giveUp) { broken = true; finish(); return; }
-      open(); // mid-turn: carry on behind the browser's back
-      notBefore = Math.max(notBefore, Date.now() + REOPEN_MS);
-      arm();
+      release();
+      closed(!session && Date.now() - openedAt < DEAD_SESSION_MS);
     };
-    try { r.start(); } catch { /* onend, or the caller's next attempt */ }
+    if (everOpened) watch(r, START_MS);
+    try { r.start(); } catch {
+      // No session began, so no event will ever come from this one.
+      setTimeout(() => { if (rec === r && !over) { release(); closed(true); } }, 0);
+    }
   };
 
+  /** The recogniser is gone. `died`: it never really listened. */
+  const closed = (died: boolean) => {
+    committed = full();
+    session = "";
+    speaking = false;
+    dead = died ? dead + 1 : 0;
+    const giveUp = broken || dead >= MAX_DEAD_SESSIONS;
+    if (sent !== null) { if (giveUp) over = true; else reopen(); return; }
+    // Nothing said: the caller decides whether to listen again.
+    if (!committed || giveUp) { broken = true; finish(); return; }
+    if (flushing) { flushing = false; finish(); if (!over) reopen(); return; }
+    // Mid-turn: carry on behind the browser's back.
+    notBefore = Math.max(notBefore, Date.now() + dead * DEAD_RETRY_MS + REOPEN_MS);
+    reopen();
+    arm();
+  };
+
+  const reopen = () => { if (dead) setTimeout(open, dead * DEAD_RETRY_MS); else open(); };
+
   open();
+  if (committed) { // kept words: nobody has had a chance to add to them yet
+    lastWordAt = Date.now();
+    notBefore = Date.now() + FIRST_WORDS_MS;
+    o.onText?.(committed);
+    arm();
+  }
   if (o.giveUpMs) {
     setTimeout(() => { if (!over && !full() && !speaking) finish(); }, o.giveUpMs);
   }
@@ -253,5 +313,16 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
     cancel: () => { if (over) return; over = true; clear(); release(); },
     hearing: () => !over && speaking,
     recheck: () => { if (timer) arm(); },
+    text: () => (isOnlyFiller(full()) ? "" : full()),
+    settling: () => !over && sent === null && !isOnlyFiller(full()),
+    flush: () => {
+      if (over || sent !== null) return;
+      if (speaking && rec) { // the app: its words come when it is told to stop
+        flushing = true;
+        speaking = false;
+        try { rec.stop(); } catch { flushing = false; }
+        arm();
+      } else if (!isOnlyFiller(full())) finish();
+    },
   };
 }

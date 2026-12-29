@@ -1,6 +1,7 @@
 import { trackAudio } from "@/lib/appAudio";
 import type { Patience } from "@/lib/turnEnd";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
+import { readVoiceLog } from "@/lib/voiceLog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
@@ -1289,6 +1290,20 @@ const SettingsPanel: React.FC = () => {
                       { value: "patient", label: "Patient" },
                     ]}
                   />
+                </Row>
+                <Row
+                  id="hf-log"
+                  label="Hands-free log"
+                  description="If a message does not send, copy this and share it."
+                  more="The last things hands-free did on this device: when the microphone closed, stopped answering, or a reply failed. It holds no words you said, only how many, and is never sent anywhere by itself."
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigator.clipboard.writeText(readVoiceLog()).then(() => toast.success("Hands-free log copied"), () => toast.error("This browser would not copy it."))}
+                  >
+                    Copy
+                  </Button>
                 </Row>
                 <Row
                   id="barge-in"

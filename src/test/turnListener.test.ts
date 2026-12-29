@@ -102,7 +102,8 @@ describe("listenForTurn", () => {
     expect(onDone).toHaveBeenCalledWith("tell me about the");
     const b = listen();
     last().say(["tell me about the", true]);
-    for (let i = 0; i < 3; i++) last().onend();
+    last().onend(); // it had heard something, so this one was alive
+    for (let i = 1; i <= 3; i++) { last().onend(); vi.advanceTimersByTime(300 * i); }
     expect(b.onDone).toHaveBeenCalledWith("tell me about the");
   });
 

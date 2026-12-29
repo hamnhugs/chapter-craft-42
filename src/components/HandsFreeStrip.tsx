@@ -53,14 +53,27 @@ const HandsFreeStrip: React.FC = () => {
           {state === "listening" && label.length > 64 ? `…${label.slice(-60)}` : label}
         </p>
         <span className="sr-only" role="status">{`Hands-free ${state}`}</span>
-        <button
-          onClick={() => voicePrefs.set("patience", nextPatience(patience))}
-          aria-label={`When I pause: ${PATIENCE_LABEL[patience]}. Tap to change.`}
-          title="How long it waits when you pause"
-          className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-muted-foreground hover:text-foreground hover:bg-accent/10 transition-colors"
-        >
-          {PATIENCE_LABEL[patience]}
-        </button>
+        {/* Words are waiting on a pause: the wait can be skipped. In a room that
+            is never quiet it is the only way they go. */}
+        {state === "listening" && interim && interim !== "…" ? (
+          <button
+            onClick={handsFree.sendNow}
+            aria-label="Send now"
+            title="Send now, without waiting for a pause"
+            className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-accent hover:bg-accent/10 transition-colors"
+          >
+            Send
+          </button>
+        ) : (
+          <button
+            onClick={() => voicePrefs.set("patience", nextPatience(patience))}
+            aria-label={`When I pause: ${PATIENCE_LABEL[patience]}. Tap to change.`}
+            title="How long it waits when you pause"
+            className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-muted-foreground hover:text-foreground hover:bg-accent/10 transition-colors"
+          >
+            {PATIENCE_LABEL[patience]}
+          </button>
+        )}
         <button
           onClick={() => setActiveTab("chat")}
           className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-accent hover:bg-accent/10 transition-colors"

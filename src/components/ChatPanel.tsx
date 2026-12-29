@@ -999,7 +999,10 @@ const ChatPanel: React.FC = () => {
   };
 
   /** Something to send: typed text, or an image waiting to go with it. */
-  const canSend = !!input.trim() || pendingImages.length > 0;
+  const typedSomething = !!input.trim() || pendingImages.length > 0;
+  // Hands-free has words and is waiting for a pause: Send skips the wait.
+  const canSendHeard = !typedSomething && handsFree.active && handsFree.state === "listening" && !!handsFree.interim && handsFree.interim !== "…";
+  const canSend = typedSomething || canSendHeard;
 
   /**
    * What is currently shaping the next reply, named rather than counted.
@@ -2184,9 +2187,9 @@ const ChatPanel: React.FC = () => {
                   </button>
                 ) : canSend ? (
                   <button
-                    onClick={handleSend}
-                    title="Send"
-                    aria-label="Send"
+                    onClick={canSendHeard ? handsFree.sendNow : handleSend}
+                    title={canSendHeard ? "Send now, without waiting for a pause" : "Send"}
+                    aria-label={canSendHeard ? "Send now" : "Send"}
                     className="relative h-9 w-9 flex items-center justify-center bg-primary-container text-on-primary-container rounded-lg hover:brightness-110 active:scale-90 transition-all after:content-[''] after:absolute after:-inset-[4px]"
                   >
                     <span className="material-symbols-outlined text-lg">send</span>
