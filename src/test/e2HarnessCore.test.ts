@@ -265,7 +265,7 @@ describe("tool loop (scripted adapter)", () => {
       id: "openrouter",
       async *streamChat(req) {
         seen.push({
-          toolChoice: req.toolChoice,
+          toolChoice: req.toolChoice as string | undefined,
           hasNote: (req.messages as any[]).some((m) => m.role === "system" && /Tool budget for this reply is spent/.test(m.content)),
         });
         if (req.toolChoice === "none") {
@@ -300,7 +300,7 @@ describe("tool loop (scripted adapter)", () => {
       id: "openrouter",
       async *streamChat(req) {
         seen.push({
-          toolChoice: req.toolChoice,
+          toolChoice: req.toolChoice as string | undefined,
           hasTools: req.tools !== undefined,
           hasStripNote: (req.messages as any[]).some((m) => m.role === "system" && /No tools are attached to this request/.test(m.content)),
           hasCallHistory: (req.messages as any[]).some((m) => m.role === "tool" || m.tool_calls),

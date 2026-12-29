@@ -8,6 +8,7 @@ import { blockedToolResult, isToolBlocked, type LeanMode } from "@/lib/leanMode"
 import { TOOL_PERMISSION, permissionRefusal } from "@/lib/toolPermissions";
 import { sanitizeIlike } from "@/lib/sanitize";
 import { workspaceStore } from "@/lib/workspaceStore";
+import { reportSave, type FiledItemEvent } from "@/lib/workspaceSave";
 // For get_chapter_text's not-found alternatives: the books the user loaded as
 // chat context are exactly the ones the model is plausibly trying to read.
 // Acyclic: chatBooks imports buildChatSystemPrompt, which imports neither of us.
@@ -243,6 +244,8 @@ export interface ToolDeps {
   /** Signed-in user id — scopes workspace-item reads to the owner's items
    *  (the local store can hold other users' offline items on a shared device). */
   userId?: string | null;
+  /** A notebook's name, for saying where a file went. */
+  notebookName?: (id: string) => string | null;
   /** Budget tier — blocked generators return a TERMINAL refusal here as the
    *  backstop for calls replayed from history after the mode was switched on.
    *  Primary enforcement is roster omission in ChatContext. */
@@ -2384,6 +2387,9 @@ export interface ToolEvent {
   /** A note this call saved: drawn as a confirmation card under the reply
    *  (lib/toolEventView.ts). Saved with the message like `widget`. */
   saved?: SavedNoteEvent;
+  /** A Workspace file this call stored, confirmed (lib/workspaceSave.ts):
+   *  drawn as a card that opens it. */
+  filed?: FiledItemEvent;
   /** Not for the person (a refused save on a plain question): only under
    *  the reply's Details. */
   hidden?: boolean;
@@ -7341,19 +7347,14 @@ export async function executeChatTool(
           content: parsed.file.content,
           meta: { source: "Assistant" },
         });
+        // The store shows the file at once and sends it afterwards. Wait for
+        // the real answer: "ok" used to mean "on screen", not "saved".
+        const outcome = await workspaceStore.whenSaved(item.id);
+        const wikiId = item.meta?.wikiId;
+        const saved = reportSave(item, created, outcome, wikiId ? deps.notebookName?.(wikiId) ?? "another notebook" : null);
         return {
-          result: {
-            ok: true,
-            item_id: item.id,
-            kind: item.kind,
-            title: item.title,
-            chars: item.content.length,
-            already_saved: !created,
-            note: created
-              ? "Saved to the user's Workspace — they can open, download or pin it there. Don't also paste the whole file into your reply; say it's saved and describe what's in it."
-              : "An identical file was already saved; nothing was duplicated.",
-          },
-          event: { name, summary: created ? `Saved "${item.title}"` : `Already saved: "${item.title}"`, ok: true },
+          result: saved.result,
+          event: { name, summary: saved.summary, ok: saved.ok, ...(saved.filed ? { filed: saved.filed } : {}) },
         };
       }
       case "create_blueprint_sheet": {

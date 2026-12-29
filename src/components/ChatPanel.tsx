@@ -38,6 +38,7 @@ import SplatBubble from "@/components/SplatBubble";
 import MediaReveal from "@/components/MediaReveal";
 import { openNote, openPassage } from "@/lib/openPassage";
 import { viewToolEvents } from "@/lib/toolEventView";
+import { FiledItemCard } from "@/components/FiledItemCard";
 import { SavedNoteCard, ReplyDetails, hasReplyDetails } from "@/components/SavedNoteCard";
 import BookFigureInline from "@/components/BookFigureInline";
 import { splitFigureMarkers, stripFigureMarkers } from "@/lib/bookFigures";
@@ -813,6 +814,14 @@ const ChatPanel: React.FC = () => {
     setWorkspaceOpen(true);
   };
 
+  // A file card under a reply. It may be older than this device's list, or
+  // deleted since: say so instead of opening an empty panel.
+  const openFiledItem = (id: string) => {
+    if (!workspaceItems.some((w) => w.id === id)) { toast.error("That file is no longer in your Workspace."); return; }
+    setWorkspaceSelectedId(id);
+    setWorkspaceOpen(true);
+  };
+
   const bubbleId = (msg: { id?: string }, i: number) => `chat-${msg.id || i}`;
   // Which book a "p. 29" in a reply opens (lib/pageLinks.ts): the books that
   // rode with that reply; for history (no receipt), the books loaded now.
@@ -1193,7 +1202,7 @@ const ChatPanel: React.FC = () => {
     if (files.length > 0) { e.preventDefault(); addImagesFromFiles(files); }
   };
 
-  const rowNow = { handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, startLongPress, countBubbleTap, openNotebook };
+  const rowNow = { handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
   const rowActs = useRef(rowNow);
   rowActs.current = rowNow;
 
@@ -1608,6 +1617,9 @@ const ChatPanel: React.FC = () => {
               const saved = viewToolEvents(msg.toolEvents).saved;
               return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => rowActs.current.openNotebook(id)} /> : null;
             })()}
+            {msg.role === "assistant" && viewToolEvents(msg.toolEvents).filed.map((f) => (
+              <FiledItemCard key={f.itemId} file={f} onOpen={(id) => rowActs.current.openFiledItem(id)} />
+            ))}
             {msg.role === "assistant" && hasReplyDetails(msg) && (
               <ReplyDetails>
             {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (

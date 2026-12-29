@@ -6,6 +6,8 @@ import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { acceptsForcedTool, honestLine, saveNowNote, settleReply, toolForClaim, unbackedClaims, withoutClaims, type ClaimPlace } from "@/lib/claimCheck";
+import { applySaveReport, fileArtifact, type SaveReport } from "@/lib/workspaceSave";
 import { askedNotToSave, askedToSave, savesAutomatically } from "@/lib/saveIntent";
 import { ALREADY_ANSWERED_NOTE, nothingLeftToSay, readsAsAnswer, withAnsweredNote } from "@/lib/replyOnce";
 import { mergeReasoningDetails } from "@/lib/providers/sse";
@@ -1499,6 +1501,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const blockSets: ResponseBlock[][] = [];
       // Artifacts emitted via the create_artifact tool this turn.
       const artifacts: Artifact[] = [];
+      const artifactItemIds = new Map<Artifact, string>();
       // Images generated/recalled via the image tools this turn — rendered
       // inline in the assistant's bubble and persisted with the message.
       const turnImages: ChatImageRef[] = [];
@@ -1874,6 +1877,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           `${promptToInject || ""}\n${turnPromptBlock || ""}`,
           [...messagesRef.current.filter((m) => m.role === "user" && typeof m.content === "string").slice(-40).map((m) => m.content), trimmed],
         ));
+        // "I've put it in your Workspace" with no tool behind it
+        // (lib/claimCheck.ts): one extra request to really do it, then one
+        // true sentence written by the app.
+        const turnStartedAt = Date.now();
+        let claimFix: { place: ClaimPlace; others: ClaimPlace[]; tool: string; force: boolean; eventsBefore: number } | null = null;
+        const falseClaims = () => unbackedClaims(assistantText, {
+          userText: trimmed,
+          events: assistantEvents,
+          autoFiled: extractCodeBlocks(assistantText).length > 0,
+          hasOlderFiles: workspaceStore.getAll().some((i) => i.createdAt < turnStartedAt && (i.userId == null || i.userId === userIdRef.current)),
+        });
+        const notebookName = (id: string) => wikis.find((w) => w.id === id)?.name ?? null;
         let toollessMessages: any[] | null = null;
         const preLoopMessages = [...workingMessages];
         // Every view_image payload served this turn — the toolless retry
@@ -1931,7 +1946,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             messages: toollessRound && toollessMessages ? toollessMessages : workingMessages,
             tools: toollessRound ? undefined : toolDefs,
             // Final round: declared-but-not-invokable — see the loop header.
-            toolChoice: finalRound ? "none" : undefined,
+            toolChoice: finalRound ? "none" : claimFix?.force ? { type: "function", function: { name: claimFix.tool } } : undefined,
             signal: turnSignal,
             apiKey: providerKey(turnProviderId, providerKeys),
             extraBody: turnExtraBody,
@@ -1967,6 +1982,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // only `iterText` to scan, a sentence cap silently switched the
               // whole salvage path off for everyone who had set one.
               rawIterText += ev.delta;
+              // The app words the outcome of this round itself.
+              if (claimFix) continue;
               if (iterCapped) {
                 // Past the cut: discard beyond-cap prose but keep draining
                 // so any tool calls behind the narration still arrive.
@@ -2035,10 +2052,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
           } catch (streamErr) {
-            if (!(finalRound || toollessRound)) throw streamErr;
+            if (!(finalRound || toollessRound || (claimFix && !turnSignal.aborted))) throw streamErr;
             bonusRoundFailed = true;
           }
           if (bonusRoundFailed) {
+            // Some models refuse a forced tool: ask once more in words.
+            if (claimFix?.force && iteration + 1 < MAX_TOOL_ITERATIONS) {
+              claimFix = { ...claimFix, force: false };
+              continue;
+            }
             break;
           }
 
@@ -2058,7 +2080,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             try { void stream.return(undefined); } catch { /* already closed */ }
           }
 
-          const toolCalls = Object.values(toolCallAcc).filter((t) => t.name);
+          const toolCalls = Object.values(toolCallAcc).filter((t) => t.name && (!claimFix || t.name === claimFix.tool));
           // Set when the salvage pass found call syntax it will not run. It is
           // a BOOLEAN, deliberately: the only thing that travels out of that
           // branch is the fact that it happened. The name and the arguments go
@@ -2114,7 +2136,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           //     verbatim in a tool result, in the user's own message or in a
           //     pinned file was transcribed, not authored, and a transcribed
           //     blob can carry its own `confirm: true`.
-          if (toolDefs && !streamCutShort && toolCalls.length === 0 && rawIterText) {
+          if (toolDefs && !claimFix && !streamCutShort && toolCalls.length === 0 && rawIterText) {
             const scan = scanTextForToolCalls(rawIterText, offeredNames, {
               requireTerminal: true,
               // Newest tool result last, because the result the model just read
@@ -2190,6 +2212,29 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // assistant said, it has laundered them into the transcript and
               // handed the next iteration a call to make. See TEXT_CALL_NOTE.
               textCallNoted = scan.refused.length > 0;
+            }
+          }
+
+          if (!claimFix && toolCalls.length === 0 && !textCallNoted && !streamCutShort && iteration + 1 < MAX_TOOL_ITERATIONS) {
+            const claims = falseClaims();
+            // A model that got no tools can't be asked to use one.
+            const fixable = toolDefs
+              ? claims.map((c) => ({ place: c.place, tool: toolForClaim(c.place, trimmed, offeredNames, saveRequested) })).find((f) => f.tool)
+              : undefined;
+            if (fixable?.tool) {
+              const { place, tool } = fixable;
+              claimFix = {
+                place,
+                others: [...new Set(claims.map((c) => c.place))].filter((p) => p !== place),
+                tool,
+                force: acceptsForcedTool(model),
+                eventsBefore: assistantEvents.length,
+              };
+              assistantText = withoutClaims(assistantText, claims);
+              updateAssistant();
+              if (iterText) workingMessages.push({ role: "assistant", content: iterText });
+              workingMessages.push({ role: "user", content: saveNowNote(tool) });
+              continue;
             }
           }
 
@@ -2381,6 +2426,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               burplexityApiToken,
               tavilyApiKey,
               userId: user?.id ?? null,
+              notebookName,
               leanMode: leanModeRef.current,
               openRouterApiKey: apiKey,
               geminiApiKey,
@@ -2413,6 +2459,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const r = result as any;
             // Strip UI side-channel fields before the result goes to the model.
             let modelResult = result;
+            let artifactSave: SaveReport | null = null;
             if (r && typeof r === "object") {
               if (Array.isArray(r.__images) && r.__images.length > 0) {
                 turnImages.push(...r.__images);
@@ -2440,8 +2487,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // would cost more than the drawing.
               if (r.__artifact && typeof r.__artifact === "object") {
                 const art = parseArtifact(r.__artifact);
-                if (art) artifacts.push(art);
-                else {
+                if (art) {
+                  artifacts.push(art);
+                  const filed = await fileArtifact(art, user?.id ?? null, notebookName);
+                  artifactItemIds.set(art, filed.itemId);
+                  artifactSave = filed;
+                } else {
                   // parseArtifact returning null used to be discarded with no
                   // branch — the one gap left where a drawn sheet could vanish
                   // while the tool result claimed it was on screen. Surface it
@@ -2465,11 +2516,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             if (t.name === "create_artifact") {
               const art = parseArtifact(t.args || "{}");
-              if (art) artifacts.push(art);
-              else {
+              if (art) {
+                artifacts.push(art);
+                const filed = await fileArtifact(art, user?.id ?? null, notebookName);
+                artifactItemIds.set(art, filed.itemId);
+                artifactSave = filed;
+              } else {
                 assistantEvents.push({ name: "create_artifact", summary: "The artifact could not be displayed (too large or malformed)", ok: false });
                 toast.error("An artifact could not be displayed (too large or malformed).");
               }
+            }
+            if (artifactSave) {
+              modelResult = applySaveReport(event, modelResult, artifactSave);
+              updateAssistant();
             }
             const toolResultText = JSON.stringify(
               answered && i === toolCalls.length - 1 ? withAnsweredNote(modelResult) : modelResult,
@@ -2524,6 +2583,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           // The answer is up and the notes are filed: asking the model for
           // more here is what made it say everything twice.
+          if (claimFix) break;
           if (!textCallNoted && nothingLeftToSay({ answered, askedInMessage, calls: roundCalls })) break;
 
           // The one sentence the app contributes when the salvage pass found
@@ -2559,7 +2619,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // a full Thinking strip is both wrong and would persist that literal
         // string into history and the rolling summary.
         let placeholderReply = false;
-        if (!assistantText && assistantEvents.length === 0) {
+        if (!assistantText && assistantEvents.length === 0 && !claimFix) {
           placeholderReply = true;
           assistantText = turnReasoning
             ? "(The model spent its whole reply thinking — ask again, or pick a model with reasoning off.)"
@@ -2579,6 +2639,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             assistantText = assistantText.slice(0, capSegStart) + capped;
             updateAssistant();
           }
+        }
+
+        // After the cap, so the cap can't cut the correction off.
+        const claimsLeft = falseClaims();
+        if (claimFix || claimsLeft.length > 0) {
+          const lines: string[] = [];
+          if (claimFix) {
+            const { place, others, tool, eventsBefore } = claimFix;
+            const fixed = assistantEvents.slice(eventsBefore).reverse().find((e) => e.ok && !e.hidden && e.name === tool) ?? null;
+            lines.push(honestLine(place, fixed), ...others.map((p) => honestLine(p, null)));
+          }
+          lines.push(...claimsLeft.map((c) => honestLine(c.place, null)));
+          assistantText = settleReply(withoutClaims(assistantText, claimsLeft), lines);
+          updateAssistant();
         }
 
         // Memory Lens deterministic layer: retrieval surfaced images attached
@@ -2626,9 +2700,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
 
-        // Surface any artifacts the model created this turn. Persist each into
-        // the durable Workspace first (survives tab switches / reloads / devices)
-        // and link the created item id onto the bubble so tapping it opens the
+        // Surface any artifacts the model created this turn. Each was filed in
+        // the durable Workspace when its tool ran (lib/workspaceSave.ts);
+        // link the item id onto the bubble so tapping it opens the
         // Workspace panel.
         if (artifacts.length) {
           // Dedupe against sheets already on screen: a confirm-replace flow
@@ -2643,15 +2717,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const fresh = artifacts.filter(
             (a) => !recentArtifacts.some((r) => r.title === a.title && r.content === a.content),
           );
-          const created = fresh.map((artifact) =>
-            workspaceStore.add({
-              userId: user?.id ?? null,
-              kind: artifact.kind === "svg" ? "svg" : "html",
-              title: artifact.title,
-              content: artifact.content,
-              meta: { source: "Artifact" },
-            })
-          );
           if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...fresh.map((artifact, idx) => ({
@@ -2659,7 +2724,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               role: "assistant" as const,
               content: "",
               artifact,
-              workspaceItemId: created[idx]?.id,
+              workspaceItemId: artifactItemIds.get(artifact),
               displayOnly: true,
             })),
           ]);
