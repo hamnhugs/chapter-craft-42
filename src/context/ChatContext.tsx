@@ -1,5 +1,8 @@
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
+import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
+import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
+import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -639,10 +642,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [customSystemPrompt, migrate]);
   const abortRef = useRef<AbortController | null>(null);
   /** The turn in progress, for takeBackTurn. */
-  const turnRef = useRef<{ abort: AbortController; userId: string; assistantId?: string; acted: boolean; saved: Promise<void> } | null>(null);
+  const turnRef = useRef<{ abort: AbortController; userId: string; assistantId?: string; acted: boolean } | null>(null);
   /** Ids taken back: the realtime echo of their insert must not restore them. */
   const takenBackRef = useRef(new Set<string>());
-  const loadedRef = useRef(false);
+  /** Goes up when the conversation is cleared, here or elsewhere. Work begun
+   *  before that (a reply, a load, a summary) checks it before writing. */
+  const epochRef = useRef(0);
+  const outboxRef = useRef<ChatOutbox | null>(null);
+  /** Ids known to be in the account, so their absence later means deleted. */
+  const savedIdsRef = useRef(new Set<string>());
   const summaryRef = useRef<RollingSummary>({ summary: "", covered: 0 });
   const summaryBackoffRef = useRef({ failures: 0, retryAtLength: 0 });
   const summarizingRef = useRef(false);
@@ -711,6 +719,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .join("\n\n");
       if (transcript.length > 30000) transcript = transcript.slice(-30000);
       summarizingRef.current = true;
+      const epoch = epochRef.current;
       const fail = () => {
         const failures = Math.min(backoff.failures + 1, 6);
         summaryBackoffRef.current = { failures, retryAtLength: allMsgs.length + SUMMARY_MIN_BATCH * 2 ** failures };
@@ -741,6 +750,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })).trim();
         // A length-cut summary silently loses whatever it was about to say;
         // keep the previous one and try again later.
+        if (epochRef.current !== epoch) return; // cleared meanwhile
         if (!text || finish === "length") { fail(); return; }
         summaryBackoffRef.current = { failures: 0, retryAtLength: 0 };
         const lastCovered = allMsgs[target - 1];
@@ -780,58 +790,98 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   // Keyset cursor = (created_at, id) of the OLDEST loaded message.
   const cursorRef = useRef<{ createdAt: string; id: string } | null>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  /** Empty the conversation on this screen and everything remembered about it. */
+  const wipeLocal = useCallback((uid: string | null) => {
+    epochRef.current++;
+    // A save already on its way still echoes back: it must not redraw itself.
+    for (const m of messagesRef.current) if (m.id) takenBackRef.current.add(m.id);
+    if (turnRef.current) takenBackRef.current.add(turnRef.current.userId);
+    abortRef.current?.abort();
+    setMessages([]);
+    setHasEarlier(false);
+    cursorRef.current = null;
+    savedIdsRef.current = new Set();
+    summaryRef.current = { summary: "", covered: 0 };
+    summaryBackoffRef.current = { failures: 0, retryAtLength: 0 };
+    chatStats.clear();
+    contextMeter.clear(uid);
+    if (uid) try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
     if (!user) {
+      epochRef.current++;
       setMessages([]);
       setHasEarlier(false);
       cursorRef.current = null;
-      loadedRef.current = false;
+      savedIdsRef.current = new Set();
       return;
     }
+    const uid = user.id;
     let cancelled = false;
+    let store: Storage | null = null;
+    try { store = localStorage; } catch { /* blocked */ }
+    const outbox = new ChatOutbox(uid, {
+      db: chatDb,
+      store,
+      onDone: (op) => {
+        if (op.kind === "insert") savedIdsRef.current.add(op.row.id);
+        // The other devices look for themselves; see the channel below.
+        else void channelRef.current?.send({ type: "broadcast", event: "changed", payload: {} });
+      },
+      onDropped: (row, error) => {
+        console.error("Failed to save chat message:", row.id, error);
+        toast.error("One chat message couldn't be saved. It will be gone after a refresh.");
+      },
+    });
+    outboxRef.current = outbox;
+    const epoch = epochRef.current;
+    const stale = () => cancelled || epochRef.current !== epoch;
+    const LOAD_TOAST = "chat-history-load";
     (async () => {
-      // DESCENDING + reverse: the window must anchor to the NEWEST messages.
-      // The old ascending+limit query returned the first 200 messages EVER —
-      // for anyone past 200 lifetime messages, recent conversation silently
-      // never loaded, which read as "my chat doesn't persist across devices".
-      // `images`/`videos`/`splats` are newer columns — cascade to older
-      // selects if a migration hasn't been applied yet so history never
-      // fails to load entirely.
-      const loadSel = (cols: string) => supabase
-        .from("chat_messages")
-        .select(cols as any)
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(INITIAL_LOAD) as any;
-      let { data, error } = await loadSel("id, role, content, created_at, images, videos, splats, artifacts, tool_events");
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at, images, videos, splats"));
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at, images, videos"));
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at, images"));
-      if (error) ({ data, error } = await loadSel("id, role, content, created_at"));
-      if (cancelled) return;
-      if (error) {
-        console.error("Failed to load chat history:", error);
-        loadedRef.current = true;
-        return;
-      }
-      const rows: any[] = data || [];
-      if (rows.length > 0) {
-        const oldest = rows[rows.length - 1]; // descending order → last = oldest
-        cursorRef.current = { createdAt: oldest.created_at, id: oldest.id };
-      }
-      setHasEarlier(rows.length === INITIAL_LOAD);
-      setMessages(
-        rows
+      for (let tries = 0; !stale(); tries++) {
+        // Last visit's unsent saves (or unfinished clear) go first.
+        if (!outbox.empty) await Promise.race([outbox.flush(), new Promise((r) => setTimeout(r, 4000))]);
+        if (stale()) break;
+        // A clear the account hasn't heard about: what it holds is stale.
+        const rows = outbox.clearPending() ? [] : await readNewest(uid, INITIAL_LOAD);
+        if (stale()) break;
+        if (!rows) {
+          // Never shown as an empty chat: say so and keep trying.
+          if (tries === 1) toast.loading("Can't reach your chat history yet. Still trying…", { id: LOAD_TOAST, duration: Infinity });
+          await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** tries)));
+          continue;
+        }
+        if (rows.length > 0) {
+          const oldest = rows[rows.length - 1]; // descending order → last = oldest
+          cursorRef.current = { createdAt: oldest.created_at, id: oldest.id };
+        }
+        for (const m of rows) savedIdsRef.current.add(m.id);
+        setHasEarlier(rows.length === INITIAL_LOAD);
+        // Cleared from another device: this one's summary is of a conversation
+        // that no longer exists, and would be merged into the next.
+        const through = summaryRef.current.coveredThroughId;
+        if (rows.length < INITIAL_LOAD && (rows.length === 0 || (through && !rows.some((m) => m.id === through)))) {
+          summaryRef.current = { summary: "", covered: 0 };
+          try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
+        }
+        const have = new Set(rows.map((m) => m.id));
+        const history = [...rows.reverse(), ...outbox.pendingRows().filter((r) => !have.has(r.id))]
           .filter((m: any) => m.role === "user" || m.role === "assistant")
-          .reverse() // back to chronological for rendering
-          .flatMap((m: any) => rowsToMessages(m, true))
-      );
-      loadedRef.current = true;
+          .flatMap((m: any) => rowsToMessages(m, true));
+        // Under, not instead of: something may have been said while it loaded.
+        setMessages((prev) => underneath(history, prev));
+        break;
+      }
+      toast.dismiss(LOAD_TOAST);
     })();
     return () => {
       cancelled = true;
+      toast.dismiss(LOAD_TOAST);
+      outbox.close();
+      if (outboxRef.current === outbox) outboxRef.current = null;
     };
     // Depend on the id, not the object: supabase-js emits a fresh user object
     // on every TOKEN_REFRESHED (~hourly) — an object dep would silently
@@ -839,6 +889,30 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // session's media into restored cards and dropping tool chips.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  /** Ask the account whether what is on screen is still there. */
+  const reconcile = useCallback(async (uid: string) => {
+    const epoch = epochRef.current;
+    const asked = idsToCheck(messagesRef.current, savedIdsRef.current);
+    if (!asked.length) return;
+    const present = await stillThere(uid, asked);
+    if (!present || epochRef.current !== epoch) return;
+    const { cleared } = dropMissing(messagesRef.current, asked, present);
+    for (const id of asked) if (!present.has(id)) { savedIdsRef.current.delete(id); takenBackRef.current.add(id); }
+    setMessages((prev) => dropMissing(prev, asked, present).messages);
+    if (!cleared) return;
+    epochRef.current++;
+    const turn = turnRef.current;
+    if (turn && takenBackRef.current.has(turn.userId)) turn.abort.abort();
+    setHasEarlier(false);
+    cursorRef.current = null;
+    summaryRef.current = { summary: "", covered: 0 };
+    contextMeter.clear(uid);
+    try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
+    chatStats.clear();
+    void chatStats.load(null);
+    void chatStats.load(uid);
+  }, []);
 
   const loadEarlier = useCallback(async (): Promise<number> => {
     if (!user || loadingEarlier || !cursorRef.current) return 0;
@@ -898,6 +972,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const m: any = payload.new;
           if (!m) return;
           if (m.role !== "user" && m.role !== "assistant") return;
+          savedIdsRef.current.add(m.id);
           if (!takenBackRef.current.has(m.id)) chatStats.note(m.id, m.role, Date.parse(m.created_at));
           setMessages((prev) => {
             // Our own inserts echo back here too — messages carry their DB id
@@ -911,14 +986,30 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         }
       )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "chat_messages", filter: `user_id=eq.${user.id}` },
-        () => {
-        }
-      )
-      .subscribe();
+      // Deletes are not listened for: Supabase sends them with the row's id
+      // alone, so one filtered by user never arrives. The device that cleared
+      // says so here, and that is only a hint: the account is asked.
+      .on("broadcast", { event: "changed" }, () => { void reconcile(user.id); })
+      .subscribe((status) => { if (status === "SUBSCRIBED") void reconcile(user.id); });
+    channelRef.current = channel;
+    // A sleeping phone hears nothing live, so ask again on return.
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      void outboxRef.current?.flush();
+      void reconcile(user.id);
+    };
+    // Cleared in another tab of this browser: known at once, even offline.
+    const otherTab = (e: StorageEvent) => {
+      if (e.newValue === '{"kind":"clear"}' && e.key?.startsWith(`cc-chat-outbox:${user.id}:`)) wipeLocal(user.id);
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    window.addEventListener("storage", otherTab);
     return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+      window.removeEventListener("storage", otherTab);
+      if (channelRef.current === channel) channelRef.current = null;
       supabase.removeChannel(channel);
     };
     // Same as the load effect: id, not object — don't tear down and resubscribe
@@ -932,80 +1023,28 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // own insert exactly deduplicatable — the old flow attached the id only
     // after the insert round-trip, and an echo racing that window would have
     // duplicated the bubble.
-    async (id: string, role: "user" | "assistant", content: string, bookId?: string | null, images?: ChatImageRef[], videos?: ChatVideoRef[], splats?: ChatSplatRef[], artifacts?: Artifact[], toolEvents?: ToolEvent[]): Promise<void> => {
+    // Returns once the message is safe on this device; the outbox gets it to
+    // the account, retrying for as long as that takes.
+    (id: string, role: "user" | "assistant", content: string, bookId?: string | null, images?: ChatImageRef[], videos?: ChatVideoRef[], splats?: ChatSplatRef[], artifacts?: Artifact[], toolEvents?: ToolEvent[]): void => {
       if (!user) return;
-      const base: any = { id, user_id: user.id, role, content, book_id: bookId || null };
-      // `images`/`videos`/`splats`/`artifacts`/`tool_events` are newer columns
-      // — cascade to fewer extras if a migration hasn't been applied yet
-      // (media stays safe in its own table, and dropping one column must not
-      // also drop the others).
-      const ins = (row: any) => supabase.from("chat_messages").insert(row);
-      const hasImages = !!images && images.length > 0;
-      const hasVideos = !!videos && videos.length > 0;
-      const hasSplats = !!splats && splats.length > 0;
-      const hasArtifacts = !!artifacts && artifacts.length > 0;
-      const hasEvents = !!toolEvents && toolEvents.length > 0;
-      const full: any = { ...base };
-      if (hasImages) full.images = images;
-      if (hasVideos) full.videos = videos;
-      if (hasSplats) full.splats = splats;
-      if (hasArtifacts) full.artifacts = artifacts;
-      if (hasEvents) full.tool_events = toolEvents;
-      // 23505 (duplicate key) means a previous attempt actually committed and
-      // only its response was lost — the row exists WITH full media: success.
-      // Only a missing column (42703) justifies retrying with fewer fields;
-      // any other error (offline, RLS) would fail every retry identically.
-      const done = (e: any) => !e || e.code === "23505";
-      const colMissing = (e: any) => e?.code === "42703";
-      let { error } = await ins(full);
-      if (done(error)) return;
-      // Newest columns first: the transcript-persistence migration
-      // (20260802152000) ships after the media columns did.
-      if (colMissing(error) && (hasArtifacts || hasEvents)) {
-        const noTranscript: any = { ...base };
-        if (hasImages) noTranscript.images = images;
-        if (hasVideos) noTranscript.videos = videos;
-        if (hasSplats) noTranscript.splats = splats;
-        ({ error } = await ins(noTranscript));
-        if (done(error)) return;
-      }
-      if (colMissing(error) && hasSplats) {
-        const noSplats: any = { ...base };
-        if (hasImages) noSplats.images = images;
-        if (hasVideos) noSplats.videos = videos;
-        ({ error } = await ins(noSplats));
-        if (done(error)) return;
-      }
-      if (colMissing(error) && hasVideos) {
-        const noVideos: any = { ...base };
-        if (hasImages) noVideos.images = images;
-        ({ error } = await ins(noVideos));
-        if (done(error)) return;
-      }
-      if (colMissing(error) && hasImages) {
-        ({ error } = await ins(base));
-        if (done(error)) return;
-      }
-      if (error) console.error("Failed to persist chat message:", error);
+      const row: ChatRow = { id, user_id: user.id, role, content, book_id: bookId || null };
+      if (images?.length) row.images = images;
+      if (videos?.length) row.videos = videos;
+      if (splats?.length) row.splats = splats;
+      if (artifacts?.length) row.artifacts = artifacts;
+      if (toolEvents?.length) row.tool_events = toolEvents;
+      // Signed out (or in as someone else) while a reply was finishing.
+      if (outboxRef.current?.uid === user.id) outboxRef.current.insert(row);
     },
     [user]
   );
 
   const clearChat = useCallback(async () => {
-    abortRef.current?.abort();
-    setMessages([]);
-    setHasEarlier(false);
-    cursorRef.current = null;
-    summaryRef.current = { summary: "", covered: 0 };
-    chatStats.clear();
-    contextMeter.clear(user?.id ?? null);
-    if (user) {
-      try { localStorage.removeItem(SUMMARY_STORE_KEY(user.id)); } catch { /* ignore */ }
-      const { error } = await supabase.from("chat_messages").delete().eq("user_id", user.id);
-      if (error) console.error("Failed to clear chat history:", error);
-    }
-    toast.success("Chat cleared");
-  }, [user]);
+    wipeLocal(user?.id ?? null);
+    const done = (await outboxRef.current?.clear()) ?? true;
+    if (done) toast.success("Chat cleared");
+    else toast.message("Chat cleared here. Your account will be cleared as soon as it can be reached.");
+  }, [user, wipeLocal]);
 
   const abort = useCallback(() => {
     abortRef.current?.abort();
@@ -1021,11 +1060,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     takenBackRef.current.add(t.userId);
     setMessages((prev) => prev.filter((m) => m.id !== t.userId && m.id !== t.assistantId));
     chatStats.drop(t.userId);
-    // After its insert, or the delete finds nothing and the row stays.
-    void t.saved.then(async () => {
-      const { error } = await supabase.from("chat_messages").delete().eq("id", t.userId);
-      if (error) console.error("Failed to take back a chat message:", error);
-    });
+    outboxRef.current?.remove(t.userId);
     return true;
   }, []);
 
@@ -1060,7 +1095,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .filter((r): r is ChatImageRef => !!r);
       const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
       setMessages((prev) => [...prev, userMsg]);
-      const saved = persistMessage(userMsg.id!, "user", trimmed, activeBookId, uploadRefs.length > 0 ? uploadRefs : undefined);
+      persistMessage(userMsg.id!, "user", trimmed, activeBookId, uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
@@ -1068,8 +1103,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const turnAbort = new AbortController();
       abortRef.current = turnAbort;
       const turnSignal = turnAbort.signal;
-      const thisTurn: NonNullable<typeof turnRef.current> = { abort: turnAbort, userId: userMsg.id!, acted: false, saved };
+      const thisTurn: NonNullable<typeof turnRef.current> = { abort: turnAbort, userId: userMsg.id!, acted: false };
       turnRef.current = thisTurn;
+      /** Cleared (here or elsewhere) or taken back: nothing more to add. */
+      const clearedSince = () => takenBackRef.current.has(userMsg.id!);
 
       setIsLoading(true);
 
@@ -2573,13 +2610,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch { /* lens is best-effort — never block the reply */ }
         }
 
-        if (assistantText || turnImages.length > 0 || turnVideos.length > 0 || turnSplats.length > 0 || artifacts.length > 0 || assistantEvents.length > 0) {
+        if (!clearedSince() && (assistantText || turnImages.length > 0 || turnVideos.length > 0 || turnSplats.length > 0 || artifacts.length > 0 || assistantEvents.length > 0)) {
           // The bubble already carries assistantId — the realtime echo of this
           // insert dedupes against it by id. Artifacts and tool-event chips
           // ride the same row so the transcript survives reload — including
           // the FAILURE chips, which are the audit trail of a repair loop.
           chatStats.note(assistantId, "assistant", Date.now());
-          await persistMessage(
+          persistMessage(
             assistantId, "assistant", assistantText, activeBookId,
             turnImages.length > 0 ? turnImages : undefined,
             turnVideos.length > 0 ? turnVideos : undefined,
@@ -2615,7 +2652,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               meta: { source: "Artifact" },
             })
           );
-          setMessages((prev) => [
+          if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...fresh.map((artifact, idx) => ({
               id: `artifact-${Date.now()}-${idx}`,
@@ -2656,7 +2693,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // Render any structured blocks the model emitted this turn.
         if (blockSets.length) {
-          setMessages((prev) => [
+          if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...blockSets.map((blocks, idx) => ({
               id: `blocks-${Date.now()}-${idx}`,
@@ -2671,7 +2708,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Surface the complete raw web_search answer(s) + sources as a card
         // below the model's synthesized reply, so nothing is lost to summarizing.
         if (webSearchCards.length) {
-          setMessages((prev) => [
+          if (!clearedSince()) setMessages((prev) => [
             ...prev,
             ...webSearchCards.map((card, idx) => {
               let md = `📄 **Full search answer**\n\n${card.answer}`;
@@ -2701,7 +2738,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // Refresh the rolling summary in the background so the NEXT turn can
         // drop old messages from the request. Fire-and-forget by design.
-        if (assistantText && !placeholderReply) {
+        if (assistantText && !placeholderReply && !clearedSince()) {
           void updateRollingSummary(
             [...historySource.map((m) => ({ id: m.id, role: m.role, content: m.content })), { id: assistantId, role: "assistant", content: assistantText }],
             firstHistoryId,
@@ -2718,6 +2755,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return assistantText;
       } catch (err: any) {
         if (err?.name === "AbortError") {
+          // Stopped part-way: what was said stays on screen, so it is kept.
+          if (assistantText.trim() && !clearedSince()) {
+            chatStats.note(assistantId, "assistant", Date.now());
+            persistMessage(
+              assistantId, "assistant", assistantText, activeBookId,
+              turnImages.length > 0 ? turnImages : undefined,
+              turnVideos.length > 0 ? turnVideos : undefined,
+              turnSplats.length > 0 ? turnSplats : undefined,
+              artifacts.length > 0 ? [...artifacts] : undefined,
+              assistantEvents.length > 0 ? [...assistantEvents] : undefined,
+            );
+          }
           return assistantText;
         }
         // ALWAYS name the provider and model. With two providers serving

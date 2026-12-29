@@ -899,10 +899,14 @@ const ChatPanel: React.FC = () => {
       ? `${bookSelection.bookIds.length} hand-picked book${bookSelection.bookIds.length === 1 ? "" : "s"}`
       : null;
 
+  // Times cleared: a search that finishes after that stays in the Workspace.
+  const clearsRef = useRef(0);
+
   // Background Quick Search — runs a lightweight web search in the background
   // and injects the results into the transcript when ready.
   const runBackgroundSearch = useCallback(async (query: string) => {
     if (!burplexityApiToken) return;
+    const clears = clearsRef.current;
     setPendingSearchCount((c) => c + 1);
     try {
       const result = await executeQuickSearch(query, burplexityApiToken);
@@ -916,7 +920,7 @@ const ChatPanel: React.FC = () => {
       if (result.elapsed_ms) {
         md += `_Completed in ${result.elapsed_ms}ms${result.backend ? ` via ${result.backend}` : ""}_`;
       }
-      injectDisplayMessage(md);
+      if (clearsRef.current === clears) injectDisplayMessage(md);
       workspaceStore.add({
         userId: user?.id ?? null,
         kind: "research",
@@ -938,6 +942,7 @@ const ChatPanel: React.FC = () => {
     if (!query) { toast.error("Type a query first"); return; }
     if (!burplexityApiToken) { toast.error("Set your Burplexity token in Settings"); return; }
     setDeepSearching(true);
+    const clears = clearsRef.current;
     try {
       const r = await fetch(BURPLEXITY_BOT_ASK_URL, {
         method: "POST",
@@ -963,7 +968,7 @@ const ChatPanel: React.FC = () => {
           md += "\n";
         });
       }
-      injectDisplayMessage(md);
+      if (clearsRef.current === clears) injectDisplayMessage(md);
       // Persist to the durable Workspace so it survives tab switches / reloads.
       workspaceStore.add({
         userId: user?.id ?? null,
@@ -2281,7 +2286,7 @@ const ChatPanel: React.FC = () => {
         wormEnabled={worm.enabled}
         wormLevel={worm.level}
         onToggleWorm={worm.cycleLevel}
-        onClear={() => { stopSpeaking(); clearChat(); }}
+        onClear={() => { stopSpeaking(); clearsRef.current++; clearChat(); }}
       />
     </div>
   );
