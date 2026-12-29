@@ -63,6 +63,7 @@ import { focusStatesForPinned } from "@/lib/chatFocus";
 import PaperScanChip from "@/components/PaperScanChip";
 import { isUnfinishedPaper } from "@/lib/paperBook";
 import { bookContextStore, selectContextBooks } from "@/lib/chatBooks";
+import { libraryArrival } from "@/lib/loadedBooks";
 import { focusBookId } from "@/lib/counselFocus";
 import BookContextPicker from "@/components/BookContextPicker";
 import CounselToolsSheet from "@/components/CounselToolsSheet";
@@ -907,6 +908,8 @@ const ChatPanel: React.FC = () => {
   const readerBook = activeBookId ? books.find((b) => b.id === activeBookId) : undefined;
   const loadedLabel = bookSelection.shelfId
     ? (shelves.find((f) => f.id === bookSelection.shelfId)?.name ?? "the loaded shelf")
+    : contextBooks.length === 1 && bookSelection.bookIds.length === 1
+      ? contextBooks[0].title
     : bookSelection.bookIds.length > 0
       ? `${bookSelection.bookIds.length} hand-picked book${bookSelection.bookIds.length === 1 ? "" : "s"}`
       : null;
@@ -1959,6 +1962,14 @@ const ChatPanel: React.FC = () => {
                   </span>
                 )}
               </button>
+              {(() => {
+                const bare = libraryArrival.get("chapters") === "here" ? contextBooks.filter((b) => b.chapters.length === 0) : [];
+                return bare.length > 0 && (
+                  <button type="button" onClick={() => setActiveTab("library")} className="hover:underline" title="Open the Library and press Detect on the book">
+                    {bare.length === contextBooks.length && bare.length === 1 ? "No chapters yet, so Chat can't read it" : `${bare.length} with no chapters yet, so Chat can't read ${bare.length === 1 ? "it" : "them"}`}
+                  </button>
+                );
+              })()}
               {!contextBooksCollapsed && contextBooks.map((b) => (
                 <span
                   key={b.id}

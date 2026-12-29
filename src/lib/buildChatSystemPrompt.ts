@@ -436,6 +436,15 @@ export interface LoadedFocus {
    *  ("" = nothing was). Rides in the per-message context, never the
    *  stable prompt. */
   replaced?: string | null;
+  /** Nothing hand-picked: this is the book open in the reader, which the chat
+   *  screen names as the one being discussed (lib/loadedBooks.ts). */
+  viaReader?: boolean;
+  /** Loaded books with no chapters, so no text anyone can read yet. */
+  unreadable?: string[];
+  /** …or whose chapter list failed to download: not the same claim. */
+  chaptersUnknown?: boolean;
+  /** Open in the reader but not among the loaded books. */
+  readerOnly?: { id: string; title: string };
 }
 
 /** One short label for a loaded set — shared by the standing section, the
@@ -1064,17 +1073,32 @@ export async function buildChatSystemPrompt({
       ...(has("get_chapter_text") ? ["read the chapter with `get_chapter_text`"] : []),
       ...(has("search_book_text") ? ["find the passage with `search_book_text`"] : []),
     ];
+    const unreadable = (loadedFocus.unreadable ?? []).map((t) => `"${libLabel(t, "Untitled")}"`);
+    const noneReadable = unreadable.length >= n;
     parts.push(
       "",
       "## What this conversation is about",
-      `The user loaded ${loadedFocusLabel(safe)} into this conversation` +
+      loadedFocus.viaReader
+        ? `The user has ${loadedFocusLabel(safe)} open, and the chat screen names it as the book being discussed.`
+        : `The user loaded ${loadedFocusLabel(safe)} into this conversation` +
         (safe.shelfName ? ` — ${n} book${n === 1 ? "" : "s"}: ${list}.` : n === 1 ? "." : `: ${list}.`) +
         (loadedFocus.notLoaded && loadedFocus.notLoaded > 0
           ? ` (${loadedFocus.notLoaded} more book${loadedFocus.notLoaded === 1 ? " is" : "s are"} on that shelf but over the ${n}-book limit, so not loaded.)`
           : ""),
-      `${n === 1 ? "That book is" : "Those books are"} the subject of this chat. Read the user's messages as being about ${n === 1 ? "it" : "them"} unless they clearly say otherwise, and answer from ${n === 1 ? "it" : "them"} first — the "Book context" message at the top of this request carries ${n === 1 ? "its" : "their"} chapters.` +
-        (fetchVerbs.length > 0 ? ` When that message holds only a chapter map, ${fetchVerbs.join(" or ")} before you answer rather than answering from memory.` : ""),
+      `${n === 1 ? "That book is" : "Those books are"} the subject of this chat. Read the user's messages as being about ${n === 1 ? "it" : "them"} unless they clearly say otherwise, and answer from ${n === 1 ? "it" : "them"} first${noneReadable ? "." : ` — the "Book context" message at the top of this request carries ${n === 1 ? "its" : "their"} chapters.`}` +
+        (fetchVerbs.length > 0 && !noneReadable ? ` When that message holds only a chapter map, ${fetchVerbs.join(" or ")} before you answer rather than answering from memory.` : ""),
       "Loading replaces whatever was loaded before. Earlier messages in this conversation may be about other books, loaded at the time; do not carry that topic on, or answer from those books, unless the user asks for them. The user's notebook is their saved notes — use it alongside the loaded books, never in place of them.",
+      `${n === 1 ? "It is" : "They are"} already loaded: never say that no book is loaded, never ask the user to load ${n === 1 ? "it" : "them"}, and don't load ${n === 1 ? "it" : "them"} again.`,
+      ...(unreadable.length > 0 && loadedFocus.chaptersUnknown ? [
+        `The chapter list of ${unreadable.join(", ")} could not be downloaded, so the text is out of reach for now. Say that plainly, and that reloading the app tries again.`,
+      ] : unreadable.length > 0 ? [
+        `${unreadable.join(", ")} ${unreadable.length === 1 ? "has" : "have"} no chapters yet, so none of ${unreadable.length === 1 ? "its" : "their"} text can be read. Say so plainly instead of answering as if you had read ${unreadable.length === 1 ? "it" : "them"}` +
+        (has("detect_chapters") ? ", and offer to find the chapters with `detect_chapters`; once that is done the text can be read." : "; the Detect button on the book in the Library finds them."),
+      ] : []),
+      ...(loadedFocus.readerOnly ? [
+        `Also open in the reader: "${libLabel(loadedFocus.readerOnly.title, "Untitled")}" (id: ${loadedFocus.readerOnly.id}). It is NOT loaded and not the subject.` +
+        (has("get_book") ? " If the user is clearly asking about that one, read it yourself, starting with `get_book`; don't send them off to load it." : ""),
+      ] : []),
     );
     if (loadedFocus.replaced != null) {
       const was = sanitizeInline(loadedFocus.replaced, SESSION_PROMPT_NONCE, 160);
