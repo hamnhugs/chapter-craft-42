@@ -16,13 +16,13 @@ import { describeProgram, programStore } from "@/lib/phone/programs";
 import type { ProgramLine } from "@/lib/phone/programTypes";
 import { daysIn, dueNow, nextTime, sayTime, schedules, scheduleWords, tellPhone, type Due, type Schedule, type ScheduleRun, type ScheduleWhen } from "@/lib/phone/schedules";
 import { screenAgent, yesNo } from "@/lib/phone/screenAgent";
-import { askedKind, autoCommand, autoMode, wantedPress, type PressKind } from "@/lib/phone/screenGrant";
+import { askedKind, autoCommand, autoMode, autoWish, maybeAuto, wantedPress, type PressKind } from "@/lib/phone/screenGrant";
 import { handsOn, screenLinked } from "@/lib/phone/screenLink";
 import type { WidgetCardRecord } from "@/plugins/types";
 import { wormGesture } from "@/lib/wormGesture";
 
 export const PHONE_SCREEN_TOOL = "phone_screen";
-const ACTIONS = ["do", "stop", "schedule", "list", "cancel"] as const;
+const ACTIONS = ["do", "stop", "schedule", "list", "cancel", "auto"] as const;
 
 export const PHONE_SCREEN_TOOL_DEFINITIONS = [
   {
@@ -32,7 +32,7 @@ export const PHONE_SCREEN_TOOL_DEFINITIONS = [
       description:
         "Use the screen of the user's Android phone for them, inside any app: tap, type, scroll, read what is there. For things `phone` cannot do: pressing a button in an app, looking something up in an app, writing a post or a message in one, changing something in one. " +
         "'do' (task; text): one task. A helper then looks at the screen and does it step by step, asks before anything is posted, sent or deleted, and says itself how it went. 'stop'. " +
-        "'schedule' (at, or time and days; and either program, the name of a saved phone program, or task and text): does it at that time, once the phone is unlocked. 'list': what is scheduled, and how the last task went. 'cancel' (name). " +
+        "'schedule' (at, or time and days; and either program, the name of a saved phone program, or task and text): does it at that time, once the phone is unlocked. 'list': what is scheduled, and how the last task went. 'cancel' (name). 'auto': the user just said they want auto mode on or off; the app reads it from their own words. " +
         "A post for later: when the app has its own scheduler (Instagram professional accounts, Threads, TikTok, YouTube, LinkedIn, X), use 'do' now and say in the task to schedule it in the app, because that also goes out while the phone is locked. Otherwise use 'schedule'. " +
         "It cannot use banks, passwords or Android's settings, and it never unlocks the phone.",
       parameters: {
@@ -153,6 +153,14 @@ export async function executePhoneScreenTool(args: Record<string, unknown>, ctx:
       event: { name, summary: all.some((s) => s.nextAt) ? all.filter((s) => s.nextAt).map((s) => `${s.name}: ${sayTime(s.when)}.`).join(" ") : "Nothing is scheduled.", ok: true },
     };
   }
+  if (action === "auto") {
+    // The model only points at the message; what it says is read here.
+    const wish = autoWish(said.split(" . ").pop()!);
+    const widget = screenCard("screen-auto", {});
+    if (!wish) return { result: { ok: false, retriable: false, auto_mode: autoMode.on() ? "on" : "off", error: "Not changed: the user's last message does not ask for it. A card with the switch is on the screen. If they want it, say they can tap it or say 'take over'." }, event: { name, summary: "Auto mode is yours to switch.", ok: false, widget } };
+    const line = setAuto(wish.on, wish.minutes);
+    return { result: { ok: autoMode.on() === wish.on, auto_mode: autoMode.on() ? "on" : "off", note: `Say this, in one sentence: ${line}${wish.whole ? "" : " Then do what else they asked for."}` }, event: { name, summary: line, ok: autoMode.on() === wish.on, widget } };
+  }
   if (action === "stop") {
     const on = screenAgent.stop();
     return { result: { ok: true, stopped: on }, event: { name, summary: on ? "Stopped." : "Nothing was running.", ok: true } };
@@ -227,11 +235,14 @@ function readWhen(a: Record<string, unknown>): ScheduleWhen | string {
 // ── Without a model ─────────────────────────────────────────────────────────
 
 type Reflex =
-  | { do: "press" }
+  | { do: "press" } | { do: "auto-ask" } | { do: "auto-answer"; yes: boolean }
   | { do: "stop" } | { do: "auto"; on: boolean; minutes?: number } | { do: "answer"; open: boolean } | { do: "steer" } | { do: "due"; a: "yes" | "no" }
   | { do: "accept"; auto?: boolean } | { do: "refuse" } | { do: "keep"; name: string } | { do: "schedule"; offer: NonNullable<ReturnType<typeof scheduleWords>> };
 
 const STOP = /^(?:stop|cancel|halt|abort|quit|enough|freeze)(?: (?:it|that|this|now|everything|please|bookworm|the task|right now|right there|doing that)){0,2}$/;
+
+/** It asked whether auto mode was meant, and waits for a yes. */
+let autoAsked: { on: boolean; at: number } | null = null;
 
 /** "Press pause", said while another app is in front: done at once, with no
  *  model asked first. In Bookworm itself it may mean Bookworm. What posts,
@@ -241,7 +252,11 @@ const pressNow = (text: string): boolean => handsOn() && text.length < 90 && wan
 export function screenReflex(text: string): Reflex | null {
   if (!screenLinked() || !text.trim()) return null;
   const t = plainWords(text).replace(/\b(?:please|hey|bookworm)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (autoAsked && screenAgent.get()?.phase !== "asking" && Date.now() - autoAsked.at < 60_000 && yesNo(text)) return { do: "auto-answer", yes: yesNo(text) === "yes" };
+  if (maybeAuto(text)) return { do: "auto-ask" };
   const auto = autoCommand(text);
+  // Said to a card that waits for "start": both.
+  if (auto?.on && !auto.minutes && !screenAgent.active() && fresh()?.kind === "task") return { do: "accept", auto: true };
   if (auto) return { do: "auto", ...auto };
   if (screenAgent.active()) {
     if (STOP.test(t) || /^stop\b/.test(t)) return { do: "stop" };
@@ -270,7 +285,7 @@ export function screenReflex(text: string): Reflex | null {
  *  words may go on. */
 export const isFinishedScreenReflex = (text: string): boolean => {
   const r = screenReflex(text);
-  return !!r && (r.do === "stop" || r.do === "press" || r.do === "auto" || r.do === "due" || r.do === "accept" || r.do === "refuse" || (r.do === "answer" && !r.open));
+  return !!r && (r.do === "stop" || r.do === "press" || r.do === "auto-ask" || r.do === "auto-answer" || r.do === "auto" || r.do === "due" || r.do === "accept" || r.do === "refuse" || (r.do === "answer" && !r.open));
 };
 
 const until = () => new Date(autoMode.until()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -289,6 +304,11 @@ export async function runScreenReflex(text: string): Promise<Said | null> {
   switch (r.do) {
     case "stop": screenAgent.stop(); return { line: screenAgent.get()?.report ?? "Stopped." };
     case "auto": return { line: setAuto(r.on, r.minutes), widget: screenCard("screen-auto", {}) };
+    case "auto-ask": {
+      autoAsked = { on: !autoMode.on(), at: Date.now() };
+      return { line: autoAsked.on ? "Did you want auto mode on? Say yes. “Take over” works too, and I hear it better." : "Did you want auto mode off? Say yes. “Ask me first” works too, and I hear it better.", widget: screenCard("screen-auto", {}) };
+    }
+    case "auto-answer": { const a = autoAsked!; autoAsked = null; return { line: r.yes ? setAuto(a.on) : "Okay, I left it as it was." }; }
     case "answer": screenAgent.answer(text); return { line: "" };
     case "press": {
       const said = text.trim(), taskId = crypto.randomUUID();
@@ -316,4 +336,4 @@ export function keepAs(name: string): Said {
 }
 
 /** Tests. */
-export const resetScreenTool = (): void => { waiting = null; outcomes.clear(); };
+export const resetScreenTool = (): void => { waiting = null; autoAsked = null; outcomes.clear(); };

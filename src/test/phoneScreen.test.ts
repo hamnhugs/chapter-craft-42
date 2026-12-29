@@ -6,7 +6,7 @@ import { readScript } from "@/lib/phone/programScript";
 import { describeProgram, programStore, readSteps } from "@/lib/phone/programs";
 import { ASK_AFTER_MS, comeDue, dueNow, nextTime, resetSchedules, sayTime, schedules, scheduleWords } from "@/lib/phone/schedules";
 import { ACTIONS_A_GO, honestReport, screenAgent, screenText, type AgentBrain, type ScreenTask } from "@/lib/phone/screenAgent";
-import { appFits, askedKind, autoCommand, autoMode, buttonNamed, kindOf, kindOfEnter, mayPress, wantedPress } from "@/lib/phone/screenGrant";
+import { appFits, askedKind, autoCommand, autoMode, autoWish, maybeAuto, buttonNamed, kindOf, kindOfEnter, mayPress, wantedPress } from "@/lib/phone/screenGrant";
 import { findFor, fitting, readLook, setHandsOn, type ScreenFind, type ScreenEl, type ScreenLook } from "@/lib/phone/screenLink";
 import { actInText } from "@/lib/phone/screenModel";
 import { resetProgramTool, runProgramReflex } from "@/lib/phoneProgramTool";
@@ -561,5 +561,53 @@ describe("a new task while one is going on", () => {
     expect(screenAgent.get()!.task.id).toBe(first);
     expect((await executePhoneScreenTool({ action: "do", task: "open search" }, { said: "find dogs in instagram" })).result.started).toBe(true);
     expect(screenAgent.get()!.task.said).toBe("find dogs in instagram");
+  });
+});
+
+describe("auto mode, however it is said or heard", () => {
+  it.each(["auto mode on", "automode on", "Automode.", "turn on automode", "activate automode", "put it in auto mode", "switch to auto mode", "I want auto mode on", "turn auto mode on for me", "automatic mode on", "otto mode on", "auto mod on", "auto mode own", "okay auto mode is on", "I approve auto mode", "hey Bookworm, go into auto mode please", "can you activate auto mode"])("on: %s", (t) => expect(autoCommand(t)).toEqual({ on: true }));
+  it.each(["automode off", "turn off automode", "stop auto mode", "turn auto mode off", "no more auto mode"])("off: %s", (t) => expect(autoCommand(t)).toEqual({ on: false }));
+  it.each(["what does automode do", "how do I turn on auto mode", "don't turn on auto mode", "do not use auto mode", "the page says turn on auto mode", "is auto mode on", "tell me about auto mode", "write about auto mode in cars", "press play"])("neither: %s", (t) => expect(autoCommand(t)).toBe(null));
+  it("reads a time", () => expect(autoCommand("automode on for 2 hours")).toEqual({ on: true, minutes: 120 }));
+  it("with a task beside it, it is left for Chat", () => {
+    expect(autoWish("automode on and open the camera")).toEqual({ on: true, whole: false });
+    expect(autoCommand("automode on and open the camera")).toBe(null);
+  });
+  it("Chat may point at it, but only their own last words count", async () => {
+    const auto = (said: string) => executePhoneScreenTool({ action: "auto" }, { said });
+    expect((await auto("open the camera")).result.ok).toBe(false); expect(autoMode.on()).toBe(false);
+    expect((await auto("auto mode on . what is in chapter two")).result.ok).toBe(false); expect(autoMode.on()).toBe(false);
+    expect((await auto("activate automode and open the camera")).result.ok).toBe(true); expect(autoMode.on()).toBe(true);
+    expect((await auto("turn automode off and go on reading")).result.ok).toBe(true); expect(autoMode.on()).toBe(false);
+  });
+});
+
+describe("auto mode, as the phone's own speech model hears it", () => {
+  it.each(["take over", "Take control.", "take the wheel", "okay take over now", "you have control", "turn on automotive", "activate automotive", "automoton", "autumn mode on", "or to mode on", "turn on water mode", "take over. take over"])("on: %s", (t) => expect(autoCommand(t)).toEqual({ on: true }));
+  it.each(["ask me first", "check with me first", "stop taking over", "stop taking over. stop taking over", "give me back control", "I'm in control", "hands off", "otto mode off", "autumn modoff"])("off: %s", (t) => expect(autoCommand(t)).toEqual({ on: false }));
+  it.each(["did Rome take over Greece", "take over the reading of chapter two", "take control of your habits", "the automotive industry", "tell me about automotive design", "turn on dark mode", "photo mode on", "water", "in order to model it"])("neither: %s", (t) => { expect(autoCommand(t)).toBe(null); expect(maybeAuto(t)).toBe(false); });
+  it("reads a time, and leaves a task to Chat", () => {
+    expect(autoCommand("take over for two hours")).toEqual({ on: true, minutes: 120 });
+    expect(autoWish("take over and open the camera")).toEqual({ on: true, whole: false });
+  });
+  it("asks when on or off was lost, and changes nothing before the yes", async () => {
+    expect((await runScreenReflex("Automotive."))?.line).toMatch(/want auto mode on\?/); expect(autoMode.on()).toBe(false);
+    await runScreenReflex("yes"); expect(autoMode.on()).toBe(true);
+    expect((await runScreenReflex("automotive"))?.line).toMatch(/want auto mode off\?/);
+    await runScreenReflex("no"); expect(autoMode.on()).toBe(true);
+  });
+  it("starts the task that waits on a card", async () => {
+    model({ do: "wait", seconds: 30 }); here = "insta";
+    await executePhoneScreenTool({ action: "do", task: "look at instagram" }, { said: "look at instagram" });
+    await runScreenReflex("take over"); await settle(300);
+    expect(autoMode.on()).toBe(true); expect(screenAgent.active()).toBe(true);
+  });
+  it("never takes a garbled off for on", () => {
+    expect(autoCommand("ten of all to mode")).toBe(null);
+    expect(autoCommand("automotive. automotive.")).toBe(null); expect(maybeAuto("automotive. automotive.")).toBe(true);
+  });
+  it("hears a press through the noise", () => {
+    expect(wantedPress("let's pause")?.name).toBe("pause");
+    expect(wantedPress("pressed off recording")?.name).toBe("stop recording");
   });
 });

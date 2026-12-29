@@ -145,7 +145,10 @@ export function appFits(app: string, said: string, text?: string): boolean {
  *  recording", "go to video and tap start recording". `sole`: it is all they
  *  asked for. Null when no button is named. */
 export function wantedPress(said: string): { name: string; sole: boolean } | null {
-  const t = plainWords(said).replace(/\b(?:please|bookworm|for me|right now|now)\b/g, " ").replace(/\s+/g, " ").trim();
+  const t = plainWords(said)
+    // As the phone's speech model hears "press pause" and "press stop recording".
+    .replace(/^(?:lets|let us|as|thats|less|pressed|pres) pause\b/, "press pause").replace(/^(?:pressed off|press top|fresh stop|first stop|pressed stop) (?=recording)/, "press stop ")
+    .replace(/\b(?:please|bookworm|for me|right now|now)\b/g, " ").replace(/\s+/g, " ").trim();
   const m = t.match(/^(.*?)\b(?:tap|press|click|hit|push) (?:on )?(?:the )?((?:(?!\b(?:tap|press|click|hit|push)\b).)+)$/);
   if (!m || /\b(?:and|then|until|till|every|times|twice|again|if|when|dont|not|without|or|because|after|before)\b/.test(m[2]) || /\b(?:dont|not|never|if|when)\b/.test(m[1])) return null;
   const name = m[2].replace(/ (?:on|in|at|of|from) .*$/, "").replace(/ (?:button|icon|key)$/, "").trim();
@@ -230,14 +233,53 @@ export const autoMode = {
 export const useAutoUntil = (): number => useSyncExternalStore(autoMode.subscribe, autoMode.until, () => 0);
 onNative("program-tick", () => { autoMode.on(); });
 
-/** "Turn on auto mode for two hours", as the whole message; else null. */
-export function autoCommand(text: string): { on: boolean; minutes?: number } | null {
-  if (text.length > 90) return null;
-  const t = plainWords(text).replace(/\b(?:please|hey|ok|okay|bookworm|can you|could you|now|thanks|the|go ahead and)\b/g, " ").replace(/\s+/g, " ").trim();
-  if (/^(?:(?:turn|switch) (?:off auto(?: ?pilot)?(?: mode)?|auto(?: ?pilot)?(?: mode)? off)|auto(?: ?pilot)?(?: mode)? off|(?:stop|end|exit|leave|cancel|disable) auto(?: ?pilot)? ?(?:mode)?)$/.test(t)) return { on: false };
-  const m = t.match(/^(?:(?:turn|switch) on auto(?: ?pilot)?(?: mode)?|(?:turn|switch) auto(?: ?pilot)?(?: mode)? on|auto(?: ?pilot)?(?: mode)? on|auto mode|(?:start|enable|activate|use|go(?: into| in)?|enter) auto(?: ?pilot)? ?(?:mode)?)(?: (?:for|on for) (.+))?$/);
-  if (!m) return null;
-  if (!m[1]) return { on: true };
-  const len = durationsIn(m[1]);
-  return len.length === 1 && len[0] >= 60 ? { on: true, minutes: len[0] / 60 } : null;
+/** What the phone's own speech model makes of "auto mode": it got "auto mode
+ *  on" right 13 times in 54 (docs/screen-control/README.md, "Heard wrong"). A
+ *  longer message with one of these words may really be about cars. */
+const LIKE_AUTO = /\b(?:auto|otto|autumn|autam|oka|order|or to|ought to|potter|water|all to|author|automatic|audio) ?(?:mode|mod|mood|mowed|moped|motto|mot|mo|mone|motive|model|load)s?\b/g;
+const heardAuto = (text: string): string => {
+  let t = plainWords(text).replace(/\bauto ?pilot\b|\bauto (?:mode|mod|mood)\b|\bautomode\b/g, "auto mode");
+  if (t.split(" ").length <= 9) t = t
+    .replace(/\b(?:auto ?moton|auto ?motion|auto ?modern|auto ?melodon|otto ?moton)\b/g, "auto mode on")
+    .replace(/\b(?:auto|otto|autumn) ?mod ?off\b/g, "auto mode off").replace(LIKE_AUTO, "auto mode");
+  return t.replace(/\bauto mode own\b/g, "auto mode on");
+};
+/** Bare "automotive": auto mode was meant, but on or off is lost. Then ask. */
+export const maybeAuto = (text: string): boolean =>
+  !/\bauto ?mode\b/.test(plainWords(text)) && /^(?:the |hey )?auto mode(?: (?:are|arm|home|all|up|of|and|a|an|or))?$/.test(heardAuto(text).replace(/^(.+?)(?: \1)+$/, "$1"));
+/** Easier to hear than "auto mode": right 49 to 51 times in 54. */
+const TAKE = /^(?:(?:please|ok|okay|hey|bookworm|you|now|yes|just|can you|could you) )*(?:take (?:over|control|the wheel)|you have (?:the )?control)(?: (?:now|please|for me|bookworm|the phone|my phone))*(?=$| for | and | then )/;
+const GIVE_BACK = /^(?:(?:please|ok|okay|hey|bookworm|now) )*(?:(?:ask|check with) me first|stop taking (?:over|control)|give me (?:back )?control(?: back)?|(?:i am|im) in control|hands off)(?: (?:now|please|again|bookworm))*$/;
+
+/** Do they, in this message, want auto mode on or off? Only ever read from the
+ *  person's own words: never from a page, a tool or the model. `whole`: it is
+ *  all the message says, so nobody else need read it. */
+export function autoCommand(text: string): { on: boolean; minutes?: number } | null { const w = autoWish(text); return w?.whole ? { on: w.on, ...(w.minutes ? { minutes: w.minutes } : {}) } : null; }
+export function autoWish(text: string): { on: boolean; minutes?: number; whole: boolean } | null {
+  if (text.length > 300) return null; // something pasted, not something said
+  // The speech model sometimes says a short thing over and over.
+  const once = plainWords(text).replace(/^(.{6,40}?)(?: \1)+$/, "$1");
+  if (GIVE_BACK.test(once)) return { on: false, whole: true };
+  const take = once.match(TAKE);
+  if (take) {
+    const rest = once.slice(take[0].length).trim();
+    const len = durationsIn(rest).filter((x) => x >= 60);
+    const whole = !rest || (len.length === 1 && /^for [\w ]{1,24}$/.test(rest) && !/ (?:and|then) (?!a )/.test(rest));
+    return rest && !whole && !/^(?:and|then) /.test(rest) && !len.length ? null : { on: true, whole, ...(len.length === 1 && rest.startsWith("for ") ? { minutes: len[0] / 60 } : {}) };
+  }
+  const t = heardAuto(text);
+  if (!/\bauto mode\b/.test(t)) return null;
+  // Only something like it was heard: "turn off auto mode" came as "ten of all to
+  // mode". Then nothing goes on without a clear "on".
+  if (!/\bauto ?(?:mode|mod|mood|pilot)\b/.test(plainWords(text)) && !/\b(?:on|off|activate|enable|start|stop|end|cancel|disable)\b/.test(t)) return null;
+  // Asked about, told about, or not wanted.
+  if (/^(?:(?:so|and|hey|ok|okay|bookworm) )*(?:what|whats|how|why|when|where|who|which|does|do you|did|is|was|should|tell me|explain)\b/.test(t) || /\b(?:says?|said|reads|written|called|about|what|how|why|if|whether|without|asks?|told)\b[^.]*\bauto mode\b/.test(t)) return null;
+  const off = /\b(?:off|stop|end|exit|leave|cancel|disable|deactivate|quit|kill|no more)\b/;
+  const near = t.match(/((?:\S+ ){0,6})auto mode((?: \S+){0,2})/)!;
+  if (/\b(?:dont|do not|never|not|no)\b(?! more)/.test(near[1])) return null;
+  const on = !(off.test(near[1]) || /^ (?:(?:is|to|back|right|now) )*off\b/.test(near[2]));
+  const len = durationsIn(t.slice(t.indexOf("auto mode"))).filter((x) => x >= 60);
+  // Nothing left once the asking itself is taken out.
+  const rest = t.replace(/\b(?:auto mode|on|off|please|hey|hi|ok|okay|yes|yeah|bookworm|can|could|will|would|you|i|we|want|need|like|id|it|me|my|us|lets|let|the|to|in|into|a|an|of|this|is|be|for|now|right|just|again|back|and|go|going|going|ahead|with|put|get|set|have|give|got|turn|turned|switch|switched|change|start|enable|enabled|activate|activated|use|enter|make|approve|approved|allow|stop|end|exit|leave|cancel|disable|deactivate|quit|kill|no|more|session|phone|your|yourself|thanks|thank|next|until|some|about|\d+|half|one|two|three|four|hours?|minutes?|mins?|hrs?)\b/g, " ").trim();
+  return { on, whole: !rest && t.split(" ").length <= 16, ...(on && len.length === 1 ? { minutes: len[0] / 60 } : {}) };
 }
