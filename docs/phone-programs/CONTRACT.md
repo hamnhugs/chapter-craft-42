@@ -22,3 +22,8 @@ App → page:
 - `{type:"program-stop"}` when Stop on the notification was tapped.
 
 App version 4.4.0-native, versionCode 8.
+
+As built: `screenshot` can also answer `setting`, `not_allowed` (a protected screen), `screen_off`, `busy`,
+`failed`; `pin` also `missing`, `locked`, `background`. `youtube` only searches and never says `playing`: whether
+YouTube's "play from search" really plays was not seen. Behind another app the page's timers fire about once a
+second, so half-second waits stretch to a second there.

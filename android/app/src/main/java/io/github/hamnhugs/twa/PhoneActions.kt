@@ -37,7 +37,8 @@ import kotlin.math.roundToInt
  *  - a calendar event opens as a draft in the calendar app, unsaved.
  *  - what can be put back (volume, torch) reports what it was before.
  *
- * Contact numbers stay on the phone: the page is told the name that matched,
+ * A picture of the screen goes to the gallery and nowhere else: the page is
+ * told the file's name. Contact numbers stay on the phone: the page is told the name that matched,
  * never the number.
  *
  * SCREENS FROM THE BACKGROUND. Android stops apps opening a screen when they
@@ -54,6 +55,7 @@ object PhoneActions {
     val ACTIONS = listOf(
         "open_app", "directions", "alarm", "timer", "show_alarms", "event",
         "media", "play", "volume", "flashlight", "call", "text", "status",
+        "screenshot", "youtube", "pin",
     )
 
     class Refused(val code: String, message: String, val extra: Map<String, Any?> = emptyMap()) : Exception(message)
@@ -75,6 +77,9 @@ object PhoneActions {
                 "flashlight" -> flashlight(ctx, msg.optBoolean("on"))
                 "call", "text" -> { person(ctx, action, msg, done); return }
                 "status" -> status(ctx)
+                "screenshot" -> { screenshot(ctx, done); return }
+                "youtube" -> youtube(ctx, msg.optString("query"))
+                "pin" -> ProgramIcon.pin(ctx, msg.optString("program"), msg.optString("name"), locked(ctx))
                 else -> throw Refused("unknown_action", "This version of the app cannot do \"$action\".")
             }
             out.put("ok", true)
@@ -198,6 +203,28 @@ object PhoneActions {
         return screen(ctx, intent, "directions") + ("name" to to)
     }
 
+    /** YouTube's search; the person picks. Its app also lists itself for
+     *  "play from search" (as in [play]), but whether it then plays has not been
+     *  seen, so nothing here says so. */
+    private fun youtube(ctx: Context, query: String): Map<String, Any?> {
+        val q = query.trim().take(200)
+        if (q.isEmpty()) throw Refused("missing", "What should YouTube look for?")
+        val url = Uri.parse("https://www.youtube.com/results").buildUpon().appendQueryParameter("search_query", q).build()
+        val app = "com.google.android.youtube"
+        val intent = listOf(
+            Intent(Intent.ACTION_SEARCH).setPackage(app).putExtra(android.app.SearchManager.QUERY, q),
+            Intent(Intent.ACTION_VIEW, url).setPackage(app),
+        ).firstOrNull { it.resolveActivity(ctx.packageManager) != null } ?: Intent(Intent.ACTION_VIEW, url) // the browser
+        return screen(ctx, intent, "YouTube") + ("name" to q)
+    }
+
+    /** Answers later: the picture comes from the system. See [Screenshot]. */
+    private fun screenshot(ctx: Context, done: (JSONObject) -> Unit) = Screenshot.take(ctx, locked(ctx)) { r ->
+        val out = JSONObject()
+        r.fold({ out.put("ok", true).put("saved", it) }, { refuse(out, it as? Refused ?: Refused("failed", "The screenshot did not work.")) })
+        done(out)
+    }
+
     // ── Clock and calendar ─────────────────────────────────────────────────
 
     private fun alarm(ctx: Context, msg: JSONObject): Map<String, Any?> {
@@ -244,7 +271,10 @@ object PhoneActions {
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            else -> throw Refused("missing", "Play, pause, next or previous?")
+            // Jump ahead or back. How far, or whether at all, is up to the player.
+            "forward" -> KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+            "rewind" -> KeyEvent.KEYCODE_MEDIA_REWIND
+            else -> throw Refused("missing", "Play, pause, next, previous, forward or rewind?")
         }
         val am = audio(ctx)
         val before = am.isMusicActive

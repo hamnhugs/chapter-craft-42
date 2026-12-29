@@ -5,4 +5,6 @@
     <string name="channel_description">Shown while BookWorm is listening — hands-free conversations and the wake phrase.</string>
     <string name="channel_again_name">Start listening again</string>
     <string name="phone_channel_name">Phone actions</string>
+    <string name="programs_channel_name">Running programs</string>
+    <string name="programs_channel_description">Shown while one of your programs is running, with a button to stop it.</string>
 </resources>

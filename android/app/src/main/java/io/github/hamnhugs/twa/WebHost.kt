@@ -34,8 +34,13 @@ import org.json.JSONObject
  * Chromium then throttles its timers, up to once a minute. One attached to
  * NOTHING counts as visible, by design (visible = !paused && (!attached ||
  * window visible)). So during a conversation in the background the view is
- * taken out of its window and the page runs at full speed; otherwise it is
- * left hidden, or paused, and costs next to nothing.
+ * taken out of its window; otherwise it is left hidden, or paused, and costs
+ * next to nothing.
+ *
+ * That holds only for a view that was NEVER in a window. One that has been and
+ * was taken out counts as hidden (Chromium, BrowserViewRenderer::IsClientVisible).
+ * Its timers then run once a second at most, seen steady for eight minutes and
+ * more, which is enough for a program ([ProgramService]) to keep its times.
  *
  * Main thread only.
  */
@@ -54,6 +59,10 @@ object WebHost {
     private var activity: MainActivity? = null
     private var loadFailed = false
     private var pendingSession: JSONObject? = null
+    /** An icon was tapped and the page is not ready to be told yet. */
+    private var pendingProgram: String? = null
+    /** This page load has spoken. [proxy] alone can still be the last one's. */
+    private var pageReady = false
 
     fun isSite(uri: Uri) = uri.scheme == site.scheme && uri.host in siteHosts
 
@@ -79,7 +88,7 @@ object WebHost {
         (w.parent as? ViewGroup)?.removeView(w)
         w.webChromeClient = null
         wrapper!!.baseContext = a.applicationContext
-        if (!VoiceHub.needsMic()) close() else place()
+        if (!VoiceHub.needsMic() && !ProgramService.running) close() else place()
     }
 
     /** Nothing left to listen for and no window: let the page go. */
@@ -88,6 +97,7 @@ object WebHost {
         web?.destroy()
         web = null
         proxy = null
+        pendingProgram = null // closed before it could run: not next time either
     }
 
     fun save(out: Bundle) { web?.saveState(out) }
@@ -106,7 +116,7 @@ object WebHost {
     fun place() {
         val w = web ?: return
         val a = activity
-        val live = VoiceHub.live()
+        val live = VoiceHub.live() || ProgramService.running
         when {
             VoiceHub.appForeground && a != null -> { putInWindow(a); w.onResume() }
             live -> { (w.parent as? ViewGroup)?.removeView(w); w.onResume() }
@@ -143,12 +153,15 @@ object WebHost {
                 val data = message.data ?: return@addWebMessageListener
                 val msg = try { JSONObject(data) } catch (_: Exception) { return@addWebMessageListener }
                 proxy = replyProxy
+                pageReady = true
                 onPageMessage(app, msg)
+                tellProgram()
             }
         }
         web = w
         wrapper = wrap
         loadFailed = false
+        pageReady = false
         return w
     }
 
@@ -193,6 +206,19 @@ object WebHost {
 
     fun signIn(session: JSONObject) { if (proxy != null) post(session) else pendingSession = session }
 
+    /** A program's icon was tapped: told to the page once, when it can hear it. */
+    fun runProgram(id: String) {
+        pendingProgram = id
+        if (loadFailed) web?.loadUrl(BuildConfig.START_URL) else tellProgram()
+    }
+
+    private fun tellProgram() {
+        if (!pageReady || proxy == null) return // its first message collects it
+        val id = pendingProgram ?: return
+        pendingProgram = null
+        reply("program-run", "program" to id)
+    }
+
     private fun withMic(ctx: Context, granted: () -> Unit, denied: () -> Unit) {
         val a = activity
         when {
@@ -222,6 +248,7 @@ object WebHost {
                     "wakeBackgroundOn" to VoiceHub.wakeBackground.takeIf { known },
                     "assistant" to AssistantService.active,
                     "phone" to JSONArray(PhoneActions.ACTIONS), "recognition" to "moonshine-tiny",
+                    "programs" to true,
                 )
                 pendingSession?.let { post(it) }
                 pendingSession = null
@@ -260,6 +287,7 @@ object WebHost {
             "tts-stop" -> tts?.stop()
             "signin-google" -> activity?.openInTab(Uri.parse(BuildConfig.START_URL + "native-signin.html?start=1"))
             "phone" -> PhoneActions.run(ctx, msg) { answer -> post(answer.put("type", "phone-result").put("id", msg.optString("id"))) }
+            "program-state" -> ProgramService.set(ctx, msg.optBoolean("running"), msg.optString("name"))
             "save-file" -> Downloads.save(ctx, msg.optString("name", "download"), msg.optString("mime"), msg.optString("data"))
         }
     }
@@ -275,6 +303,7 @@ object WebHost {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             loadFailed = false
+            pageReady = false
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -282,6 +311,7 @@ object WebHost {
             Log.w(TAG, "page failed to load: ${error.description}")
             loadFailed = true
             proxy = null
+            ProgramService.end() // the page that ran it is gone
         }
 
         /**
