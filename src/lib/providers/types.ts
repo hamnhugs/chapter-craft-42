@@ -102,7 +102,7 @@ export interface ChatStreamRequest {
    *  tool the request doesn't carry) but the model must answer in prose this
    *  round. Used for the forced answer round after the tool-iteration budget
    *  is spent; default "auto". Ignored when `tools` is omitted. */
-  toolChoice?: "auto" | "none";
+  toolChoice?: "auto" | "none" | { type: "function"; function: { name: string } };
   signal?: AbortSignal;
   /** Provider-specific request extras (e.g. NVIDIA's chat_template_kwargs). */
   extraBody?: Record<string, unknown>;

@@ -119,7 +119,7 @@ describe("WorkspaceLab.tsx — mounts the real thing", () => {
     // would fail against the auth wall the route exists to avoid.
     expect(LAB).toMatch(/userId:\s*null/);
     expect(read("src/lib/workspaceStore.ts")).toMatch(
-      /async function serverUpsert[\s\S]{0,120}if \(!item\.userId\) return;/,
+      /async function serverUpsert[\s\S]{0,120}if \(!item\.userId\) return(?: false)?;/,
     );
   });
 
