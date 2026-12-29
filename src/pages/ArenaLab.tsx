@@ -55,6 +55,7 @@ import type { PhoneProgram, ProgramStep } from "@/lib/phone/programTypes";
  *   #/arena-lab?wormholes seven short public-domain books, really read and
  *                      searched on the device; `&live` compares pages with a
  *                      model running in Ollama here instead of set answers.
+ *   #/arena-lab?screen   using the phone's screen: cards, auto mode, schedules.
  *   #/arena-lab?programs phone programs: every state of the card, and the
  *                      list in Settings, with a pretend phone behind them.
  *   #/arena-lab?bars   each theme's context bar with the worm on it
@@ -729,6 +730,76 @@ const ProgramsLab: React.FC = () => {
   return window.location.hash.includes("&chat") ? <Index /> : <>{cards}</>;
 };
 
+/**
+ * `?screen` — using the phone's screen, with a pretend phone and a pretend
+ * model: a task waiting to start, a question before posting, something to be
+ * scheduled, and Settings. `&off` has Android's switch off, `&empty` nothing
+ * scheduled, `&chat` a task in the real Chat (type "start", "yes", "stop").
+ */
+const ScreenLab: React.FC = () => {
+  const { injectDisplayMessage } = useChat();
+  const [cards, setCards] = useState<React.ReactNode>(null);
+  useEffect(() => {
+    const hash = window.location.hash;
+    let stop = () => {};
+    void Promise.all([import("@/lib/phone/phoneLink"), import("@/lib/phone/screenLink"), import("@/lib/phone/screenAgent"), import("@/lib/phoneScreenTool"), import("@/lib/phone/schedules"), import("@/plugins/phone/PhoneCard"), import("@/components/PhoneScreenSettings")]).then(([link, hands, { screenAgent }, tool, { schedules }, { default: Card }, { default: Settings }]) => {
+      const text = "Good morning from the trail. Minus twelve and not a cloud.";
+      const names = [["Clock"], ["Create", "Follow"], ["Write a caption…", "Post"], ["Your post is up"]];
+      let at = 0, stamp = 1;
+      const look = () => ({ stamp: stamp++, app: at ? "Instagram" : "Home", pkg: at ? "com.instagram.android" : "com.launcher", changed: true, els: names[at].map((t, i) => ({ i, k: at === 2 && i === 0 ? "field" : at === 3 ? "text" : "button", t, b: [0, i * 100, 1000, 90] })) });
+      const isOff = hash.includes("&off");
+      link.setPhoneStandIn(["open_app", "screen", "schedule", "screenshot"], async (f) => {
+        await new Promise((r) => setTimeout(r, 500));
+        if (f.action === "open_app") at = 1;
+        if (f.op === "begin") at = 0;
+        if (f.op === "tap") at = Math.min(3, at + 1);
+        if (f.op === "status") return { ok: true, on: !isOff };
+        return { ok: true, exact: true, ...(["look", "tap", "type"].includes(String(f.op)) ? look() : {}) };
+      });
+      hands.setHandsOn(!isOff);
+      const script = [{ do: "open_app", app: "Instagram" }, { do: "tap", n: 0 }, { do: "type", n: 0, text }, { do: "tap", n: 1 }, { do: "done", text: "Posted. Instagram says your post is up." }];
+      const next = async () => {
+        await new Promise((r) => setTimeout(r, 700));
+        const done = screenAgent.get()?.log.filter((l) => l.worked).length ?? 0;
+        return { args: script[Math.min(done, script.length - 1)], text: "" };
+      };
+      // VoiceProvider lends the real model whenever it mounts; this one stays.
+      const brain = window.setInterval(() => screenAgent.setBrain({ ready: () => true, sees: () => false, next }), 100);
+      stop = () => { clearInterval(brain); screenAgent.stop(); };
+      const said = "post good morning from the trail on instagram";
+      const ai = "If a picture or video was made with AI and looks real, these apps want it labelled.";
+      if (hash.includes("&chat")) {
+        window.setTimeout(() => void tool.executePhoneScreenTool({ action: "do", task: "Open Instagram and post the text.", text }, { said }).then((o) => injectDisplayMessage("Say start, or tap Start.", [o.event])), 300);
+        return;
+      }
+      for (const s of schedules.get()) schedules.cancel(s.id);
+      const when = { hour: 18, minute: 0, days: [2, 3, 4, 5, 6] };
+      const run = { said: "post this to X every weekday at 6 pm", hint: "Post the text on X.", text };
+      if (!hash.includes("empty")) schedules.approve({ id: "lab-s", name: "Trail post", when, run });
+      if (!isOff) screenAgent.start({ id: "lab-run", said, text, mode: "ask" });
+      const card = tool.screenCard;
+      const sheet: [string, ReturnType<typeof card>][] = [
+        ["Waiting to start", card("screen-offer", { offerId: "lab-offer", said, hint: "Open Instagram and post the text.", text, warn: [ai] })],
+        ["Going, then a question", card("screen-run", { taskId: "lab-run", said })],
+        ["To be scheduled", card("screen-schedule", { schedule: { id: "lab-plan", name: "Trail post", when, run }, time: "Every weekday at 6:00 PM", warn: ["X does not allow this kind of automatic posting and could limit your account. Its own scheduler is safer."] })],
+        ["Auto mode, or the switch", card("screen-auto", {})], ["Over", card("screen-run", { taskId: "gone", said })],
+      ];
+      const host = { openBook: () => {}, openSurface: () => {} };
+      setCards(
+        <main className="h-screen overflow-auto bg-background text-foreground p-3">
+          <div className="grid gap-x-4 gap-y-5 items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]">
+            <div data-lab="Settings"><Settings /></div>
+            {sheet.map(([title, record]) => <section key={title} data-lab={title} className="pr-4"><h2 className="text-xs text-on-surface-variant">{title}</h2><Card record={record} live host={host} /></section>)}
+          </div>
+        </main>,
+      );
+    });
+    return () => stop();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return window.location.hash.includes("&chat") ? <Index /> : <>{cards}</>;
+};
+
 const ArenaLab: React.FC = () => {
   const hash = window.location.hash;
   useEffect(() => {
@@ -744,6 +815,7 @@ const ArenaLab: React.FC = () => {
   if (hash.includes("?bars")) return <BarLab />;
   if (hash.includes("?phone")) return <PhoneLab />;
   if (hash.includes("?programs")) return <ProgramsLab />;
+  if (hash.includes("?screen")) return <ScreenLab />;
   if (hash.includes("?paper")) return <PaperLab resume={hash.includes("resume")} />;
   if (hash.includes("?library")) return <LibraryLab />;
   if (hash.includes("?reader")) return <ReaderLab html={hash.includes("html")} />;

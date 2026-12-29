@@ -4,6 +4,7 @@ import { doOnPhone, offers, type PhoneDoneData, type PhoneOfferData, type PhoneS
 import { walk, type WalkState } from "@/lib/phone/walk";
 import type { ProgramCardData } from "@/lib/phone/programTypes";
 import ProgramCard from "./ProgramCard";
+import ScreenCard, { screenSummary } from "./ScreenCard";
 
 /**
  * What the phone did, what it could do if you say so, and the steps being
@@ -21,6 +22,7 @@ const Icon: React.FC<{ name: string }> = ({ name }) => <span className="material
 export function phoneSummary(record: WidgetCardRecord): string {
   if (record.kind === "done") return (record.data as PhoneDoneData).line;
   if (record.kind === "offer") return (record.data as PhoneOfferData).line;
+  if (record.kind.startsWith("screen")) return screenSummary(record);
   if (record.kind.startsWith("program")) {
     const { name } = (record.data as ProgramCardData).program;
     return record.kind === "program-run" ? `Ran “${name}”` : `Program “${name}”`;
@@ -156,5 +158,5 @@ const Walk: React.FC<WidgetCardProps> = ({ record, live, host }) => {
   );
 };
 
-const PhoneCard: React.FC<WidgetCardProps> = (p) => (p.record.kind.startsWith("program") ? <ProgramCard {...p} /> : p.record.kind === "walk" ? <Walk {...p} /> : p.record.kind === "offer" ? <Offer {...p} /> : <Done {...p} />);
+const PhoneCard: React.FC<WidgetCardProps> = (p) => (p.record.kind.startsWith("screen") ? <ScreenCard {...p} /> : p.record.kind.startsWith("program") ? <ProgramCard {...p} /> : p.record.kind === "walk" ? <Walk {...p} /> : p.record.kind === "offer" ? <Offer {...p} /> : <Done {...p} />);
 export default PhoneCard;

@@ -108,7 +108,11 @@ describe("the tool", () => {
     for (const a of APP) expect(kt, a).toContain(`"${a}"`);
     // The two promises of the settings text, held in the manifest.
     const mf = readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
-    expect(mf).not.toMatch(/CALL_PHONE|SEND_SMS|BIND_ACCESSIBILITY|QUERY_ALL_PACKAGES/);
+    expect(mf).not.toMatch(/CALL_PHONE|SEND_SMS|QUERY_ALL_PACKAGES/);
+    // Accessibility is for one service, the hands of phone_screen (4.5), which
+    // the person switches on in Android and only Android may bind.
+    expect(mf.match(/BIND_ACCESSIBILITY/g)).toHaveLength(1);
+    expect(mf).toMatch(/android:name="\.ScreenHands"[^>]*BIND_ACCESSIBILITY_SERVICE/);
   });
   it("does it at once when asked", async () => {
     const out = await run({ action: "timer", minutes: 10, label: "tea" }, "set a tea timer for ten minutes and tell me about chapter 2");

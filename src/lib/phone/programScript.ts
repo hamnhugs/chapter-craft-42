@@ -14,6 +14,7 @@ export const SCRIPT_EXAMPLE = "repeat 3 times\n  flashlight on\n  wait 0.5 secon
 export const SCRIPT_LINES =
   "youtube <what to search for>, youtube <link to one video, which plays>, screenshot, open <app> (open YouTube, if no search was asked for), directions to <place>, volume 20%, volume up, volume down, flashlight on, flashlight off, " +
   "play, pause, next, previous, music <artist or song>, timer 30 minutes, alarm 07:30, alarm 07:30 weekdays, show alarms, say <words spoken aloud>, wait 30 seconds, " +
+  "tap \"Pause\" (the words on a button in the open app), tap at 50% 80% (across, down), long press \"Photo\", type \"Hello\", swipe up, press back, press home, press enter, wait for \"Done\", " +
   "repeat 3 times, if <battery below 20, battery above 80, charging, not charging, playing, not playing, before 09:00, after 21:30, day monday friday>, otherwise";
 
 // Each of these reads the WHOLE of what it is given or nothing: "weekends" that
@@ -86,6 +87,22 @@ function one(t: string): Raw | null {
   if (m) return { act: "volume", percent: Number(m[1]) };
   m = word.match(/^volume (up|down)$/);
   if (m) return { act: "volume", change: m[1] === "up" ? 15 : -15 };
+  // On the screen of the open app. Words in quotes are kept exactly.
+  m = t.match(/^(?:tap|click|touch)(?: on)?:? +(?:the )?(?:spot )?at +(\d{1,3}) ?%?[ ,]+(\d{1,3}) ?%?$/i);
+  if (m && Number(m[1]) <= 100 && Number(m[2]) <= 100) return { act: "tap", x: Number(m[1]) * 10, y: Number(m[2]) * 10 };
+  m = t.match(/^(tap|click|touch|long[ -]?press|hold|wait (?:for|until))(?: on)?:? +(?:the )?(?:(id|label) )?["“]([^"”]+)["”](?: button)?(?: number (\d{1,2}))?$/i);
+  if (m) {
+    const act = /^wait/i.test(m[1]) ? "wait_for" : /^(?:long|hold)/i.test(m[1]) ? "long_press" : "tap";
+    return { act, find: { [m[2]?.toLowerCase() === "id" ? "id" : m[2] ? "desc" : "text"]: m[3].trim(), ...(m[4] ? { nth: Math.max(0, Number(m[4]) - 1) } : {}) } };
+  }
+  m = t.match(/^(?:type|write|enter):? +["“]([\s\S]+)["”]$/i);
+  if (m) return { act: "type", text: m[1].replace(/\\n/g, "\n") };
+  m = word.match(/^swipe (up|down|left|right)$/);
+  if (m) return { act: "swipe", dir: m[1] };
+  m = word.match(/^(?:press|go) (?:the )?(back|home|enter|recents|notifications)(?: (?:key|button))?$/);
+  if (m) return { act: "press", key: m[1] };
+  m = t.match(/^(?:tap|click)(?: on)? +(?:the )?([^"“”,;]{1,40}?)(?: button)?$/i); // tap Pause
+  if (m && !/ (?:then|and) /i.test(m[1])) return { act: "tap", find: { text: m[1].trim() } };
   let v = after(/^say:? +(.+)$/i);
   if (v) return { act: "say", text: v };
   v = after(/^wait:? +(?:for +)?(.+)$/i);
@@ -163,7 +180,7 @@ export function readScript(script: string): { steps: Raw[] } | { error: string }
       if (isEnd(l) || isElse(l)) fail(l, "nothing above it is open");
       if (/^(?:call|text|message|sms|email)\b/i.test(l.text)) fail(l, "a program cannot call or message anyone; leave it out and tell the user");
       // "youtube lofi, wait 30 minutes" would all be one search.
-      const more = l.text.match(/^(?!say\b).+?(?:,| then| and then|;) *(.+)$/i)?.[1];
+      const more = l.text.match(/^(?!say\b|(?:type|write|tap|click|long press|hold|wait for)\b.*["“]).+?(?:,| then| and then|;) *(.+)$/i)?.[1];
       if (more && more.split(/, *| then |; */).some((p) => one(p.trim()))) fail(l, "one step per line");
       out.push(one(l.text) ?? fail(l, "not a step I know"));
     }

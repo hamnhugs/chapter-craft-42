@@ -14,6 +14,8 @@ type Transport = (fields: Record<string, unknown>) => Promise<PhoneAnswer>;
 /** Contacts permission is asked for inside a call, so leave time for a person. */
 const TIMEOUT_MS = 8_000;
 const PEOPLE_TIMEOUT_MS = 45_000;
+/** Looking for a button takes the app up to 8 seconds, and settling a little more. */
+const SCREEN_TIMEOUT_MS = 15_000;
 
 let actions: readonly string[] = [];
 /** The app keeps this page running behind other apps for a program (4.4+). */
@@ -53,7 +55,7 @@ export function askPhone(action: string, fields: Record<string, unknown> = {}): 
     const timer = setTimeout(() => {
       waiting.delete(id);
       resolve({ ok: false, code: "no_answer", error: "The phone did not answer, so it is not known whether that happened." });
-    }, action === "call" || action === "text" ? PEOPLE_TIMEOUT_MS : TIMEOUT_MS);
+    }, action === "call" || action === "text" ? PEOPLE_TIMEOUT_MS : action === "screen" ? SCREEN_TIMEOUT_MS : TIMEOUT_MS);
     waiting.set(id, (a) => { clearTimeout(timer); resolve(a); });
     sendNative({ ...fields, type: "phone", id, action });
   });

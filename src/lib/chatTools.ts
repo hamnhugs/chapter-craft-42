@@ -55,6 +55,7 @@ import {
 import { runToolSandboxed } from "@/lib/toolSandbox";
 import { FOUNDRY_TOOL_DEFINITIONS, FOUNDRY_TOOL_NAMES, executeFoundryTool } from "@/lib/foundryTools";
 import { executePhoneTool, PHONE_TOOL, PHONE_TOOL_DEFINITIONS } from "@/lib/phoneTool";
+import { executePhoneScreenTool, PHONE_SCREEN_TOOL, PHONE_SCREEN_TOOL_DEFINITIONS } from "@/lib/phoneScreenTool";
 import { executePhoneProgramTool, PHONE_PROGRAM_TOOL, PHONE_PROGRAM_TOOL_DEFINITIONS } from "@/lib/phoneProgramTool";
 import { CALENDAR_TOOL, CALENDAR_TOOL_DEFINITIONS, executeCalendarTool } from "@/lib/calendarTool";
 import { MODES_TOOL, MODES_TOOL_DEFINITIONS, executeModesTool } from "@/lib/modesTool";
@@ -2336,6 +2337,8 @@ export const CHAT_TOOL_DEFINITIONS = [
   ...PHONE_TOOL_DEFINITIONS,
   // Programs made of those same actions, saved on the phone and run by name.
   ...PHONE_PROGRAM_TOOL_DEFINITIONS,
+  // The screen of the phone, in any app (4.5+).
+  ...PHONE_SCREEN_TOOL_DEFINITIONS,
   {
     type: "function",
     function: {
@@ -2834,6 +2837,7 @@ export async function executeChatTool(
     });
   }
 
+  if (name === PHONE_SCREEN_TOOL) return executePhoneScreenTool(args, { said: deps.userSaid ?? "" });
   if (name === PHONE_PROGRAM_TOOL) return executePhoneProgramTool(args, { said: deps.userSaid ?? "" });
 
   // The phone. What the person said this turn decides whether it acts or

@@ -8,7 +8,10 @@
 import { holdAppAudio } from "@/lib/appAudio";
 import { isNativeShell, onNative, sendNative } from "@/lib/nativeShell";
 import { askPhone } from "@/lib/phone/phoneLink";
-import { countActs, programStore, sayStep } from "@/lib/phone/programs";
+import { countActs, programStore, SCREEN_ACTS, sayStep, totalSeconds, touches } from "@/lib/phone/programs";
+import { kindOf } from "@/lib/phone/screenGrant";
+import { screenAgent } from "@/lib/phone/screenAgent";
+import { screen, STOPPED_BY, type ScreenAnswer, type ScreenFind, type ScreenKey, type SwipeDir } from "@/lib/phone/screenLink";
 import type { PhoneProgram, ProgramRun, ProgramStep, ProgramWhen } from "@/lib/phone/programTypes";
 import type { WalkVoice } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
@@ -37,6 +40,11 @@ const note = (p: string) => { if (state && !state.problems.includes(p)) patch({ 
 const active = () => !!state && !["done", "stopped", "failed"].includes(state.phase);
 
 class Stopped extends Error {}
+/** A step on the screen that does not fit any more ends the program: the taps
+ *  after it would land on something else. */
+class Lost extends Error {}
+/** This run has the screen (begin was asked for). */
+let holding = false;
 
 async function until(ms: number, mine: number): Promise<void> {
   const end = Date.now() + ms;
@@ -96,6 +104,43 @@ async function holds(w: ProgramWhen): Promise<boolean> {
   return "battery_below" in w ? level < w.battery_below : level > w.battery_above;
 }
 
+async function touch(s: Extract<ProgramStep, { fields: unknown }>, mine: number): Promise<ScreenAnswer> {
+  const f = s.fields;
+  const find = f.find as ScreenFind | undefined;
+  switch (s.act) {
+    case "tap": case "long_press":
+      return find ? screen.tap({ find }, s.act === "long_press") : spotTap(Number(f.x), Number(f.y), s.act === "long_press");
+    case "type": {
+      const a = await screen.type(String(f.text), find ? { target: { find } } : {});
+      // The field may have no such name today; the one with the cursor will do.
+      return !a.ok && a.code === "not_found" ? screen.type(String(f.text)) : a;
+    }
+    case "swipe": return screen.swipe(f.dir as SwipeDir);
+    case "press": return screen.key(f.key as ScreenKey);
+    default: { // wait_for
+      const want = [find?.text, find?.desc, find?.id].filter(Boolean).map((w) => String(w).toLowerCase());
+      const end = Date.now() + 60_000;
+      for (;;) {
+        const a = await screen.look();
+        if (!a.ok && a.code !== "own") return a;
+        if (a.look?.els.some((e) => [e.t, e.d, e.id].some((v) => v && want.some((w) => v.toLowerCase().includes(w))))) return a;
+        if (Date.now() > end) return { ok: false, code: "not_found", error: "it did not come in a minute", look: a.look };
+        await until(1_000, mine);
+      }
+    }
+  }
+}
+/** A place on the screen never decides a press that matters: what is there now
+ *  has to be harmless. */
+async function spotTap(x: number, y: number, long: boolean): Promise<ScreenAnswer> {
+  const l = await screen.look();
+  if (!l.ok || !l.look) return l;
+  const there = l.look.els.filter((e) => e.b[2] * e.b[3] > 0 && x >= e.b[0] && x <= e.b[0] + e.b[2] && y >= e.b[1] && y <= e.b[1] + e.b[3]).sort((a, b) => a.b[2] * a.b[3] - b.b[2] * b.b[3])[0];
+  const kind = there ? kindOf(there, l.look) : null;
+  if (kind && kind !== "unknown") return { ok: false, code: "private", error: `“${there.t ?? there.d ?? "a button"}” is there now, and a program does not press that by its place`, look: l.look };
+  return screen.tap({ x, y }, long);
+}
+
 async function go(steps: ProgramStep[], mine: number): Promise<void> {
   for (const s of steps) {
     if (mine !== gen) throw new Stopped();
@@ -117,6 +162,13 @@ async function go(steps: ProgramStep[], mine: number): Promise<void> {
       if (s.act === "flashlight") { await until(lightAt + LIGHT_MS - Date.now(), mine); lightAt = Date.now(); }
       // Before asking: Stop may come while the phone is still answering.
       if (s.act === "flashlight") lit = s.fields.on === true;
+      if (SCREEN_ACTS.includes(s.act)) {
+        const a = await touch(s, mine);
+        if (mine !== gen) throw new Stopped();
+        if (!a.ok) throw new Lost(`${sayStep(s)}: ${a.code === "not_found" ? "it is not on the screen" : a.code === "ambiguous" ? "there is more than one of those" : a.error}`);
+        patch({ done: Math.min(state!.total, state!.done + 1) });
+        continue;
+      }
       const a = await askPhone(s.act, s.fields);
       if (mine !== gen) throw new Stopped();
       const problem = !a.ok ? a.error || "that did not work" : a.shown === "tap" ? "tap the notification to open it" : a.shown === "waiting" ? "it opens when you unlock the phone" : "";
@@ -129,6 +181,7 @@ async function go(steps: ProgramStep[], mine: number): Promise<void> {
 function end(phase: ProgramRun["phase"], line: string) {
   holdAppAudio(HOLD, false);
   patch({ phase, line, endsAt: undefined });
+  if (holding) { holding = false; void screen.end(); }
   sendNative({ type: "program-state", running: false, name: state?.program.name ?? "" });
 }
 
@@ -147,14 +200,26 @@ export const programRunner = {
     programStore.ran(program.id);
     // Keeps this page going behind another app and with the screen off.
     sendNative({ type: "program-state", running: true, name: program.name });
-    void go(program.steps, mine).then(
+    const hands = touches(program.steps);
+    const start = async () => {
+      if (hands) {
+        screenAgent.stop(); // one pair of hands
+        holding = true;
+        const b = await screen.begin(program.name, totalSeconds(program.steps) / 60 + 20);
+        if (mine !== gen) throw new Stopped();
+        if (!b.ok) throw new Lost(b.code === "off" ? "Screen control is off. Turn it on in Settings, under Voice." : b.error);
+      }
+      await go(program.steps, mine);
+    };
+    void start().then(
       () => { if (mine === gen) { end("done", state!.problems.length ? "Done, with something to look at" : "Done"); wormGesture(state!.problems.length ? "oops" : "cheer"); } },
-      (e) => { if (mine === gen && !(e instanceof Stopped)) { console.error("[program]", e); end("failed", "It stopped unexpectedly"); } },
+      (e) => { if (mine === gen && e instanceof Lost) { note(e.message); end("failed", "It stopped there"); wormGesture("oops"); } else if (mine === gen && !(e instanceof Stopped)) { console.error("[program]", e); end("failed", "It stopped unexpectedly"); } },
     );
     return runId;
   },
-  stop(): void {
+  stop(why = ""): void {
     if (!active()) return;
+    if (why) note(why);
     gen += 1;
     wake?.();
     if (state?.phase === "speaking") { voice?.stop(); if (outOfSight()) phoneVoice.stop(); } // not somebody else's reply
@@ -163,7 +228,7 @@ export const programRunner = {
     end("stopped", "Stopped");
   },
   /** Tests. */
-  reset(): void { gen += 1; wake?.(); holdAppAudio(HOLD, false); lightAt = 0; set(null); },
+  reset(): void { gen += 1; wake?.(); holdAppAudio(HOLD, false); lightAt = 0; holding = false; set(null); },
 };
 
 // The page is going: nothing would be left to put the light out.
@@ -171,3 +236,4 @@ if (typeof window !== "undefined") window.addEventListener("pagehide", () => pro
 // The app's clock: with the screen off the page's own timers come late.
 onNative("program-tick", () => wake?.());
 onNative("program-stop", () => programRunner.stop());
+onNative("screen-stop", (m) => { if (holding) programRunner.stop(STOPPED_BY[String(m.by)] ?? ""); });

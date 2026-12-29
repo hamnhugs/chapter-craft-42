@@ -50,6 +50,7 @@ const ACTION_WORDS: Record<string, string> = {
   add_calendar_event: "add it to your calendar",
   phone: "do that on your phone",
   phone_program: "do that with a phone program",
+  phone_screen: "use your phone's screen",
 };
 
 /** Summaries that are a raw error, not a sentence for a person. */

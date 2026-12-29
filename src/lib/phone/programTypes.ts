@@ -8,7 +8,10 @@
  *  left out on purpose: those need a person each time. */
 export type PhoneAct =
   | "open_app" | "directions" | "timer" | "alarm" | "play" | "media" | "volume" | "flashlight" | "show_alarms"
-  | "youtube" | "screenshot";
+  | "youtube" | "screenshot"
+  /** On the screen of whatever app is open (docs/screen-control/README.md). */
+  | ScreenAct;
+export type ScreenAct = "tap" | "long_press" | "type" | "swipe" | "press" | "wait_for";
 
 export type ProgramWhen =
   | { battery_below: number } | { battery_above: number } | { charging: boolean } | { playing: boolean }
@@ -45,5 +48,5 @@ export interface ProgramRun {
 /** Card data. `kind` on the widget record: "program" (offer to save, or a
  *  saved one) or "program-run". */
 export interface ProgramCardData { program: PhoneProgram; /** Plain words, one per line; `depth` indents. */ lines: ProgramLine[]; uses: string[]; replaces?: boolean; cannot?: string[] }
-export interface ProgramLine { text: string; depth: number }
+export interface ProgramLine { text: string; depth: number; /** It reaches other people, or deletes: "posts it for others to see". */ mark?: string }
 export interface ProgramRunCardData { runId: string; program: PhoneProgram }

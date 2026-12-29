@@ -10,6 +10,10 @@ import { parseModeCommand } from "@/lib/modeCommands";
 import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { isFinishedPhoneReflex, isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
 import { programReflex, runFromIcon, runProgramReflex } from "@/lib/phoneProgramTool";
+import { isFinishedScreenReflex, runScreenReflex, screenCard, screenReflex } from "@/lib/phoneScreenTool";
+import { dueNow } from "@/lib/phone/schedules";
+import { screenAgent } from "@/lib/phone/screenAgent";
+import { makeBrain } from "@/lib/phone/screenModel";
 import { programRunner } from "@/lib/phone/programRunner";
 import { walk, walkCommand, type WalkVoice } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
@@ -44,7 +48,7 @@ export function useVoice(): VoiceApi {
 export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { activeTab, activeBookId, setActiveTab } = useApp();
   const { sendMessage, takeBackTurn, messages, isLoading, injectDisplayMessage } = useChat();
-  const { voiceModel, handsFreeTtsRate } = useChatSettings();
+  const { voiceModel, handsFreeTtsRate, selectedModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
 
@@ -98,9 +102,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   /** Does a plain phone command and leaves its card in Chat. */
   const phoneNow = async (text: string) => {
-    const program = runProgramReflex(text);
-    const did = program ?? await runPhoneReflex(text);
-    if (did?.widget) injectDisplayMessage("", [{ name: program ? "phone_program" : "phone", summary: did.line, ok: true, widget: did.widget }]);
+    // A question from the screen agent, or "stop", comes before anything else.
+    const onScreen = await runScreenReflex(text);
+    const program = onScreen ? null : runProgramReflex(text);
+    const did = onScreen ?? program ?? await runPhoneReflex(text);
+    if (did?.widget) injectDisplayMessage("", [{ name: onScreen ? "phone_screen" : program ? "phone_program" : "phone", summary: did.line, ok: true, widget: did.widget }]);
     return did;
   };
 
@@ -115,7 +121,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
     }),
     localCommand: obey,
-    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedPhoneReflex(text),
+    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,
@@ -137,7 +143,17 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     walk.setVoice(lent);
     programRunner.setVoice(lent);
-    return () => { walk.setVoice(null); programRunner.setVoice(null); };
+    screenAgent.setVoice(lent);
+    return () => { walk.setVoice(null); programRunner.setVoice(null); screenAgent.setVoice(null); };
+  }, []);
+
+  // The model for the screen agent (lib/phone/screenAgent.ts): the one chosen
+  // for Chat, read at every step.
+  const pick = useRef({ model: selectedModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 });
+  pick.current = { model: selectedModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 };
+  useEffect(() => {
+    screenAgent.setBrain(makeBrain(() => pick.current));
+    return () => screenAgent.setBrain(null);
   }, []);
 
   // An icon on the home screen was tapped: that program, if it is still saved.
@@ -155,13 +171,25 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.addEventListener(PROGRAM_ICON_EVENT, go);
     return () => window.removeEventListener(PROGRAM_ICON_EVENT, go);
   }, []);
+  // Something scheduled has come due: its card goes into Chat like any other.
+  useEffect(() => {
+    dueNow.setShow((w) => {
+      if ("line" in w) { toast(w.line); return; }
+      const widget = "due" in w ? screenCard("screen-due", w)
+        : "task" in w ? screenCard("screen-run", { taskId: w.task, said: w.said, text: w.text })
+        : { ...screenCard("screen-run", {}), kind: "program-run", data: { runId: w.runId, program: w.program } };
+      iconRef.current("", [{ name: "phone_screen", summary: "due" in w ? w.due.line : "Doing what you scheduled.", ok: true, widget }]);
+    });
+    return () => dueNow.setShow(null);
+  }, []);
   const running = useSyncExternalStore(programRunner.subscribe, programRunner.active, () => false);
+  const onScreen = useSyncExternalStore(screenAgent.subscribe, screenAgent.active, () => false);
 
   // Hands busy, eyes on the pan: the screen stays on until the steps are over.
   const walking = useSyncExternalStore(walk.subscribe, walk.running, () => false);
   useWakeLock(walking);
   // Nor may an update reload the page under a reply or the steps.
-  useEffect(() => (walking || running || isLoading ? holdReloads() : undefined), [walking, running, isLoading]);
+  useEffect(() => (walking || running || onScreen || isLoading ? holdReloads() : undefined), [walking, running, onScreen, isLoading]);
 
   // Wake phrase (Android app): "activate hands free mode" was heard, on any
   // tab. The confirmation is spoken BEFORE start() so the session's first
@@ -183,6 +211,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const typedCommand = (text: string): boolean => {
+    // Typed while the screen agent asks or works, or with its card waiting.
+    if (screenReflex(text)) {
+      void phoneNow(text).then((did) => { if (did?.line && !did.widget) toast(did.line); }).catch(() => { /* it says so on its card */ });
+      return true;
+    }
     const mode = parseModeCommand(text, handsFree.active);
     if (!mode) {
       const step = walkCommand(text);

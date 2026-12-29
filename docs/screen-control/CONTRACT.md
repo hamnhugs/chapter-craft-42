@@ -27,6 +27,7 @@ change arrives as `{type:"screen-state", on}`.
 - `{stamp, i}`: element `i` of the LOOK with that stamp. If that element is gone: `code:"stale"` with a new LOOK.
 - `{find:{text?, desc?, id?, cls?, nth?}}`: for saved steps. Exact, then ignoring case and punctuation. The
   app waits up to 8 s for it. Not there: `code:"not_found"` with a LOOK. Several and no `nth`: `code:"ambiguous"`.
+  `nth` counts from 0 over what fits (`text` may fit `t` or `d`, and so may `desc`), leaving out `text` and `list` if anything else fits.
 - `{x, y}`: thousandths of the screen's width and height (0–1000).
 
 **LOOK**: `{stamp, app, pkg, w, h, keyboard:bool, changed:bool, els:[…], shot?:"<base64 jpeg>", noShot?}`.
