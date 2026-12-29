@@ -1,3 +1,5 @@
+import { phoneLinked, usePhoneLinked } from "@/lib/phone/phoneLink";
+import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
 import { voiceLog } from "@/lib/voiceLog";
 import { recordSpend } from "@/lib/modelSpend";
@@ -1313,6 +1315,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         calendarLinked: !!getEquilibriumLink(),
         coveredLinked: !!getCoveredLink(),
         libraryRead: librarySearchReady(),
+        phoneLinked: phoneLinked(),
         providerSupportsTools,
         imageTurnDisablesTools,
         // Sticky per conversation, never per query — see studioTools.ts.
@@ -2445,6 +2448,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const toolDeps = {
               // A plain question only gets an answer (lib/saveIntent.ts).
               saveRequested,
+              // Only what they typed or said, never what a tool or a book did.
+              userSaid: wordsOfTurn(trimmed, messagesRef.current.filter((m) => m.role === "user" && m.id !== userMsg.id && typeof m.content === "string").map((m) => m.content)),
               books,
               activeBookId,
               setActiveBookId: setActiveBookSilent,
@@ -2959,6 +2964,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
    *  user back to a switch they had already flipped. */
   const calendarLinked = useEquilibriumLinked();
   const coveredLinked = useCoveredLinked();
+  const phoneOn = usePhoneLinked();
   const libraryRead = useSyncExternalStore(libraryReading.subscribe, librarySearchReady);
   const toolGatesForTurn = useCallback((hasImages: boolean): Map<string, ToolGate> => {
     const model = hasImages && visionModel
@@ -2979,6 +2985,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       calendarLinked,
       coveredLinked,
       libraryRead,
+      phoneLinked: phoneOn,
       // The SAME capability call the send path makes, for the same reason it
       // is a shared function and not two expressions: the chip and the wire
       // must be one computation, or the chip eventually claims a tool was
@@ -2990,7 +2997,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       imageTurnDisablesTools: !!nv && nv.imagesDisableTools === true && hasImages,
       studioActive: studioToolsActive({ mode: studioTools, userId: user?.id ?? null, history: messages }),
     });
-  }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked, coveredLinked, libraryRead]);
+  }, [studioTools, messages, user?.id, visionModel, chatDeepResearch, isPaid, deepResearchModel, selectedModel, leanMode, chatToolPermissions, forgeOptIn, runOptIn, foundryReady, forgeProgramOptIn, runProgramOptIn, programReady, calendarLinked, coveredLinked, libraryRead, phoneOn]);
 
   const injectDisplayMessage = useCallback((content: string, toolEvents?: ToolEvent[]) => {
     setMessages((prev) => [

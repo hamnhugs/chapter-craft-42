@@ -4,4 +4,5 @@
     <string name="channel_name">Hands-free</string>
     <string name="channel_description">Shown while BookWorm is listening — hands-free conversations and the wake phrase.</string>
     <string name="channel_again_name">Start listening again</string>
+    <string name="phone_channel_name">Phone actions</string>
 </resources>

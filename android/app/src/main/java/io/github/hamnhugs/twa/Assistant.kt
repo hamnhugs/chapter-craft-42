@@ -22,6 +22,9 @@ class AssistantService : VoiceInteractionService() {
     companion object {
         @Volatile var active = false
             private set
+        /** The one caller Android lets open a screen from the background. */
+        @Volatile var instance: AssistantService? = null
+            private set
 
         fun isChosen(ctx: Context) = isActiveService(ctx, ComponentName(ctx, AssistantService::class.java))
     }
@@ -29,6 +32,7 @@ class AssistantService : VoiceInteractionService() {
     override fun onReady() {
         super.onReady()
         active = true
+        instance = this
         VoiceHub.init(this)
         ListenAgain.clear(this)
         VoiceHub.sync(this)
@@ -36,9 +40,9 @@ class AssistantService : VoiceInteractionService() {
 
     override fun onLaunchVoiceAssistFromKeyguard() { VoiceHub.wakeHeard() }
 
-    override fun onShutdown() { active = false; super.onShutdown() }
+    override fun onShutdown() { active = false; instance = null; super.onShutdown() }
 
-    override fun onDestroy() { active = false; super.onDestroy() }
+    override fun onDestroy() { active = false; instance = null; super.onDestroy() }
 }
 
 class AssistantSessionService : VoiceInteractionSessionService() {

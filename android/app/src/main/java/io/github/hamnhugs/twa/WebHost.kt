@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -201,6 +202,12 @@ object WebHost {
         }
     }
 
+    /** Contacts are asked for the first time a person is named, never before. */
+    fun askForContacts(granted: () -> Unit, denied: () -> Unit) {
+        val a = activity
+        if (a != null && VoiceHub.appForeground) a.askForContacts(granted, denied) else denied()
+    }
+
     private fun onPageMessage(ctx: Context, msg: JSONObject) {
         when (msg.optString("type")) {
             "hello" -> {
@@ -213,7 +220,8 @@ object WebHost {
                     "info", "version" to BuildConfig.VERSION_NAME, "wake" to true, "wakeBackground" to true,
                     "wakeOn" to VoiceHub.wakeEnabled.takeIf { known },
                     "wakeBackgroundOn" to VoiceHub.wakeBackground.takeIf { known },
-                    "assistant" to AssistantService.active, "recognition" to "moonshine-tiny",
+                    "assistant" to AssistantService.active,
+                    "phone" to JSONArray(PhoneActions.ACTIONS), "recognition" to "moonshine-tiny",
                 )
                 pendingSession?.let { post(it) }
                 pendingSession = null
@@ -251,6 +259,7 @@ object WebHost {
             "tts-speak" -> tts?.speak(msg.optString("id"), msg.optString("text"), msg.optDouble("rate", 1.0), msg.optDouble("pitch", 1.0))
             "tts-stop" -> tts?.stop()
             "signin-google" -> activity?.openInTab(Uri.parse(BuildConfig.START_URL + "native-signin.html?start=1"))
+            "phone" -> PhoneActions.run(ctx, msg) { answer -> post(answer.put("type", "phone-result").put("id", msg.optString("id"))) }
             "save-file" -> Downloads.save(ctx, msg.optString("name", "download"), msg.optString("mime"), msg.optString("data"))
         }
     }

@@ -54,6 +54,7 @@ import {
 } from "@/lib/toolFoundry";
 import { runToolSandboxed } from "@/lib/toolSandbox";
 import { FOUNDRY_TOOL_DEFINITIONS, FOUNDRY_TOOL_NAMES, executeFoundryTool } from "@/lib/foundryTools";
+import { executePhoneTool, PHONE_TOOL, PHONE_TOOL_DEFINITIONS } from "@/lib/phoneTool";
 import { CALENDAR_TOOL, CALENDAR_TOOL_DEFINITIONS, executeCalendarTool } from "@/lib/calendarTool";
 import { MODES_TOOL, MODES_TOOL_DEFINITIONS, executeModesTool } from "@/lib/modesTool";
 import { COVERED_TOOL, COVERED_TOOL_DEFINITIONS, executeCoveredTool } from "@/lib/coveredTool";
@@ -217,6 +218,9 @@ export const CREATE_WIKI_NOTES_MAX = 40;
 export const DETECT_CHAPTERS_WAIT_MS = 90_000;
 
 export interface ToolDeps {
+  /** The person's own words this turn. Missing = nothing was asked for, so
+   *  the phone tool only ever offers. */
+  userSaid?: string;
   books: BookDocument[];
   activeBookId: string | null;
   setActiveBookId: (id: string) => void;
@@ -2327,6 +2331,8 @@ export const CHAT_TOOL_DEFINITIONS = [
   // Covered (subscriptions, needs and spending, a linked app): one verb, the
   // same way.
   ...COVERED_TOOL_DEFINITIONS,
+  // The phone itself, inside the Android app: one verb, the same way.
+  ...PHONE_TOOL_DEFINITIONS,
   {
     type: "function",
     function: {
@@ -2821,6 +2827,24 @@ export async function executeChatTool(
       resolveBook: (ref) => {
         const found = resolveBookRef(deps, ref);
         return "error" in found ? { error: found.error } : { id: found.book.id, title: found.book.title };
+      },
+    });
+  }
+
+  // The phone. What the person said this turn decides whether it acts or
+  // offers (lib/phone/phoneWords.ts), so it is handed their words.
+  if (name === PHONE_TOOL) {
+    return executePhoneTool(args, {
+      said: deps.userSaid ?? "",
+      resolveBook: (ref) => {
+        const found = resolveBookRef(deps, ref);
+        return "error" in found ? { error: found.error } : { id: found.book.id, title: found.book.title };
+      },
+      pageText: async (bookId, page) => {
+        const book = (deps.getBooks?.() ?? deps.books).find((b) => b.id === bookId);
+        const around = (book?.chapters ?? []).filter((c) => page >= c.startPage && page <= c.endPage);
+        const texts = await Promise.all(around.map((c) => deps.loadChapterText?.(c.id) ?? ""));
+        return texts.join("\n");
       },
     });
   }

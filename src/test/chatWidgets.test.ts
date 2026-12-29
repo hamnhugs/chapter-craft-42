@@ -207,7 +207,7 @@ describe("the calendar tool leaves cards and plans reading", () => {
 
 describe("the plugin registry", () => {
   it("the chat tool's list of widgets is the registry's", () => {
-    expect([...WIDGET_PLUGIN_IDS]).toEqual(WIDGET_PLUGINS.map((p) => p.id));
+    expect([...WIDGET_PLUGIN_IDS]).toEqual(WIDGET_PLUGINS.map((p) => p.id).filter((id) => id !== "phone")); // the phone is cards only;
     const def = CHAT_TOOL_DEFINITIONS.find((d: any) => d.function.name === "open_view") as any;
     expect(def.function.parameters.properties.widget.enum).toEqual([...WIDGET_PLUGIN_IDS, "none"]);
     expect(def.function.parameters.properties.view.enum).toContain("widget");
