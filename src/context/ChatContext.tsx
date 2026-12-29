@@ -1,3 +1,5 @@
+import { steadyStream, within } from "@/lib/providers/steadyStream";
+import { voiceLog } from "@/lib/voiceLog";
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
@@ -270,6 +272,11 @@ interface ChatContextValue {
    *  library we have not been told about is one we must not describe. */
   approvedToolCount?: number;
 }
+
+/** How long a turn waits for what goes into the request, before asking without
+ *  (highlights) or saying that it failed (notes). */
+const HIGHLIGHTS_MAX_MS = 8000;
+const NOTES_MAX_MS = { voice: 30_000, typed: 60_000 };
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 
@@ -1334,14 +1341,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // prompt build (retrieval embedding + half a dozen queries) first.
       const preflightBlocked = isEmbeddingModel(model) || isBatchOnlyModel(model) || !providerConfigured(modelProvider(model), providerKeys);
       // Reader highlights on topic (or asked about) — nothing on most turns.
-      const turnHighlights = preflightBlocked ? null : await highlightsForTurn({
+      const turnHighlights = preflightBlocked ? null : await within(highlightsForTurn({
         query: trimmed,
         books,
         inPlayBookIds: [...new Set([
           ...(focusId ? [focusId] : []),
           ...selectContextBooks(books, bookContextStore.get(), activeBookId ?? null).map((b) => b.id),
         ])],
-      });
+      }), HIGHLIGHTS_MAX_MS, turnSignal, "highlights").catch(() => null);
       // What is loaded, named for the instructions — and, on the first send
       // after the loaded set changed in a conversation that already has
       // history, what it replaced. Without this the book block swapped
@@ -1360,9 +1367,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : null;
         lastSentFocus.write(userIdRef.current, { sig: lf.sig, label });
       }
-      const { stablePrompt: systemPrompt, turnContext, usedMemories, memoryImages, inboundCards, routing } = preflightBlocked
+      const built = preflightBlocked
         ? { stablePrompt: "", turnContext: "", usedMemories: [] as UsedMemory[], memoryImages: [] as MemoryImageCandidate[], inboundCards: [] as string[], routing: null }
-        : await buildChatSystemPrompt({
+        : await within(buildChatSystemPrompt({
         books,
         selectedBook,
         deepResearch,
@@ -1398,7 +1405,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? selectContextBooks(books, discussedSelection(bookContextStore.get(), activeBookId).sel, activeBookId).map((b) => b.id)
           : [],
         loadedFocus,
+      }), isVoice ? NOTES_MAX_MS.voice : NOTES_MAX_MS.typed, turnSignal, "Your notes took too long to load. Check the connection and try again.").catch((e) => {
+        // Outside the turn's own try: without this a failed or hanging lookup
+        // left Chat "loading" for good, and it refused every later message.
+        if (abortRef.current === turnAbort) setIsLoading(false);
+        if (turnRef.current === thisTurn) turnRef.current = null;
+        if (turnSignal.aborted) return null;
+        toast.error(e instanceof Error ? e.message : "Your notes could not be loaded.");
+        throw e;
       });
+      if (!built) return "";
+      const { stablePrompt: systemPrompt, turnContext, usedMemories, memoryImages, inboundCards, routing } = built;
 
       // ── Prompt routing: apply the decision, or don't ──────────────────────
       // Everything the router needs came back on the retrieval call above, so
@@ -1584,7 +1601,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assistantText = `❌ ${msg}`;
         updateAssistant();
         setIsLoading(false);
-        return;
+        return isVoice ? msg : ""; // said aloud: nobody may be looking
       }
       // ":batch" ids run only on OpenRouter's asynchronous Batch API — the
       // live endpoint 404s them. Refuse with the runnable sibling named
@@ -1597,7 +1614,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assistantText = `❌ ${msg}`;
         updateAssistant();
         setIsLoading(false);
-        return;
+        return isVoice ? msg : ""; // said aloud: nobody may be looking
       }
       // Provider-aware key gate — the model decides which key this turn
       // needs, and the registry decides which key that is.
@@ -1608,7 +1625,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assistantText = `❌ ${msg}`;
         updateAssistant();
         setIsLoading(false);
-        return;
+        return isVoice ? msg : ""; // said aloud: nobody may be looking
       }
       // Book context — the loaded shelf/books, resolved fresh from the store
       // at every send (a reference, not a snapshot: books added to the shelf
@@ -1969,7 +1986,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ...sentSizes,
             lookups: Math.max(0, charsOf(workingMessages) - sentSizes.total),
           });
-          const stream = adapter.streamChat({
+          const stream = steadyStream((signal) => adapter.streamChat({
             model: localId,
             // Toolless retry: a rebuilt, call-history-free conversation with
             // nothing left to call or imitate — see the loop header.
@@ -1977,13 +1994,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             tools: toollessRound ? undefined : toolDefs,
             // Final round: declared-but-not-invokable — see the loop header.
             toolChoice: finalRound ? "none" : claimFix?.force ? { type: "function", function: { name: claimFix.tool } } : undefined,
-            signal: turnSignal,
+            signal,
             apiKey: providerKey(turnProviderId, providerKeys),
             extraBody: turnExtraBody,
             // Legacy single breakpoint, kept for adapters that read only it.
             cacheStablePrefixCount: bookBlock?.message ? 1 : 0,
             cacheBreakpoints: toollessRound && toollessMessages ? undefined : cacheBreakpointsFor(workingMessages),
             sessionId: userIdRef.current ? `counsel-${userIdRef.current}` : undefined,
+          }), {
+            signal: turnSignal,
+            // Voice asks for little thinking, so a minute of nothing is a dead
+            // request. Typed, some models think unseen for minutes.
+            idleMs: isVoice && !deepResearch ? 60_000 : 300_000,
+            onRetry: (why) => voiceLog("request sent again", why),
           });
 
           // The forced answer round and toolless retry are BONUS rounds: five
