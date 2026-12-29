@@ -43,6 +43,15 @@ describe("patience grows with the message", () => {
     expect(turnWaitMs("tell me about frogs", "normal", 1.3)).toBe(2600);
     expect(turnWaitMs(`${long} and the`, "patient", 2)).toBe(8000);
   });
+  it("Quick, Normal and Patient stay apart however slow the speaker has proved", () => {
+    // Quick used to reach 4.2 s here, longer than Patient's own 3.5 s.
+    for (const t of ["tell me about frogs", long]) for (const learned of [1, 1.3, 2]) {
+      const [q, n, p] = (["quick", "normal", "patient"] as const).map((x) => turnWaitMs(t, x, learned));
+      expect(n).toBeGreaterThan(q * 1.4);
+      expect(p).toBeGreaterThan(n * 1.4);
+    }
+    expect(turnWaitMs(long, "quick", 2)).toBeLessThan(turnWaitMs("tell me about frogs", "patient"));
+  });
   it("knows added words from corrected ones", () => {
     expect(wordsAfter("Three frogs, please.", "tree frogs please")).toBe("");
     expect(wordsAfter("tree frogs please um", "tree frogs please")).toBe("");

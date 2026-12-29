@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
+import { getMemoryMode, MEMORY_MODE_EVENT, setMemoryMode } from "@/lib/knowledgeApi";
 import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
@@ -22,6 +22,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { openPricing } from "@/components/PricingDialog";
 import { isRepeatRequest, lastReply } from "@/lib/voiceNav";
 import { useVoice } from "@/context/VoiceContext";
+import { useVoicePrefs } from "@/lib/voicePrefs";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
 import { describeModel } from "@/lib/providers/registry";
@@ -108,14 +109,14 @@ const ChatPanel: React.FC = () => {
   const { isPaid } = usePlan();
   // Both live above the tabs (context/VoiceContext.tsx), so hands-free carries
   // on when this panel unmounts.
-  const { readAloud, handsFree } = useVoice();
+  const { readAloud, handsFree, typedCommand } = useVoice();
   const {
     speakingId, speak, stop: stopSpeaking, progress: speakProgress, isPaused: speakPaused, togglePause: toggleSpeakPause,
     skipBack: speakSkipBack, skipForward: speakSkipForward,
   } = readAloud;
   // Defaults ON: the pocket screen shipped before it was a setting, so an
   // absent key has to mean enabled or every existing user silently loses it.
-  const [pocketScreenEnabled] = useState(() => localStorage.getItem("hands_free_pocket_screen") !== "false");
+  const pocketScreenEnabled = useVoicePrefs().pocket;
 
   // Leaving Chat stops a reply being read aloud, because its player is here.
   // In hands-free the voice is the conversation, so it keeps going.
@@ -249,8 +250,10 @@ const ChatPanel: React.FC = () => {
   const [offTheRecord, setOffTheRecord] = useState(false);
   useEffect(() => {
     let live = true;
-    getMemoryMode().then((m) => { if (live) setOffTheRecord(m === "retrieval"); }).catch(() => { /* default stands */ });
-    return () => { live = false; };
+    const read = () => { getMemoryMode().then((m) => { if (live) setOffTheRecord(m === "retrieval"); }).catch(() => { /* default stands */ }); };
+    read();
+    window.addEventListener(MEMORY_MODE_EVENT, read); // Chat changed it (change_modes)
+    return () => { live = false; window.removeEventListener(MEMORY_MODE_EVENT, read); };
   }, []);
   const toggleOffTheRecord = async () => {
     const next = !offTheRecord;
@@ -1046,6 +1049,14 @@ const ChatPanel: React.FC = () => {
     const text = input.trim();
     const imagesToSend = pendingImages;
     if (!text && imagesToSend.length === 0) return;
+    // "Go hands-free": no model, and the mic opens inside this very keypress.
+    if (imagesToSend.length === 0 && typedCommand(text)) {
+      suppressDictationRef.current = true;
+      dictation.stop();
+      setInput("");
+      setMention(null);
+      return;
+    }
     // "Repeat the last message" is the speaker button, asked for in words:
     // played again from what was already said, so no model and no tokens.
     if (imagesToSend.length === 0 && isRepeatRequest(text)) {

@@ -48,6 +48,8 @@ export interface TurnListener {
   cancel: () => void;
   /** A voice is being heard whose words are not in yet. */
   hearing: () => boolean;
+  /** The patience setting changed: time the pause now running again. */
+  recheck: () => void;
 }
 
 /** The app reports a stretch of speech once its own pause has passed
@@ -90,6 +92,7 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
   let over = false;
   let committed = ""; // words from recognisers that have already closed
   let session = "";   // words from the open one
+  let liveWords = false; // the last result still had unsettled words
   let speaking = false; // the app: a voice is going, words not in yet
   let lastWordAt = 0;
   let openedAt = 0;
@@ -150,6 +153,7 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
   const open = () => {
     if (over) return;
     session = "";
+    liveWords = false;
     speaking = false;
     openedAt = Date.now();
     const r = new o.SR();
@@ -176,11 +180,17 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
         else live = foldTranscript(live, t, !!o.repeats);
       }
       const before = full();
+      const wasLive = liveWords;
+      liveWords = !!live;
       session = foldTranscript(settled, live, !!o.repeats);
       const after = full();
       speaking = !!o.native && placeholder;
-      // Re-punctuating the same words is not talking.
-      if (normalizeSpeech(after) !== normalizeSpeech(before)) {
+      // Re-punctuating the same words is not talking. Nor is the browser's
+      // final version of a phrase it had already shown ("chapter two" becomes
+      // "chapter 2"): it comes up to a second late, and counting it as speech
+      // added that second to every pause.
+      const tidied = wasLive && !live && !!before && !wordsAfter(after, before);
+      if (!tidied && normalizeSpeech(after) !== normalizeSpeech(before)) {
         lastWordAt = Date.now() - (o.native ? NATIVE_PAUSE_MS : 0);
         dead = 0;
         notBefore = 0;
@@ -242,5 +252,6 @@ export function listenForTurn(o: TurnListenerOpts): TurnListener {
   return {
     cancel: () => { if (over) return; over = true; clear(); release(); },
     hearing: () => !over && speaking,
+    recheck: () => { if (timer) arm(); },
   };
 }

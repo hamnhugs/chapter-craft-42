@@ -1,9 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
-
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => ({}) } }));
+import { describe, it, expect } from "vitest";
 
 import { isStopHandsFreeCommand } from "@/lib/handsFreeStop";
-import { CHAT_TOOL_DEFINITIONS, executeChatTool } from "@/lib/chatTools";
 
 describe("spoken commands that end hands-free on the spot", () => {
   it.each([
@@ -40,29 +37,5 @@ describe("spoken commands that end hands-free on the spot", () => {
     "I was listening to the mode of the piece",
   ])("leaves %j for the model", (said) => {
     expect(isStopHandsFreeCommand(said)).toBe(false);
-  });
-});
-
-describe("end_hands_free", () => {
-  const run = async (deps: Record<string, unknown> = {}) =>
-    executeChatTool("end_hands_free", "{}", { permissionsSnapshot: {}, userId: "u1", ...deps } as any);
-
-  it("is on the roster", () => {
-    expect(CHAT_TOOL_DEFINITIONS.map((d: any) => d.function.name)).toContain("end_hands_free");
-  });
-
-  it("ends the session and leaves a sentence worth speaking", async () => {
-    const endHandsFree = vi.fn();
-    const { result, event } = await run({ endHandsFree });
-    expect(endHandsFree).toHaveBeenCalledTimes(1);
-    expect((result as any).ok).toBe(true);
-    expect(event.ok).toBe(true);
-    expect(event.summary).toMatch(/hands-free is off/i);
-  });
-
-  it("says there is nothing to stop in a typed chat", async () => {
-    const { result, event } = await run();
-    expect((result as any).already_off).toBe(true);
-    expect(event.ok).toBe(true);
   });
 });

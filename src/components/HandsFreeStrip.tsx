@@ -3,6 +3,7 @@ import { useApp } from "@/context/AppContext";
 import { useVoice } from "@/context/VoiceContext";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { appAudioBusy } from "@/lib/appAudio";
+import { PATIENCE_LABEL, nextPatience, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import PocketScreen from "@/components/PocketScreen";
 import { readWormLevel } from "@/hooks/useBookWorm";
 
@@ -22,6 +23,7 @@ const HandsFreeStrip: React.FC = () => {
   const { activeTab, setActiveTab } = useApp();
   const { handsFree, readAloud } = useVoice();
   const caption = usePocketCaption(handsFree);
+  const { pocket, patience } = useVoicePrefs();
   const shown = handsFree.active && activeTab !== "chat";
   // The full-screen reader makes room for this row (styles/arena.css).
   useEffect(() => {
@@ -30,9 +32,6 @@ const HandsFreeStrip: React.FC = () => {
     return () => document.documentElement.classList.remove("cc-has-hf");
   }, [shown]);
   if (!shown) return null;
-  // Read each time: this row stays mounted, and Settings is one of its tabs.
-  let pocket = true;
-  try { pocket = localStorage.getItem("hands_free_pocket_screen") !== "false"; } catch { /* default on */ }
 
   const { state, interim } = handsFree;
   const label =
@@ -54,6 +53,14 @@ const HandsFreeStrip: React.FC = () => {
           {state === "listening" && label.length > 64 ? `…${label.slice(-60)}` : label}
         </p>
         <span className="sr-only" role="status">{`Hands-free ${state}`}</span>
+        <button
+          onClick={() => voicePrefs.set("patience", nextPatience(patience))}
+          aria-label={`When I pause: ${PATIENCE_LABEL[patience]}. Tap to change.`}
+          title="How long it waits when you pause"
+          className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-muted-foreground hover:text-foreground hover:bg-accent/10 transition-colors"
+        >
+          {PATIENCE_LABEL[patience]}
+        </button>
         <button
           onClick={() => setActiveTab("chat")}
           className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-accent hover:bg-accent/10 transition-colors"

@@ -1,9 +1,13 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import React, { createContext, useContext, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { useReadAloud, type ReadAloudController } from "@/hooks/useReadAloud";
 import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
+import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
+import { parseModeCommand } from "@/lib/modeCommands";
+import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
@@ -18,6 +22,9 @@ import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN,
 interface VoiceApi {
   readAloud: ReadAloudController;
   handsFree: HandsFreeController;
+  /** "Go hands-free", typed: obeyed on the spot, inside the keypress that sent
+   *  it. False = not a command, send it as a message. */
+  typedCommand: (text: string) => boolean;
 }
 
 const VoiceContext = createContext<VoiceApi | null>(null);
@@ -35,12 +42,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
 
-  // Set in Settings. Leaving Settings changes the tab, which re-reads it.
-  const bargeIn = useMemo(
-    () => { try { return localStorage.getItem("hands_free_barge_in") === "true"; } catch { return false; } },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTab],
-  );
+  const { bargeIn } = useVoicePrefs(); // live: a session feels a change at once
 
   // "Go back": the tab before this one.
   const tabsRef = useRef({ now: activeTab, before: null as typeof activeTab | null });
@@ -54,6 +56,12 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const obey = (text: string): string | null => {
+    const mode = parseModeCommand(text, true);
+    if (mode && "patience" in mode) {
+      voicePrefs.set("patience", mode.patience);
+      return `Okay. ${PATIENCE_LABEL[mode.patience]}.`;
+    }
+    if (mode && "handsFree" in mode && mode.handsFree) return "Hands-free is already on.";
     const nav = readNav(text);
     if (!nav) return null;
     switch (nav.kind) {
@@ -80,11 +88,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const handsFree = useHandsFree({
-    // endSession lets Chat close hands-free when asked to (end_hands_free).
+    // endSession lets Chat close hands-free when asked to (change_modes).
     onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
     takeBack: takeBackTurn,
     localCommand: obey,
-    isCommand: (text) => readNav(text) !== null,
+    isCommand: (text) => parseModeCommand(text, true) !== null || readNav(text) !== null,
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,
@@ -113,5 +121,27 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => window.removeEventListener(WAKE_PHRASE_EVENT, startFromWake);
   }, []);
 
-  return <VoiceContext.Provider value={{ readAloud, handsFree }}>{children}</VoiceContext.Provider>;
+  const typedCommand = (text: string): boolean => {
+    const mode = parseModeCommand(text, handsFree.active);
+    if (!mode) return false;
+    if ("patience" in mode) {
+      voicePrefs.set("patience", mode.patience);
+      toast.success(`When you pause: ${PATIENCE_LABEL[mode.patience]}`);
+    } else if (!mode.handsFree) {
+      handsFree.stop();
+      toast(handsFree.active ? HANDS_FREE_OFF_NOTICE : "Hands-free is already off.");
+    } else if (handsFree.active) {
+      toast("Hands-free is already on. Just talk.");
+    } else {
+      // Said only once the mic has really opened, and before it listens, so it
+      // does not hear itself. A refusal shows its own message.
+      void handsFree.startHeld().then((mic) => {
+        if (mic === "unsupported") toast.error("Hands-free needs speech recognition. Try Chrome or Edge.");
+        else handsFree.release("Hands-free is on.");
+      });
+    }
+    return true;
+  };
+
+  return <VoiceContext.Provider value={{ readAloud, handsFree, typedCommand }}>{children}</VoiceContext.Provider>;
 };

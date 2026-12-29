@@ -196,7 +196,7 @@ interface SendOpts {
   /** Optional override model — e.g. fast voice model. */
   modelOverride?: string;
   /** Present only on hands-free turns: ends the hands-free session once this
-   *  turn's reply has been spoken (the end_hands_free chat tool calls it). */
+   *  turn's reply has been spoken (the change_modes chat tool calls it). */
   endHandsFree?: () => void;
   /** Called on every streamed delta with the cumulative assistant text. */
   onDelta?: (fullText: string) => void;
