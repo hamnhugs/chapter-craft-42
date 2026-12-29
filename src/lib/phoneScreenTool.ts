@@ -325,7 +325,7 @@ export async function runScreenReflex(text: string): Promise<Said | null> {
   }
 }
 
-/** What it just did, as a program: shown first, saved on "save it". */
+/** What it just did, as a program: saved, unless a step in it would ask first. */
 export function keepAs(name: string): Said {
   const run = screenAgent.get();
   if (!run?.steps.length) return { line: "There is nothing to save yet." };

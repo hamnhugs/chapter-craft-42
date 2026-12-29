@@ -134,8 +134,8 @@ describe("from Chat", () => {
     const out = await make("create a program to pulse the flashlight 3 times", { name: "Pulse", steps: BLINK });
     expect(out.result.ok).toBe(true);
     expect(did).toEqual([]);
-    expect(programStore.get()).toEqual([]);
-    expect(runProgramReflex("save it")?.line).toContain("Saved");
+    expect(out.result.saved).toBe(true);
+    expect(programStore.get().map((p) => p.name)).toEqual(["Pulse"]);
     expect(runProgramReflex("run pulse")?.line).toBe("Running Pulse.");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(did.map((d) => d.on)).toEqual([true, false, true, false, true, false]);
@@ -164,9 +164,33 @@ describe("from Chat", () => {
   it("remaking one keeps its id, so its icon still works", async () => {
     programStore.save(prog("Pulse", BLINK));
     await make("change my pulse program to take a screenshot", { name: "pulse", steps: [{ act: "screenshot" }] });
-    runProgramReflex("save it");
     expect(programStore.get()).toHaveLength(1);
-    expect(programStore.get()[0].id).toBe("Pulse");
+    expect(programStore.get()[0]).toMatchObject({ id: "Pulse", steps: [{ act: "screenshot" }] });
+    // Saved over the old one, which one word brings back.
+    expect(runProgramReflex("undo")?.line).toMatch(/old Pulse is back/);
+    expect(programStore.get()).toHaveLength(1);
+    expect(programStore.get()[0].steps).toEqual(steps(BLINK));
+    expect(programReflex("undo")).toBeNull();
+  });
+  it("undo after a new one leaves nothing, and only right after", async () => {
+    await make("make a program that takes a screenshot", { name: "Snap", steps: "screenshot" });
+    expect(runProgramReflex("don't save it")?.line).toMatch(/not saved/);
+    expect(programStore.get()).toEqual([]);
+    await make("make a program that takes a screenshot", { name: "Snap", steps: "screenshot" });
+    programTurn(); programTurn();
+    expect(programReflex("undo")).toBeNull();
+  });
+  it("one that would post or delete still waits for them", async () => {
+    const out = await make("make a program that posts on instagram", { name: "Poster", steps: 'open Instagram\nwait 3 seconds\ntap "Post"' });
+    expect(out.result).toMatchObject({ ok: true, saved: false });
+    expect(out.event.summary).toMatch(/Not saved yet/);
+    expect(programStore.get()).toEqual([]);
+    expect(programReflex("undo")).toBeNull();
+    programTurn(); expect(programReflex("save it")).toEqual({ do: "save" });
+    programTurn(); expect(programReflex("save it")).toBeNull();
+    await make("make a program that posts on instagram", { name: "Poster", steps: 'open Instagram\nwait 3 seconds\ntap "Post"' });
+    runProgramReflex("save it"); expect(programReflex("save that")).toBeNull();
+    expect(programStore.get()).toHaveLength(1);
   });
   it("needs the new app", async () => {
     setPhoneStandIn([], null);
@@ -210,12 +234,9 @@ describe("what the review found", () => {
     expect((await run("stop", "stop that")).result.stopped).toBe(true);
     expect((await run("delete", "delete bedtime")).result.ok).toBe(true);
   });
-  it("save it means the program only while it is being talked about", async () => {
+  it("it means the program only while it is being talked about", async () => {
     await make("make a program that takes a screenshot", { name: "Snap", steps: "screenshot" });
-    programTurn(); expect(programReflex("save it")).toEqual({ do: "save" });
-    programTurn(); expect(programReflex("save it")).toBeNull();
-    await make("make a program that takes a screenshot", { name: "Snap", steps: "screenshot" });
-    runProgramReflex("save it"); expect(programReflex("save that")).toBeNull();
+    expect(programReflex("save it")).toBeNull();
     expect(programReflex("run it")).toEqual({ do: "try" });
     await run("delete", "delete snap", "Snap"); expect(programReflex("run it")).toBeNull();
   });

@@ -194,7 +194,7 @@ const ProgramList: React.FC = () => {
             <li>“Make a program that opens lofi on YouTube, waits 30 minutes, then turns the volume down.”</li>
             <li>“Make a bedtime program: volume to 10, flashlight off, alarm at 7.”</li>
           </ul>
-          <p>Tap Save on the card. It then shows up here, and you can ask for it by name.</p>
+          <p>It then shows up here, and you can ask for it by name.</p>
         </div>
       ) : (
         <ul role="list">

@@ -7,8 +7,8 @@ import type { PhoneProgram, ProgramCardData, ProgramRunCardData } from "@/lib/ph
 import { isRunning, Problems, ProgramSteps, RunStatus, SavedButtons, StopButton, useFollowFocus, useProgramRun, usePrograms } from "./ProgramList";
 
 /**
- * A program in the transcript: the offer to save it, the saved one, and a run.
- * Nothing is saved until the person has the steps in front of them and taps.
+ * A program in the transcript: the saved one, one still to be saved, and a run.
+ * Chat saves what it makes, except one with a step that would ask first.
  */
 
 const Icon: React.FC<{ name: string }> = ({ name }) => <span className="material-symbols-outlined cc-widget-card-icon" aria-hidden>{name}</span>;
@@ -57,7 +57,7 @@ const Offer: React.FC<WidgetCardProps> = ({ record, live }) => {
         <span className="cc-phone-place" role="status">{saved ? "Saved" : ""}</span>
       </div>
       <ProgramSteps lines={lines} uses={uses} />
-      {!!d.cannot?.length && !saved && <Problems lines={[`Not in your Bookworm app yet: ${d.cannot.join(", ")}. Update the app to add this.`]} />}
+      {!!d.cannot?.length && <Problems lines={[`Not in your Bookworm app yet: ${d.cannot.join(", ")}. Update the app to add this.`]} />}
       {d.replaces && !saved && <p className="cc-phone-why">This replaces the one you have.</p>}
       {run && <RunStatus run={run} />}
       {failed && !saved && <p role="alert" className="cc-phone-why cc-phone-check">{failed}</p>}
