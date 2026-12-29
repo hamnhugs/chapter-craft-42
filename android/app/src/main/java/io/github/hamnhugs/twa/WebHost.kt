@@ -176,7 +176,7 @@ object WebHost {
      */
     fun post(msg: JSONObject) {
         val w = web
-        if ((ProgramService.running || ScreenHands.working) && !VoiceHub.appForeground && pageReady && w != null) {
+        if ((ProgramService.running || ScreenHands.working || Schedules.calling) && !VoiceHub.appForeground && pageReady && w != null) {
             w.evaluateJavascript("window.$BRIDGE?.onmessage?.({data: ${JSONObject.quote(msg.toString())}})", null)
         } else proxy?.postMessage(msg.toString())
     }

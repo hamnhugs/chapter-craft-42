@@ -123,6 +123,7 @@ export function askedKind(kind: PressKind, said: string, text?: string): "yes" |
 
 /** Not an app of its own: the home screen, the share sheet, a photo picker. */
 const BETWEEN = /launcher|systemui|intentresolver|^android$|sharesheet|documentsui|photopicker|providers\.media|inputmethod|honeyboard/i;
+export const isBetween = (pkg: string): boolean => BETWEEN.test(pkg);
 /** May things be pressed in the app now in front? Only in one they named, one
  *  opened for this task, or one of the go-betweens. */
 export const appAllowed = (l: Pick<ScreenLook, "app" | "pkg">, said: string, opened: ReadonlySet<string>): boolean =>

@@ -27,6 +27,7 @@ import org.json.JSONObject
 object Schedules {
     private const val CHANNEL = "schedule"
     private const val NOTIFICATION_ID = 46
+    private const val CALL_MS = 60_000L
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("schedules", Context.MODE_PRIVATE)
     private fun items(ctx: Context): List<Pair<String, Long>> = try {
@@ -76,8 +77,8 @@ object Schedules {
         val due = all.filter { it.second <= now }
         arm(app, all.filter { it.second > now }.minOfOrNull { it.second })
         val nm = app.getSystemService(NotificationManager::class.java)
-        if (due.isEmpty()) { calling = false; nm.cancel(NOTIFICATION_ID); WebHost.place(); return }
-        if (app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { calling = false; waiting(app, nm, due.size); return }
+        if (due.isEmpty()) { nm.cancel(NOTIFICATION_ID); quiet(); return }
+        if (app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { quiet(); waiting(app, nm, due.size); return }
         nm.cancel(NOTIFICATION_ID)
         val power = app.getSystemService(PowerManager::class.java)
         if (!power.isInteractive) { // no lock screen, only dark
@@ -86,7 +87,24 @@ object Schedules {
         }
         calling = true
         WebHost.needPage(app)
+        // Out of sight for a minute, a page is frozen and would hear nothing:
+        // the bar brings it back into sight (ScreenBar).
+        ScreenHands.calling("A scheduled task is starting")
+        main.removeCallbacks(giveUp); main.postDelayed(giveUp, CALL_MS)
         tell()
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /** No page took it (no network?): it stays due, for the next occasion. */
+    private val giveUp = Runnable { told.clear(); quiet() }
+
+    /** The page has it, or nobody wants it now. */
+    fun quiet() {
+        main.removeCallbacks(giveUp)
+        if (!calling) { WebHost.place(); return }
+        calling = false
+        ScreenHands.frontChanged()
+        WebHost.place()
     }
 
     /** Also from the page's hello, when it was not there before. */

@@ -259,7 +259,8 @@ export function screenReflex(text: string): Reflex | null {
   }
   if (pressNow(text)) return { do: "press" };
   const run = screenAgent.get();
-  const keep = run?.steps.length && text.length < 90 && t.match(/^(?:save|keep|remember) (?:that|this|it|what you did) as (?:a program (?:called|named) |a |my |the )?(.{2,40}?)(?: program)?$/);
+  // The name as they wrote it: "Seven" is not "7".
+  const keep = run?.steps.length && text.length < 90 && text.trim().match(/^(?:(?:please|ok|okay|hey bookworm|bookworm),? )*(?:save|keep|remember) (?:that|this|it|what you did) as (?:(?:a |my |the )?(?:phone )?program (?:called |named )|a |my |the )?["“]?(.{1,40}?)["”]?(?: program)?[.!]?$/i);
   if (keep) return { do: "keep", name: keep[1][0].toUpperCase() + keep[1].slice(1) };
   const offer = scheduleWords(text);
   return offer ? { do: "schedule", offer } : null;

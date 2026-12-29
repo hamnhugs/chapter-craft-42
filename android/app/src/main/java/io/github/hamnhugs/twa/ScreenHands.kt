@@ -114,6 +114,8 @@ class ScreenHands : AccessibilityService() {
         fun pageGone() { instance?.finish(null) }
 
         fun frontChanged() { instance?.showBar() }
+        /** The bar, before there is a session: a schedule needs the page awake. */
+        fun calling(line: String) { instance?.run { if (!working) bar.line(line); showBar() } }
 
         /** Hides the bar while [Screenshot] takes its picture. */
         fun barUnseen(on: Boolean) { if (working) instance?.bar?.unseen(on) }
@@ -136,7 +138,7 @@ class ScreenHands : AccessibilityService() {
         VoiceHub.init(this)
         thread = HandlerThread("hands").apply { start() }
         hands = Handler(thread.looper)
-        bar = ScreenBar(this) { finish("button") }
+        bar = ScreenBar(this) { if (working) finish("button") else Schedules.quiet() }
         instance = this
         registerReceiver(lockWatch, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) })
         VoiceHub.emit("screen-state", "on" to true)
@@ -192,19 +194,19 @@ class ScreenHands : AccessibilityService() {
         if (by != null) VoiceHub.emit("screen-stop", "by" to by)
         last = null
         // After the message above: it needs the page still in reach.
-        main.post { if (!working) { bar.hide(); WebHost.place() } }
+        main.post { if (!working && !Schedules.calling) { bar.hide(); WebHost.place() } }
     }
 
     fun showBar() {
-        if (working && !VoiceHub.appForeground) bar.show() else if (bar.shown) {
+        if ((working || Schedules.calling) && !VoiceHub.appForeground) bar.show() else if (bar.shown) {
             WebHost.place() // takes the page back before its window goes
-            if (!working || VoiceHub.appForeground) bar.hide()
+            if ((!working && !Schedules.calling) || VoiceHub.appForeground) bar.hide()
         }
         WebHost.place()
     }
 
     /** Where the page is drawn while another app is in front, or null. */
-    fun pageHolder(): ScreenBar? = bar.takeIf { working && it.shown }
+    fun pageHolder(): ScreenBar? = bar.takeIf { (working || Schedules.calling) && it.shown }
 
     // Volume down held: works with gloves, wet hands, or a bar out of reach.
     private val holdStop = Runnable { held = true; finish("keys") }

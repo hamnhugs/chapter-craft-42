@@ -14,7 +14,7 @@ import { onNative } from "@/lib/nativeShell";
 import { askPhone } from "@/lib/phone/phoneLink";
 import { plainWords } from "@/lib/phone/phoneWords";
 import type { ProgramStep } from "@/lib/phone/programTypes";
-import { appAllowed, askedKind, autoMode, buttonNamed, kindOf, kindOfEnter, mayPress, namesAnApp, wantedPress, type PressKind } from "@/lib/phone/screenGrant";
+import { appAllowed, askedKind, autoMode, buttonNamed, isBetween, kindOf, kindOfEnter, mayPress, namesAnApp, wantedPress, type PressKind } from "@/lib/phone/screenGrant";
 import { SCREEN_KEYS, SCREEN_OVER, findFor, screen, STOPPED_BY, SWIPES, type ScreenAnswer, type ScreenEl, type ScreenKey, type ScreenLook, type ScreenTarget, type SwipeDir } from "@/lib/phone/screenLink";
 import type { WalkVoice } from "@/lib/phone/walk";
 import { wormGesture } from "@/lib/wormGesture";
@@ -248,8 +248,11 @@ async function work(mine: number): Promise<void> {
   const words = () => [task.said, ...extra].join(" . ");
   const live = () => { if (mine !== gen) throw new Stopped(); };
   // A scheduled one may start this page: the settings come a moment after it.
-  for (const by = Date.now() + 20_000; !brain?.ready() && Date.now() < by;) await until(300, mine);
-  if (!brain?.ready()) throw new Over("Choose a model for Chat first.");
+  const needBrain = async () => {
+    for (const by = Date.now() + 20_000; !brain?.ready() && Date.now() < by;) await until(300, mine);
+    if (!brain?.ready()) throw new Over("Choose a model for Chat first.");
+  };
+  if (!wantedPress(task.said)?.sole) await needBrain(); // one named button needs none
   const began = await screen.begin(clip(task.said, 60), SESSION_MIN);
   live();
   if (!began.ok) throw new Over(began.code === "off" ? "Screen control is off. Turn it on in Android's settings first." : OVER[began.code] ?? began.error);
@@ -265,7 +268,10 @@ async function work(mine: number): Promise<void> {
 
   const take = (a: ScreenAnswer) => { if (a.look) look = a.look; if (!a.ok && SCREEN_OVER.has(a.code)) throw new Over(OVER[a.code] ?? a.error); };
   const relook = async () => { const a = await screen.look(); live(); if (a.code === "own") look = null; else take(a); };
-  const did = (d: AgentDone, step?: ProgramStep) => patch({ log: [...state!.log, d], steps: step && d.worked ? [...state!.steps, step] : state!.steps });
+  // It began in the app already in front: kept as a program, it has to open it.
+  const before = (d: AgentDone, step: ProgramStep): ProgramStep[] =>
+    !state!.steps.length && step.act !== "open_app" && look && d.app && !isBetween(look.pkg) ? [{ act: "open_app", fields: { app: d.app } }] : state!.steps;
+  const did = (d: AgentDone, step?: ProgramStep) => patch({ log: [...state!.log, d], steps: step && d.worked ? [...before(d, step), step] : state!.steps });
   const ask = async (text: string, kind: AgentQuestion["kind"]) => { const from = Date.now(); const a = await question(text, kind, mine); waited += Date.now() - from; return a; };
 
   // One button, by its name, in the app in front: one press at most.
@@ -349,6 +355,7 @@ async function work(mine: number): Promise<void> {
     // "Press pause", and there it is: nothing to think about. Once only.
     const plain = !direct && !extra.length && !task.text && look && wantedPress(task.said)?.sole && appAllowed(look, words(), opened) ? buttonNamed(look, task.said) : null;
     if (plain) direct = true;
+    if (!plain) await needBrain();
     const r = plain ? { args: { do: "tap", n: plain.i }, text: "" } : await brain.next({
       messages: [{ role: "system", content: SYSTEM }, { role: "user", content: shot ? [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${shot}` } }] : prompt }],
       tools: [brain.sees() ? ACT_TOOL : BLIND_TOOL], image: !!shot, force: missed > 0, signal: ctl!.signal,

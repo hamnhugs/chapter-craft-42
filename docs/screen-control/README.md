@@ -45,7 +45,35 @@ Over the bridge, so the hands alone, with no model:
 - A touch under the bar reaches the app. A schedule 16 seconds ahead came 0.09 seconds late.
 - An app update leaves the Android switch on.
 
+Then through Chat, typed, on the same phone: the built site served from a laptop,
+with a stand-in account and a real but tiny model (Qwen3 4B, on the laptop):
+
+- "Open the camera app, go to video and tap start recording", then "press pause on the video recording" and "press stop
+  recording", from inside the camera: each press took 1 to 2 seconds and the last two asked no model.
+- Auto mode on and off by message. Ask mode: "press delete" in Gallery asked first; "no" left the file, "yes" pressed it.
+- A button that is not there ("press banana"): it asked, and pressed nothing.
+- STOP on the bar during a task (a touch sent over USB). "stop" as a message.
+- A finished task saved as a program, then run from the home screen with no model: 3 seconds.
+- A schedule approved on its card, 80 seconds ahead, Bookworm out of sight: started on the minute.
+
+What that found, fixed since: a schedule was not heard by a page Android had frozen; the small model did not know when it
+was done and went on pressing; a second request during a task was lost; "Move to Trash" did not count as deleting.
+
+The 4B model works single steps. It fails sums in the calculator (it pressed 1 × 1) and at times only says it will do it.
+Use a stronger model for longer tasks.
+
+## Not checked
+
+- A hosted model (the one people really use), and any social app. Nothing was ever posted.
+- By voice: hands-free, "stop" out loud, the microphone while the camera records.
+- Volume down held, and the power button: USB cannot press them the way a finger does.
+- A schedule on a locked phone, after a restart, or with Bookworm closed.
+- The picture path (`look_closer`) with a model that sees.
+
 ## Known limits
+
+- Buttons are recognised as posting, sending or paying in English only. In another language it may not ask first.
+- "Posted" is believed when a post or share button was pressed and the screen changed. Look for yourself when it matters.
 
 - A locked phone: a scheduled task waits for the next unlock. A post booked in the network's own scheduler goes out anyway.
 - Apps can hide private screens from it (Android 16), and Android 17's Advanced Protection switches it off.

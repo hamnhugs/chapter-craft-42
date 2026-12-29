@@ -524,6 +524,12 @@ describe("a button they name", () => {
     go("go to video and tap start recording"); await settle();
     expect(here).toBe("rec"); expect(screenAgent.get()?.phase).toBe("done");
   });
+  it("is kept as a program that opens the app first, under the name they gave", async () => {
+    camera(); here = "rec"; go("press pause"); await settle();
+    expect(screenAgent.get()?.steps.map((s) => s.act)).toEqual(["open_app", "tap"]);
+    expect(screenReflex("save that as a program called Seven")).toEqual({ do: "keep", name: "Seven" });
+    expect(screenReflex("Save it as my hold it program.")).toEqual({ do: "keep", name: "Hold it" });
+  });
   it("is not swapped for some other button", async () => {
     here = "insta"; model(tap("Create"), tap("Create"));
     go("press delete"); await settle();
