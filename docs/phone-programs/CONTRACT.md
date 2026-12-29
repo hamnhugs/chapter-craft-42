@@ -1,0 +1,24 @@
+# Phone programs: the contract between app and page
+
+Page → app (JSON over `BookwormNative`, as in `src/lib/nativeShell.ts`):
+
+- `{type:"phone", id, action:"screenshot"}` → `phone-result` `{ok:true, saved:"<file name>"}`.
+  What is on the screen right now goes to Pictures/Bookworm in the phone's gallery.
+  Bookworm must be the assistant app; else `{ok:false, code:"assistant"}`. Locked: `{ok:false, code:"locked"}`.
+  Never sent to the page or anywhere else.
+- `{type:"phone", id, action:"youtube", query}` → `{ok:true, shown, playing?:bool}`. Opens YouTube on that search
+  (or playing it, if there is an honest way without a key or scraping). `shown` as for other actions.
+- `{type:"phone", id, action:"media", do:"play"|"pause"|"next"|"previous"|"forward"|"rewind"}`: `forward` and `rewind`
+  are new (YouTube control: jump ahead or back).
+- `{type:"phone", id, action:"pin", program:"<id>", name}` → asks Android to put an icon on the home screen
+  (the system shows its own question). `{ok:true, shown:"asked"}`; `{ok:false, code:"no_pin"}` if the launcher cannot.
+- `{type:"program-state", running:bool, name}`: while true the page keeps running with the screen off or another app
+  in front, with NO microphone use, and a notification "<name> is running" with a Stop button.
+
+App → page:
+
+- `info` gains `"programs": true`; its `phone` list gains `screenshot`, `youtube`, `pin`.
+- `{type:"program-run", program:"<id>"}` when a home-screen icon was tapped (kept until the page says hello).
+- `{type:"program-stop"}` when Stop on the notification was tapped.
+
+App version 4.4.0-native, versionCode 8.
