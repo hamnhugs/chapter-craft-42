@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // Can a small, cheap model write a phone program? Real definitions, real
 // reader; the model is one running on this computer.
 //   npx vitest run --config docs/phone-programs/eval.config.ts
