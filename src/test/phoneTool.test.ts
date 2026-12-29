@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askedFor, durationsIn, phoneReflex, plainWords, timesIn, wordsOfTurn } from "@/lib/phone/phoneWords";
 import { setPhoneStandIn, type PhoneAnswer } from "@/lib/phone/phoneLink";
-import { executePhoneTool, isPhoneReflex, offers, PHONE_ACTIONS, PHONE_TOOL, runPhoneReflex, saysTime, type PhoneOfferData } from "@/lib/phoneTool";
+import { executePhoneTool, isFinishedPhoneReflex, isPhoneReflex, offers, PHONE_ACTIONS, PHONE_TOOL, runPhoneReflex, saysTime, type PhoneOfferData } from "@/lib/phoneTool";
 import { walk, walkCommand } from "@/lib/phone/walk";
 import { appAudioBusy } from "@/lib/appAudio";
 import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
@@ -168,6 +168,11 @@ describe("the tool", () => {
   it("a reflex the phone cannot settle goes to Chat", async () => {
     reply = () => ({ ok: false, code: "not_found", error: "Nobody" });
     expect(await runPhoneReflex("call plumber")).toBeNull();
+  });
+  it("hands-free waits for the rest of a command that may go on", () => {
+    expect(isFinishedPhoneReflex("flashlight off")).toBe(true);
+    expect(isFinishedPhoneReflex("set a timer for ten minutes")).toBe(false);
+    expect(isPhoneReflex("set a timer for ten minutes")).toBe(true);
   });
   it("asks for what is missing instead of guessing", async () => {
     expect((await run({ action: "alarm", time: "25:00" }, "alarm at 25")).event.ok).toBe(false);

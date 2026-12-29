@@ -8,7 +8,7 @@ import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
 import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { parseModeCommand } from "@/lib/modeCommands";
 import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
-import { isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
+import { isFinishedPhoneReflex, isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
 import { walk, walkCommand } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
@@ -105,8 +105,13 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // A plain phone command is done right here: no model, no wait, no cost.
     onUtterance: async (text, ctl) => (await phoneNow(text))?.line ?? sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
     takeBack: takeBackTurn,
+    onLeftover: (text) => toast("Hands-free is off. This was not sent:", {
+      description: `“${text}”`,
+      duration: 20_000,
+      action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
+    }),
     localCommand: obey,
-    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || isPhoneReflex(text),
+    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,

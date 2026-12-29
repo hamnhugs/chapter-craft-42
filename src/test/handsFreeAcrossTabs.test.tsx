@@ -174,13 +174,16 @@ describe("carrying on after a pause that was taken for the end", () => {
     expect(sendMessage.mock.calls[2][0]).toBe("and his brother stays at the gate");
   });
 
-  it("tidied-up words are not more words, and the mic closes a few seconds after the send", async () => {
+  it("tidied-up words are not more words, and the mic closes before the reply is spoken", async () => {
     await say(FIRST);
     await tick(2200);
     await say("I want to know why the Miller leaves his house.");
     expect(h.takeBack).not.toHaveBeenCalled();
     expect(find("mic thinking")).toBeTruthy();
     await tick(4100);
+    expect(mic().aborted).toBe(false); // open for the next message
+    await act(async () => { h.reply("Because of the flood."); });
     expect(mic().aborted).toBe(true);
+    expect(h.spoken).toHaveLength(1);
   });
 });

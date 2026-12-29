@@ -267,6 +267,14 @@ export const isPhoneReflex = (text: string): boolean => {
   return !!r && (!("approve" in r) || (!!pending && Date.now() - pending.at <= OFFER_MS));
 };
 
+/** One that is over once said ("flashlight off"), so hands-free need not wait to
+ *  hear if more is coming. "Set a timer for ten minutes" may go on: "and thirty
+ *  seconds". */
+export const isFinishedPhoneReflex = (text: string): boolean => {
+  const r = isPhoneReflex(text) ? phoneReflex(text) : null;
+  return !!r && ("approve" in r || r.action === "flashlight" || r.action === "volume" || r.action === "media");
+};
+
 // ── The tool ────────────────────────────────────────────────────────────────
 
 export async function executePhoneTool(args: Loose, ctx: PhoneToolContext): Promise<Out> {

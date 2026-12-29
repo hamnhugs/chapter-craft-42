@@ -1,7 +1,7 @@
 // Modes by chat, and the "When I pause" setting, in the real signed-in app.
 // The mic, the voice, the model and the database are stand-ins; the rest is
 // the built app, driven the way a person would. Nothing leaves the machine.
-//   npx vite build && node docs/chat-fixes/voice.mjs     (OUT=dir PORT=8177 ONLY=pause|modes)
+//   npx vite build && node docs/chat-fixes/voice.mjs     (OUT=dir PORT=8177 ONLY=pause|modes|send)
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -62,7 +62,8 @@ async function app(name, script, size = [956, 506]) {
       asked.push(b);
       const a = script(b), part = (x) => `data: ${JSON.stringify({ choices: [x] })}\n\n`;
       const delta = a.tool ? { tool_calls: [{ index: 0, id: `c${asked.length}`, type: "function", function: { name: a.tool, arguments: JSON.stringify(a.args) } }] } : { content: a.text };
-      return sleep(300).then(() => send(200, part({ delta }) + part({ delta: {}, finish_reason: a.tool ? "tool_calls" : "stop" }) + "data: [DONE]\n\n", "text/event-stream"));
+      if (a.drop) return r.abort("connectionreset");
+      return sleep(a.wait || 300).then(() => send(200, part({ delta }) + part({ delta: {}, finish_reason: a.tool ? "tool_calls" : "stop" }) + "data: [DONE]\n\n", "text/event-stream"));
     }
     if (!/supabase\.co$/.test(u.hostname)) return r.abort();
     const one = /pgrst\.object/.test(q.headers().accept || "");
@@ -141,6 +142,7 @@ async function pauses() {
 const ONLY = process.env.ONLY;
 try {
   if (!ONLY || ONLY === "pause") await pauses();
+  if (!ONLY || ONLY === "send") await (await import("../hands-free-send/check.mjs")).default({ app, check, sleep });
   if (!ONLY || ONLY === "modes") await (await import("./voice-modes.mjs")).default({ app, check, sleep });
 } catch (e) { failed++; console.log("FAIL", e.message.split("\n").slice(0, 5).join(" ")); }
 await browser.close(); vite.kill();
