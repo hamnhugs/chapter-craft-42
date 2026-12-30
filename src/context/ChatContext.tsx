@@ -11,6 +11,7 @@ import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
 import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
 import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
+import { playSendSound } from "@/lib/sendSound";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -1109,6 +1110,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMessages((prev) => [...prev, userMsg]);
       persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
+      playSendSound();
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
       // moves on when the next message is sent.

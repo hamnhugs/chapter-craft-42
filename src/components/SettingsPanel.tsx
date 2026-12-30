@@ -1,6 +1,7 @@
 import { trackAudio } from "@/lib/appAudio";
 import type { Patience } from "@/lib/turnEnd";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
+import { playSendSound } from "@/lib/sendSound";
 import { readVoiceLog } from "@/lib/voiceLog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
@@ -133,6 +134,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
+  { s: "voice", label: "Sound when sent", anchor: "send-sound", k: "message sent noise chime beep mute earphones" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
   { s: "research", label: "Web search", anchor: "web-search", k: "tavily burplexity internet" },
   { s: "research", label: "Background quick search", anchor: "quick-search" },
@@ -425,7 +427,7 @@ const SettingsPanel: React.FC = () => {
   // localStorage-backed toggles shared with Chat (it re-reads them when shown).
   const [voiceQuickSearch, setVoiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
-  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen } = useVoicePrefs();
+  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen, sendSound } = useVoicePrefs();
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
   const [wakeBackground, setWakeBackground] = useState(() => wakeBackgroundEnabled());
   const wakeAnywhere = nativeInfo().background; // the installed app may be older
@@ -1292,6 +1294,14 @@ const SettingsPanel: React.FC = () => {
                       { value: "normal", label: "Normal" },
                       { value: "patient", label: "Patient" },
                     ]}
+                  />
+                </Row>
+                <Row id="send-sound" label="Sound when sent" description="A soft pop when your message goes, typed or spoken.">
+                  <Switch
+                    checked={sendSound}
+                    // Turning it on plays it, so you know what you chose.
+                    onCheckedChange={(on) => { voicePrefs.set("sendSound", on); if (on) playSendSound(); }}
+                    aria-label="Sound when sent"
                   />
                 </Row>
                 <Row

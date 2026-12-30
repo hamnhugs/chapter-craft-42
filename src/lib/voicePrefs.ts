@@ -14,12 +14,15 @@ export interface VoicePrefs {
   bargeIn: boolean;
   /** Dim the screen when a phone is left alone in hands-free. */
   pocket: boolean;
+  /** A small sound when a message is sent, typed or spoken. */
+  sendSound: boolean;
 }
 
 const KEYS: Record<keyof VoicePrefs, string> = {
   patience: "hands_free_patience",
   bargeIn: "hands_free_barge_in",
   pocket: "hands_free_pocket_screen",
+  sendSound: "send_sound",
 };
 
 const stored = (k: keyof VoicePrefs): string | null => {
@@ -32,6 +35,7 @@ function read(): VoicePrefs {
     patience: p === "quick" || p === "patient" ? p : "normal",
     bargeIn: stored("bargeIn") === "true",
     pocket: stored("pocket") !== "false",
+    sendSound: stored("sendSound") !== "false",
   };
 }
 

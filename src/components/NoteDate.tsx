@@ -41,8 +41,10 @@ export function NoteDate({ at, label = "Added", showLabel, long, tap, className 
   const d = parseDate(at);
   if (!d) return null;
   const exact = exactDate(d);
+  // `relative` keeps the hidden label below inside: without it, it hangs off
+  // whatever box is positioned further up, and stretches it.
   const time = (
-    <time dateTime={d.toISOString()} title={exact} className={tap ? "" : className}>
+    <time dateTime={d.toISOString()} title={exact} className={`relative ${tap ? "" : className}`}>
       <span aria-hidden>{showLabel ? `${label} ` : ""}{open ? exact : friendlyDate(d, { long })}</span>
       <span className="sr-only">{label} {exact}</span>
     </time>

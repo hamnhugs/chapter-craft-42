@@ -51,6 +51,8 @@ android {
             // app, so it can be tried on a phone that is already set up.
             if (keystore) signingConfig signingConfigs.release
             // -PstartUrl points a test build at a site on this computer.
+            // -PsideBySide installs it NEXT TO the real app, which it then never touches.
+            if (project.hasProperty('sideBySide')) applicationIdSuffix '.test'
             if (findProperty('startUrl')) buildConfigField 'String', 'START_URL', "\"${findProperty('startUrl')}\""
         }
         release {
