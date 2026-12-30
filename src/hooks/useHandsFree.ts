@@ -10,6 +10,7 @@ import { voiceLog } from "@/lib/voiceLog";
 import { voicePrefs } from "@/lib/voicePrefs";
 import { checkMic, sayMicRefused, type MicAnswer, type MicCheck } from "@/lib/handsFreeMic";
 import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
+import { warmSendSound } from "@/lib/sendSound";
 
 // Hands-free voice conversation, modeled as an explicit finite-state machine.
 //
@@ -387,6 +388,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       onMore,
       onText: (text) => {
         lastActivityRef.current = Date.now();
+        warmSendSound();
         setInterim(fresh(text));
       },
       onError: (error) => {

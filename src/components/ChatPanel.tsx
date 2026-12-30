@@ -366,7 +366,6 @@ const ChatPanel: React.FC = () => {
     }
   };
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   // ── Plugin widgets (src/plugins): cards in the transcript, one live view ──
@@ -532,7 +531,10 @@ const ChatPanel: React.FC = () => {
       // continuously — which would otherwise keep the "user was scrolling"
       // guard permanently hot and suppress the desktop refocus entirely.
       programmaticScrollUntilRef.current = Date.now() + 1200;
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      // This box and no other. scrollIntoView moves every box around it too,
+      // also ones a finger cannot move back (docs/hands-free-return/README.md).
+      const log = messagesContainerRef.current;
+      log?.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
     }
   }, [messages]);
 
@@ -863,10 +865,12 @@ const ChatPanel: React.FC = () => {
   const scrollToSpeakingBubble = useCallback(() => {
     const id = speakProgress?.id;
     if (!id) return;
-    const el = messagesContainerRef.current?.querySelector(`[data-bubble-id="${CSS.escape(id)}"]`);
-    if (!el) return;
+    const log = messagesContainerRef.current;
+    const el = log?.querySelector(`[data-bubble-id="${CSS.escape(id)}"]`);
+    if (!log || !el) return;
     programmaticScrollUntilRef.current = Date.now() + 1200;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const b = log.getBoundingClientRect(), r = el.getBoundingClientRect();
+    log.scrollTo({ top: log.scrollTop + r.top - b.top - (b.height - r.height) / 2, behavior: "smooth" });
   }, [speakProgress?.id]);
 
   // Hidden during hands-free: its FSM owns pause/resume (see the JSX note).
@@ -1369,7 +1373,9 @@ const ChatPanel: React.FC = () => {
       <div className="sr-only" aria-live="polite" aria-atomic="false">{srAnnounce}</div>
 
       {/* Messages */}
-      <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-hidden relative">
+      {/* `clip`, not only `hidden`: a hidden box can still be scrolled by
+          code, and then the worm and the whole chat slide out of it. */}
+      <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-hidden overflow-clip relative">
         {/* The BookWorm sits on the context bar just below, at the floor of
             the transcript. `relative` on the parent is what it
             anchors to; pointer-events are off inside the component, so it can
@@ -1379,7 +1385,7 @@ const ChatPanel: React.FC = () => {
             <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} onFrame={bridge.frame} onBeat={bridge.beat} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
-        <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
+        <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px relative h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
 
         {messages.length > 0 && hasEarlier && (
           <div className="flex justify-center">
@@ -1776,7 +1782,8 @@ const ChatPanel: React.FC = () => {
           </div>
         )}
         <StarterQuestions />
-        <div ref={messagesEndRef} />
+        {/* Room under the last bubble for its Copy button and the worm. */}
+        <div />
         </div>
       </div>
       {loaded && selectedModel && <ContextMeter model={(handsFree.active && voiceModel) || selectedModel} bridge={bridge} worm={worm.ref} calm={worm.calm} />}
