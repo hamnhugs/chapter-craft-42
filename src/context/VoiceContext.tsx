@@ -19,6 +19,14 @@ import { walk, walkCommand, type WalkVoice } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { holdReloads } from "@/lib/lazyFresh";
 import { isNativeShell, PROGRAM_ICON_EVENT, takePendingProgram, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { useAuth } from "@/hooks/useAuth";
+import { readingLog } from "@/lib/readingLog";
+import { loadLastPage, savedPageOf } from "@/hooks/useReaderPrefs";
+import { openPassage } from "@/lib/openPassage";
+import { chapterAt, chapterQuiz } from "@/lib/chapterQuiz";
+import { recallStore } from "@/lib/recallStore";
+import { CONTINUE_READING_EVENT, lendRoom, parseReadOn, placeToContinue, readOn } from "@/lib/readOn";
+import { utilityAsk } from "@/lib/utilityAsk";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
 /**
@@ -46,9 +54,11 @@ export function useVoice(): VoiceApi {
 }
 
 export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { activeTab, activeBookId, setActiveTab } = useApp();
+  const app = useApp();
+  const { activeTab, activeBookId, setActiveTab, books } = app;
+  const { user } = useAuth();
   const { sendMessage, takeBackTurn, messages, isLoading, injectDisplayMessage } = useChat();
-  const { voiceModel, handsFreeTtsRate, selectedModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
+  const { voiceModel, handsFreeTtsRate, selectedModel, utilityModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
 
@@ -65,7 +75,34 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return nav?.kind === "back" && !tabsRef.current.before ? null : nav;
   };
 
+  /** "Continue my book": open it where they stopped and read aloud. Returns
+   *  what to say, or null when it was something else. */
+  const readOnNow = (text: string | null, bookId?: string): string | null => {
+    const asked = text === null ? { book: bookId ?? null } : parseReadOn(text, books);
+    if (!asked) return null;
+    const place = placeToContinue(books, readingLog.getSnapshot(), { bookId: asked.book, openBookId: activeBookId, savedPage: savedPageOf });
+    if (!place) return books.length ? "Tell me which book." : "You have no books yet. Add one in the Library.";
+    openPassage(app, place.bookId, place.page);
+    const first = handsFree.active ? chapterQuiz.offerDue({ bookId: place.bookId, bookTitle: place.title, page: place.page, next: place.page }) : null;
+    if (!first) readOn.request(place.bookId, place.page);
+    return `${place.title}, page ${place.page}.${first ? ` ${first}` : ""}`;
+  };
+
+  /** "Quiz me", with a book open: the chapter on screen, and what was missed. */
+  const quizMe = (text: string): Promise<string> | null => {
+    if (activeTab !== "viewer" || !/^(?:please )?(?:quiz me|test me|ask me (?:some |two |a few )?(?:quick )?questions)(?: (?:on|about) (?:this|the) (?:chapter|book))?(?: please)?$/.test(text.toLowerCase().replace(/[^a-z\s]/g, "").trim())) return null;
+    const book = books.find((b) => b.id === activeBookId);
+    const page = book ? loadLastPage(book.id) : 1;
+    const c = book && chapterAt(book.chapters, page);
+    if (!book || !c) return null;
+    return chapterQuiz.begin({ bookId: book.id, bookTitle: book.title, chapterId: c.id, chapter: c.name, page: c.startPage, next: null });
+  };
+
   const obey = (text: string): string | null => {
+    // A question about the chapter is open: this is its answer (onUtterance).
+    if (chapterQuiz.wants(text)) return null;
+    const reading = readOnNow(text);
+    if (reading) return reading;
     const mode = parseModeCommand(text, true);
     if (mode && "patience" in mode) {
       voicePrefs.set("patience", mode.patience);
@@ -113,7 +150,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const handsFree = useHandsFree({
     // endSession lets Chat close hands-free when asked to (change_modes).
     // A plain phone command is done right here: no model, no wait, no cost.
-    onUtterance: async (text, ctl) => (await phoneNow(text))?.line ?? sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
+    onUtterance: async (text, ctl) => (await chapterQuiz.hear(text)) ?? (await quizMe(text)) ?? (await phoneNow(text))?.line ?? sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
     takeBack: takeBackTurn,
     onLeftover: (text) => toast("Hands-free is off. This was not sent:", {
       description: `“${text}”`,
@@ -121,7 +158,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
     }),
     localCommand: obey,
-    isCommand: (text) => parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
+    isCommand: (text) => chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,
@@ -182,6 +219,35 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     return () => dueNow.setShow(null);
   }, []);
+  // Questions after a chapter, and reading on (lib/chapterQuiz.ts, lib/readOn.ts).
+  const active = useRef(handsFree.active);
+  active.current = handsFree.active;
+  const quizNeeds = useRef({ app, keys: { selectedModel, utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4 } });
+  quizNeeds.current = { app, keys: { selectedModel, utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4 } };
+  const canAsk = !!selectedModel;
+  useEffect(() => {
+    lendRoom({
+      speak: (text, done) => room.current.speak(text, { rate: room.current.rate || undefined, onDone: () => done() }),
+      stop: () => room.current.stop(),
+      quiet: () => !room.current.isLoading && !room.current.isAudioActive() && room.current.state !== "thinking" && room.current.state !== "speaking",
+      handsFree: () => active.current,
+    });
+    chapterQuiz.setBrain(canAsk ? {
+      ask: (system, said, maxTokens, signal) => utilityAsk(quizNeeds.current.keys, system, said, maxTokens, signal),
+      chapterText: (id) => quizNeeds.current.app.loadChapterText(id),
+      open: (bookId, page, quote) => openPassage(quizNeeds.current.app, bookId, page, quote),
+    } : null);
+    return () => { lendRoom(null); chapterQuiz.setBrain(null); };
+  }, [canAsk]);
+  useEffect(() => recallStore.init(user?.id ?? null), [user?.id]);
+  // Chat was asked in other words (open_view): the same thing, once it has replied.
+  const readOnRef = useRef(readOnNow);
+  readOnRef.current = readOnNow;
+  useEffect(() => {
+    const go = (e: Event) => { readOnRef.current(null, (e as CustomEvent<{ bookId?: string } | null>).detail?.bookId); };
+    window.addEventListener(CONTINUE_READING_EVENT, go);
+    return () => window.removeEventListener(CONTINUE_READING_EVENT, go);
+  }, []);
   const running = useSyncExternalStore(programRunner.subscribe, programRunner.active, () => false);
   const onScreen = useSyncExternalStore(screenAgent.subscribe, screenAgent.active, () => false);
 
@@ -218,6 +284,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const mode = parseModeCommand(text, handsFree.active);
     if (!mode) {
+      const reading = readOnNow(text);
+      if (reading) { toast(reading); return true; }
       const step = walkCommand(text);
       if (step) { const said = walk.command(step); if (said) toast(said); return true; }
       if (!isPhoneReflex(text) && !programReflex(text)) return false;

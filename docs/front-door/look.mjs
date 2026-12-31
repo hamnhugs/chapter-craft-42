@@ -33,6 +33,7 @@ async function visit({ signedIn = false, size = [956, 506], net = {}, reduced = 
   if (signedIn) await ctx.addInitScript((s) => { if (location.protocol.startsWith("http") && window.name !== "seeded") { window.name = "seeded"; localStorage.setItem("sb-ktzaysdkdkocqhewwtnn-auth-token", s); } }, JSON.stringify(session));
   await ctx.route(/^https:\/\/(?!fonts\.)/, async (r) => {
     const q = r.request(), u = new URL(q.url());
+    if (u.origin === ORIGIN) return r.continue();
     if (!u.hostname.endsWith("supabase.co")) return r.abort();
     const send = (status, body, type = "application/json") => r.fulfill({ status, contentType: type, headers: { ...cors, "content-range": "0-0/0" }, body: typeof body === "string" ? body : JSON.stringify(body) });
     if (q.method() === "OPTIONS") return send(200, {});

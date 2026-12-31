@@ -1011,6 +1011,7 @@ const PdfViewer: React.FC = () => {
       mode={isHtmlBook ? "html" : "pdf"}
       bookId={book.id}
       bookTitle={book.title}
+      chapters={book.chapters}
       pageHostRef={pageHostRef}
       scrollRef={containerRef}
       iframeRef={iframeRef}

@@ -20,6 +20,7 @@ import WelcomeGate from "@/components/WelcomeGate";
 import WormCoach from "@/components/onboarding/WormCoach";
 import GettingStarted from "@/components/onboarding/GettingStarted";
 import LoadNeuronDialog from "@/components/LoadNeuronDialog";
+import ChapterQuiz from "@/components/ChapterQuiz";
 import ChainDialog from "@/components/ChainDialog";
 import { useTheme } from "@/context/ThemeContext";
 import { useVisitTracker } from "@/hooks/useVisitTracker";
@@ -301,6 +302,7 @@ const Shell: React.FC = () => {
       <ArenaDock activeTab={dockActiveTab} onSelect={setActiveTab} />
       <WikiQuickSwitcher />
       <WorkspaceFilingPrompt />
+      <ChapterQuiz />
       <LoadNeuronDialog />
       <ChainDialog />
       <PricingDialog />

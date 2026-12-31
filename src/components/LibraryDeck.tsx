@@ -75,7 +75,7 @@ const SORTS: { id: CardSort; label: string; icon: string }[] = [
 
 /** Page-one cover when the book has one; otherwise generated art in the
  *  book's category colour, the same every time for the same book. */
-const CardArt: React.FC<{ book: BookDocument; className?: string }> = ({ book, className = "" }) => {
+export const CardArt: React.FC<{ book: BookDocument; className?: string }> = ({ book, className = "" }) => {
   const art = useMemo(() => (book.coverImageUrl ? null : coverArt(seedOf(book.id))), [book.coverImageUrl, book.id]);
   // A signed URL can expire or a file can go missing; the generated art is
   // always available as the stand-in.

@@ -34,6 +34,11 @@ export function loadLastPage(bookId: string): number {
   return Number.isInteger(n) && n > 0 ? n : 1;
 }
 
+/** The page kept on this device, or 0 when there is none. */
+export function savedPageOf(bookId: string): number {
+  return read(pageKey(bookId)) === null ? 0 : loadLastPage(bookId);
+}
+
 export function saveLastPage(bookId: string, page: number) {
   write(pageKey(bookId), String(page));
 }

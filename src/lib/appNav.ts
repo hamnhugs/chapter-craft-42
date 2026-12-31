@@ -11,6 +11,7 @@
 // already up — the pattern openPassage.ts uses for notes.
 
 import { OPEN_NOTE_EVENT, OPEN_NOTE_PENDING_KEY } from "@/lib/openPassage";
+import { CONTINUE_READING_EVENT } from "@/lib/readOn";
 import { requestSettingsSection } from "@/lib/settingsNav";
 import { workspaceStore } from "@/lib/workspaceStore";
 
@@ -18,6 +19,8 @@ export type NotebookListTab = "notes" | "files";
 
 export type AppViewTarget =
   | { view: "counsel" | "library" | "reader" | "notebooks" }
+  /** The last book, where they stopped, read aloud. */
+  | { view: "continue" }
   | { view: "notebook"; notebookId: string; tab?: NotebookListTab }
   | { view: "note"; entryId: string; notebookId: string | null }
   | { view: "file"; itemId: string }
@@ -55,6 +58,7 @@ export function openAppView(app: AppNavigator, target: AppViewTarget): void {
     case "counsel": app.setActiveTab("chat"); return;
     case "library": app.setActiveTab("library"); return;
     case "reader": app.setActiveTab("viewer"); return;
+    case "continue": emit(CONTINUE_READING_EVENT); return;
     case "notebooks": app.setActiveTab("wikis"); return;
     case "notebook":
       pendingNotebookTab = { wikiId: target.notebookId, tab: target.tab ?? "notes" };
