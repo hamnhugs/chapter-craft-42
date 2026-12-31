@@ -273,7 +273,7 @@ object WebHost {
                     "wakeBackgroundOn" to VoiceHub.wakeBackground.takeIf { known },
                     "assistant" to AssistantService.active,
                     "phone" to JSONArray(PhoneActions.ACTIONS), "recognition" to "moonshine-tiny",
-                    "programs" to true, "screen" to JSONObject().put("on", ScreenHands.instance != null),
+                    "programs" to true, "updates" to true, "screen" to JSONObject().put("on", ScreenHands.instance != null),
                 )
                 Schedules.tell(again = true)
                 pendingSession?.let { post(it) }
@@ -315,6 +315,7 @@ object WebHost {
             "phone" -> PhoneActions.run(ctx, msg) { answer -> post(answer.put("type", "phone-result").put("id", msg.optString("id"))) }
             "program-state" -> ProgramService.set(ctx, msg.optBoolean("running"), msg.optString("name"))
             "schedule-got" -> Schedules.got(ctx, msg.optString("id"))
+            "update-check" -> Updater.check(ctx, tell = true)
             "save-file" -> Downloads.save(ctx, msg.optString("name", "download"), msg.optString("mime"), msg.optString("data"))
         }
     }

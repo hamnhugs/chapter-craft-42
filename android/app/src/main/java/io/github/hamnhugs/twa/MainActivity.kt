@@ -77,7 +77,7 @@ class MainActivity : Activity() {
         WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = false
         // A window Android rebuilds still carries its old intent: a program
         // tapped long ago must not run again.
-        if (savedInstanceState == null) runTappedProgram(intent)
+        if (savedInstanceState == null) { runTappedProgram(intent); updateTapped(intent) }
         handleIntent(intent)
         WebHost.attach(this, savedInstanceState)
     }
@@ -91,6 +91,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         runTappedProgram(intent)
+        updateTapped(intent)
         handleIntent(intent)
     }
 
@@ -101,6 +102,7 @@ class MainActivity : Activity() {
         ScreenHands.frontChanged()
         Schedules.look(this)
         ProgramService.start(this) // if Android refused it from the background
+        Updater.appOpened(this)
     }
 
     override fun onStop() {
@@ -132,6 +134,11 @@ class MainActivity : Activity() {
     /** A program's icon on the home screen was tapped. */
     private fun runTappedProgram(intent: Intent?) {
         WebHost.runProgram(ProgramIcon.programIn(intent ?: return) ?: return)
+    }
+
+    /** The "BookWorm update" notification was tapped. */
+    private fun updateTapped(intent: Intent?) {
+        if (intent?.action == Updater.ACTION_UPDATE) Updater.update(this)
     }
 
     /** Google sign-in hand-off: bookworm://signin with the new session's tokens. */
