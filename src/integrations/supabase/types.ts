@@ -363,6 +363,63 @@ export type Database = {
         }
         Relationships: []
       }
+      book_activity: {
+        Row: {
+          before_tracking: boolean
+          book_id: string
+          day: string
+          device_id: string
+          first_opened_at: string | null
+          last_chat_at: string | null
+          last_opened_at: string | null
+          last_page: number | null
+          listen_seconds: number
+          opens: number
+          read_seconds: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          before_tracking?: boolean
+          book_id: string
+          day: string
+          device_id: string
+          first_opened_at?: string | null
+          last_chat_at?: string | null
+          last_opened_at?: string | null
+          last_page?: number | null
+          listen_seconds?: number
+          opens?: number
+          read_seconds?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          before_tracking?: boolean
+          book_id?: string
+          day?: string
+          device_id?: string
+          first_opened_at?: string | null
+          last_chat_at?: string | null
+          last_opened_at?: string | null
+          last_page?: number | null
+          listen_seconds?: number
+          opens?: number
+          read_seconds?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_activity_book_id_fkey"
+            columns: ["book_id"]
+            isOneToOne: false
+            referencedRelation: "books"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       book_folders: {
         Row: {
           created_at: string
@@ -463,6 +520,33 @@ export type Database = {
             columns: ["chapter_id"]
             isOneToOne: false
             referencedRelation: "chapters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      book_keeps: {
+        Row: {
+          book_id: string
+          keep_until: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          book_id: string
+          keep_until: string
+          user_id?: string
+        }
+        Update: {
+          book_id?: string
+          keep_until?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_keeps_book_id_fkey"
+            columns: ["book_id"]
+            isOneToOne: false
+            referencedRelation: "books"
             referencedColumns: ["id"]
           },
         ]
@@ -820,6 +904,34 @@ export type Database = {
           processed_at?: string | null
           reason?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      contact_messages: {
+        Row: {
+          created_at: string
+          done: boolean
+          email: string
+          id: string
+          message: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          done?: boolean
+          email: string
+          id?: string
+          message: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          done?: boolean
+          email?: string
+          id?: string
+          message?: string
+          user_id?: string | null
         }
         Relationships: []
       }
@@ -2103,6 +2215,57 @@ export type Database = {
           },
         ]
       }
+      recall_questions: {
+        Row: {
+          answer: string
+          book_id: string
+          chapter: string
+          due_on: string | null
+          id: string
+          page: number
+          question: string
+          quote: string | null
+          streak: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answer: string
+          book_id: string
+          chapter: string
+          due_on?: string | null
+          id: string
+          page: number
+          question: string
+          quote?: string | null
+          streak?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          answer?: string
+          book_id?: string
+          chapter?: string
+          due_on?: string | null
+          id?: string
+          page?: number
+          question?: string
+          quote?: string | null
+          streak?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_questions_book_id_fkey"
+            columns: ["book_id"]
+            isOneToOne: false
+            referencedRelation: "books"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reroute_suggestions: {
         Row: {
           created_at: string
@@ -2323,6 +2486,68 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      starter_settings: {
+        Row: {
+          enabled: boolean
+          id: boolean
+          model: string
+          price_in: number
+          price_out: number
+          questions_each: number
+          requests_each: number
+          usd_each: number
+          usd_month: number
+        }
+        ComputedFields: never
+        Insert: {
+          enabled?: boolean
+          id?: boolean
+          model?: string
+          price_in?: number
+          price_out?: number
+          questions_each?: number
+          requests_each?: number
+          usd_each?: number
+          usd_month?: number
+        }
+        Update: {
+          enabled?: boolean
+          id?: boolean
+          model?: string
+          price_in?: number
+          price_out?: number
+          questions_each?: number
+          requests_each?: number
+          usd_each?: number
+          usd_month?: number
+        }
+        Relationships: []
+      }
+      starter_usage: {
+        Row: {
+          created_at: string
+          id: string
+          question: boolean
+          usd: number
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          question?: boolean
+          usd?: number
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          question?: boolean
+          usd?: number
+          user_id?: string | null
+        }
+        Relationships: []
       }
       subject_progress: {
         Row: {
@@ -3255,7 +3480,32 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      book_activity_totals: {
+        Row: {
+          before_tracking: boolean | null
+          book_id: string | null
+          device_id: string | null
+          first_opened_at: string | null
+          last_chat_at: string | null
+          last_opened_at: string | null
+          last_page: number | null
+          listen_seconds: number | null
+          opens: number | null
+          read_seconds: number | null
+          user_id: string | null
+          week_seconds: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "book_activity_book_id_fkey"
+            columns: ["book_id"]
+            isOneToOne: false
+            referencedRelation: "books"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       abort_async_program_run: {
@@ -3263,6 +3513,20 @@ export type Database = {
         Returns: boolean
       }
       accessible_wiki_ids: { Args: { uid: string }; Returns: string[] }
+      admin_contact_done: {
+        Args: { _done: boolean; _id: string }
+        Returns: undefined
+      }
+      admin_contact_messages: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          done: boolean
+          email: string
+          id: string
+          message: string
+        }[]
+      }
       admin_delete_user: { Args: { _user_id: string }; Returns: undefined }
       admin_grant_lifetime: {
         Args: { _note?: string; _user_id: string }
@@ -3289,17 +3553,17 @@ export type Database = {
       admin_list_users: {
         Args: Record<PropertyKey, never>
         Returns: {
-          burplexity_api_token: string
           created_at: string
           deep_research_model: string
           email: string
           granted_by_admin_id: string
+          has_burplexity_token: boolean
+          has_inworld_key: boolean
+          has_openrouter_key: boolean
           id: string
-          inworld_api_key: string
           is_admin: boolean
           last_seen: string
           last_sign_in_at: string
-          openrouter_api_key: string
           plan: string
           selected_model: string
           subscribed: boolean
@@ -3322,6 +3586,21 @@ export type Database = {
         }[]
       }
       admin_revoke_lifetime: { Args: { _user_id: string }; Returns: undefined }
+      admin_starter: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          enabled: boolean
+          people: number
+          questions: number
+          questions_each: number
+          spent_month: number
+          usd_month: number
+        }[]
+      }
+      admin_starter_save: {
+        Args: { _enabled: boolean; _questions_each: number; _usd_month: number }
+        Returns: undefined
+      }
       admin_update_user_settings: {
         Args: {
           _burplexity_api_token?: string
@@ -3431,6 +3710,7 @@ export type Database = {
         }
       }
       delete_entries_bulk: { Args: { entry_ids: string[] }; Returns: number }
+      delete_my_account: { Args: { _check?: boolean }; Returns: undefined }
       delete_program_schedule: { Args: { p_program_id: string }; Returns: Json }
       dequeue_consolidation_batch: {
         Args: { p_batch_size?: number; p_user_id: string }
@@ -3813,6 +4093,10 @@ export type Database = {
           wiki_id: string
         }[]
       }
+      send_contact_message: {
+        Args: { _email: string; _message: string }
+        Returns: undefined
+      }
       set_program_schedule: {
         Args: {
           p_daily_at_minute?: number
@@ -3830,6 +4114,41 @@ export type Database = {
       settle_program_schedule: {
         Args: { p_ok: boolean; p_schedule_id: string; p_token: string }
         Returns: undefined
+      }
+      starter_begin: {
+        Args: { _question: boolean; _usd: number; _user_id: string }
+        Returns: {
+          usage_id: string
+          why: string
+        }[]
+      }
+      starter_left: {
+        Args: { _user_id: string }
+        Returns: {
+          is_open: boolean
+          questions_each: number
+          questions_left: number
+        }[]
+      }
+      starter_model: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          model: string
+          price_in: number
+          price_out: number
+        }[]
+      }
+      starter_settle: {
+        Args: { _failed?: boolean; _usage_id: string; _usd: number }
+        Returns: undefined
+      }
+      starter_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          is_open: boolean
+          questions_each: number
+          questions_left: number
+        }[]
       }
       supersede_knowledge_entry: {
         Args: {

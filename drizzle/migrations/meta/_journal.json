@@ -113,6 +113,27 @@
       "when": 1794764383950,
       "tag": "0015_inworld_voice_style",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798759383242,
+      "tag": "0016_book_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798759403842,
+      "tag": "0017_front_door",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798759417937,
+      "tag": "0018_recall_questions",
+      "breakpoints": true
     }
   ]
 }
