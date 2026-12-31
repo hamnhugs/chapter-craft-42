@@ -344,7 +344,8 @@ export async function hydrateBooksForContext(
 export function bookContextCharBudget(modelId: string): number {
   const { provider, localId } = resolveModel(modelId);
   let ctxTokens: number | undefined;
-  if (provider === "nvidia") ctxTokens = nvidiaModelInfo(localId)?.contextLength;
+  if (provider === "starter") ctxTokens = 32_768; // paid by the house: a smaller helping of each book
+  else if (provider === "nvidia") ctxTokens = nvidiaModelInfo(localId)?.contextLength;
   else if (provider === "gemini") ctxTokens = GEMINI_FEATURED.find((m) => m.localId === localId)?.contextLength;
   // A guard that fails OPEN would hand a 90k-token block to an uncurated
   // 8-32k-window model — the exact 400 it exists to prevent. Unknown ids on

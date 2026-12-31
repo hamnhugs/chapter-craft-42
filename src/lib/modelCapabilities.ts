@@ -50,6 +50,9 @@ export function modelToolSupport(model: string): ToolSupport {
     case "gemini":
       declared = GEMINI_DECLARED_TOOLS.get(localId) ?? null;
       break;
+    case "starter":
+      declared = true; // the function only ever uses one that can
+      break;
     case "openrouter":
       // Reads the already-cached catalog; null until a catalog fetch has
       // landed at least once in this browser.

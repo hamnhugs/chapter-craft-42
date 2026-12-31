@@ -6,7 +6,7 @@
 
 .su-path { position: relative; display: flex; gap: 2.65625rem; }
 .su-path::before, .su-path::after { content: ""; position: absolute; top: 50%; left: 1.46875rem; right: 1.46875rem; height: 3px; margin-top: -1.5px; border-radius: 9px; background: hsl(var(--outline-variant)); }
-.su-path::after { background: hsl(var(--accent)); transform-origin: left; transform: scaleX(calc(var(--su-at) / 2)); }
+.su-path::after { background: hsl(var(--accent)); transform-origin: left; transform: scaleX(calc(var(--su-at) / var(--su-steps, 2))); }
 .su-path li { position: relative; z-index: 1; }
 .su-path button { display: grid; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: 50%; border: 2px solid hsl(var(--outline-variant)); background: hsl(var(--background)); color: hsl(var(--on-surface-variant)); }
 .su-path .material-symbols-outlined { font-size: 1.46875rem; }

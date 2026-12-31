@@ -162,6 +162,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
 
 const PROVIDER_GROUP_LABEL: Record<ProviderId, string> = {
   nvidia: "NVIDIA — free, no balance needed",
+  starter: "Free questions",
   gemini: "Gemini — free tier, billed to Google beyond it",
   openrouter: "OpenRouter — billed to your OpenRouter balance",
 };
@@ -408,7 +409,7 @@ const SettingsPanel: React.FC = () => {
       setOrFreeTier(free);
       const remaining = typeof limit === "number" ? ` · $${Math.max(0, limit - usage).toFixed(2)} left` : " · no spend cap set";
       setOrStatus(free
-        ? `⚠️ Free tier${remaining}. OpenRouter needs a lifetime top-up of about $10 before ANY of its models run — including the ones marked ":free". NVIDIA has no such requirement.`
+        ? `Key valid, no money added${remaining}. Models marked ":free" answer up to 50 questions a day; the others need credit. Adding $10 once raises that to 1,000 a day.`
         : `Key valid${remaining}.`);
     } catch {
       setOrStatus("Couldn't reach OpenRouter to check the key.");
@@ -760,6 +761,10 @@ const SettingsPanel: React.FC = () => {
                         <span className="material-symbols-outlined text-sm text-primary" aria-hidden>check_circle</span>
                         Answering on {providerLabel(modelProvider(selectedModel))}
                       </span>
+                    ) : modelProvider(selectedModel) === "starter" ? (
+                      <span>Your free questions are used up.{" "}
+                        <button data-no-sticker className="underline" onClick={() => openSetup("connect")}>Keep asking</button>
+                      </span>
                     ) : (
                       <span className="text-destructive">
                         No {providerLabel(modelProvider(selectedModel))} key saved —{" "}
@@ -1028,12 +1033,12 @@ const SettingsPanel: React.FC = () => {
                   purpose="Hundreds of models, paid per use. Also runs images, video and book tools."
                   saved={!!apiKey}
                   status={apiKey && orStatus ? (
-                    <span className={orFreeTier ? "text-destructive" : ""}>
+                    <span>
                       {orStatus}
-                      {orFreeTier && !nvidiaKeyLast4 && " Add a free NVIDIA key below to keep chatting."}
+                      {orFreeTier && !nvidiaKeyLast4 && " A free NVIDIA key below works as well."}
                     </span>
                   ) : undefined}
-                  more={<>Pays per token, billed to your OpenRouter account. OpenRouter requires a lifetime top-up of about $10 before its models will run — <strong>including the ones labelled <code>:free</code></strong>. NVIDIA has no such requirement.</>}
+                  more={<>You pay OpenRouter for what you use. Models labelled <code>:free</code> cost nothing, up to 50 questions a day and 20 a minute; once you have added $10 in all, 1,000 a day.</>}
                   actions={orFreeTier && nvidiaKeyLast4 && modelProvider(selectedModel) === "openrouter" ? (
                     <Button
                       size="sm"

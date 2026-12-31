@@ -212,7 +212,7 @@ export class TranscribeError extends Error {
 }
 
 export const NO_KEY_MESSAGE =
-  "Reading a page needs an AI key that can see pictures. Add a Gemini key (free) or an OpenRouter key in Settings → AI Models & Keys.";
+  "Reading a page needs an AI key that can see pictures. Add a Gemini key (free) or an OpenRouter key in Settings → API keys.";
 
 export function makeTranscriber(settings: TranscribeSettings): Transcriber {
   return async (dataUrl, opts) => {

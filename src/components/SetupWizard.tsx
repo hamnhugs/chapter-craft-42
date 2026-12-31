@@ -18,7 +18,8 @@ import { openModelPicker, useModelPicker } from "@/lib/modelPickerNav";
 import { beginOnboarding, getOnboarding, markTipSeen, noteSetup } from "@/lib/onboarding";
 import { fetchAccount } from "@/lib/openrouterAccount";
 import { looksLikeOpenRouterKey, testOpenRouterKey } from "@/lib/openrouterAuth";
-import { providerKeyUrl } from "@/lib/providers/registry";
+import { modelProvider, providerKeyUrl, STARTER_MODEL_ID } from "@/lib/providers/registry";
+import { checkStarter, useStarter } from "@/lib/starter";
 import { BOOK_QUESTIONS, CHAT_QUESTIONS, SAMPLE, SETUP } from "@/lib/setupCopy";
 import {
   canOpenStep, closeSetup, firstBook, openingStep, openSetup, setStarters, useFirstBook, useSetup, type SetupStep,
@@ -34,6 +35,7 @@ import "@/styles/setup.css";
 //     coming back after a reload, lands on whatever is left
 //   · nothing is chosen for anyone, and a choice is proved before it is kept:
 //     the model says hello in its own words, or another is tried
+//   · the first questions are free (lib/starter.ts): one tap, no second sign-in
 //   · every word is in lib/setupCopy.ts, held to a reading level by a test
 //   · it ends in Chat with a question to tap, not on a "you're all set"
 
@@ -69,9 +71,30 @@ const SetupWizard: React.FC = () => {
   const first = useFirstBook();
   const picker = useModelPicker();
 
+  // The first questions are on the house: ask once whether there are any.
+  const starter = useStarter();
+  const onFree = modelProvider(selectedModel) === "starter";
+  const starterOpen = starter ? starter.open : onFree;
+  const [asking, setAsking] = useState(true);
+  const mayBeFree = !!user && loaded && (onFree || !(apiKey || nvidiaKeyLast4 || geminiApiKey));
+  useEffect(() => {
+    if (!mayBeFree || !user) return;
+    let on = true;
+    const done = () => { if (on) setAsking(false); };
+    const slowest = setTimeout(done, 2500);
+    void checkStarter(user.id).finally(done);
+    return () => { on = false; clearTimeout(slowest); };
+  }, [mayBeFree, user]);
+  /** Offer them here? Not when they are already in use, or gone. */
+  const offerFree = !!starter?.open && !onFree && !(apiKey || nvidiaKeyLast4 || geminiApiKey);
+
   const facts = useMemo(() => ({
-    connected: !!(apiKey || nvidiaKeyLast4 || geminiApiKey), hasModel: !!selectedModel, hasBook: books.length > 0,
-  }), [apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel, books.length]);
+    connected: !!(apiKey || nvidiaKeyLast4 || geminiApiKey),
+    // Used up, it no longer counts as something that answers.
+    hasModel: !!selectedModel && (!onFree || starterOpen),
+    hasBook: books.length > 0,
+    free: onFree && starterOpen,
+  }), [apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel, books.length, onFree, starterOpen]);
 
   const [at, setAt] = useState<SetupStep>("connect");
   const [hello, setHello] = useState<{ text: string; by: string } | null>(null);
@@ -84,13 +107,13 @@ const SetupWizard: React.FC = () => {
     autoOpened.current = true;
     let done = false;
     try { done = !!localStorage.getItem(DONE_KEY); } catch { /* private mode */ }
-    beginOnboarding(user.id, done || facts.connected ? "veteran" : "new");
+    beginOnboarding(user.id, done || facts.connected || facts.free ? "veteran" : "new");
     // Half way through when the page reloaded (a phone does that to a tab
     // behind a sign-in window): carry on from there.
     const half = getOnboarding()?.setup === "open";
-    if (half || (!done && !facts.connected)) { noteSetup("open"); openSetup(); }
+    if (half || (!done && !facts.connected && !facts.free)) { noteSetup("open"); openSetup(); }
     else { try { localStorage.setItem(DONE_KEY, "1"); } catch { /* private mode */ } }
-  }, [user, loaded, consentResolved, open, facts.connected]);
+  }, [user, loaded, consentResolved, open, facts.connected, facts.free]);
 
   // Opening goes to the step asked for, or the first one left to do.
   const factsRef = useRef(facts);
@@ -178,6 +201,27 @@ const SetupWizard: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiKey, geminiApiKey, nvidiaKeyLast4, chooseModel, awake]);
   useEffect(() => { if (!open) { stopWake.current?.abort(); setWaking(null); setMoney(null); setProblem(null); } }, [open]);
+
+  /** The free questions: nothing to sign in to, nothing to pick. If they turn
+   *  out not to answer, the usual way in takes their place. */
+  const [skipFree, setSkipFree] = useState(false);
+  const wakeFree = async () => {
+    stopWake.current?.abort();
+    const ctl = new AbortController();
+    stopWake.current = ctl;
+    setProblem(null);
+    setSlow(false);
+    setWaking("Bookworm");
+    const timer = setTimeout(() => setSlow(true), 7000);
+    const r = await wake([{ id: STARTER_MODEL_ID, name: "Bookworm" }], {}, undefined, ctl.signal);
+    clearTimeout(timer);
+    if (ctl.signal.aborted) return;
+    setWaking(null);
+    if (r.ok === false) { setSkipFree(true); setProblem(r.why === "offline" ? SETUP.brain.lost : SETUP.connect.freeFailed); return; }
+    chooseModel(STARTER_MODEL_ID);
+    setHello({ text: r.hello || SETUP.book.hello, by: "Bookworm" });
+    awake();
+  };
 
   // A paid pick with nothing to pay with: ask for the money first, not after
   // the first question fails.
@@ -284,16 +328,20 @@ const SetupWizard: React.FC = () => {
   };
 
   const busy = first.phase === "reading" || first.phase === "handed";
+  const showFree = offerFree && !skipFree;
   const words: { title: string; body: string } =
-    at === "connect" ? { title: SETUP.connect.title, body: SETUP.connect.body }
+    waking ? { title: SETUP.brain.waking, body: slow ? SETUP.brain.slow : "" }
+    : at === "connect"
+      ? onFree && starter && !starter.open ? { title: SETUP.connect.spentTitle, body: SETUP.connect.spent }
+      : { title: SETUP.connect.title, body: showFree ? SETUP.connect.free(starter!.each) : SETUP.connect.body }
     : at === "brain"
-      ? waking ? { title: SETUP.brain.waking, body: slow ? SETUP.brain.slow : "" }
-      : money ? { title: SETUP.brain.moneyTitle, body: SETUP.brain.moneyBody }
+      ? money ? { title: SETUP.brain.moneyTitle, body: SETUP.brain.moneyBody }
       : { title: SETUP.brain.title, body: SETUP.brain.body }
     : busy ? { title: SETUP.book.reading, body: SETUP.book.readingLine }
     : { title: SETUP.book.title, body: "" };
-  const mood: Mood = at === "connect" ? (facts.connected ? "idle" : "sleep")
-    : at === "brain" ? (waking ? "think" : "watch")
+  const mood: Mood = waking ? "think"
+    : at === "connect" ? (facts.connected || facts.free ? "idle" : "sleep")
+    : at === "brain" ? "watch"
     : busy ? "read" : "cheer";
 
   const badge = cards && goodFirstPick(cards, balance);
@@ -305,14 +353,16 @@ const SetupWizard: React.FC = () => {
   ].filter(Boolean).join(" ");
   const listen = useReadScreen(spoken, open && !picker.open);
   const screen = `${at}-${waking ? "waking" : money ? "money" : busy ? "busy" : ""}`;
-  const now = STEPS.findIndex((x) => x.id === at);
+  // On the free questions there is no brain to pick.
+  const steps = facts.free || showFree ? STEPS.filter((x) => x.id !== "brain") : STEPS;
+  const now = steps.findIndex((x) => x.id === at);
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="su" onOpenAutoFocus={(e) => { e.preventDefault(); bodyRef.current?.focus(); }} aria-describedby={undefined}>
         <header className="su-head">
-          <ol className="su-path" style={{ "--su-at": now } as React.CSSProperties} aria-label={`Step ${now + 1} of ${STEPS.length}`}>
-            {STEPS.map((x, i) => (
+          <ol className="su-path" style={{ "--su-at": now, "--su-steps": steps.length - 1 } as React.CSSProperties} aria-label={`Step ${now + 1} of ${steps.length}`}>
+            {steps.map((x, i) => (
               <li key={x.id} data-state={i < now ? "done" : i === now ? "now" : "next"}>
                 <button type="button" disabled={i === now || !canOpenStep(x.id, facts) || !!waking || busy} onClick={() => { setProblem(null); jump(x.id); }}
                   aria-current={i === now ? "step" : undefined} aria-label={x.label}>
@@ -345,7 +395,14 @@ const SetupWizard: React.FC = () => {
               {problem && <p className="su-problem" role="alert">{problem}</p>}
             </div>
 
-            {at === "connect" && (
+            {at === "connect" && !waking && mayBeFree && asking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span></p>}
+            {at === "connect" && !waking && showFree && (
+              <>
+                <Button size="lg" onClick={() => void wakeFree()}>{SETUP.connect.go}</Button>
+                <p className="su-foot"><button type="button" className="mp-link" onClick={() => setSkipFree(true)}>{SETUP.connect.other}</button></p>
+              </>
+            )}
+            {at === "connect" && !waking && !(mayBeFree && asking) && !showFree && (
               <>
                 <ConnectOpenRouter simple onKey={(key) => { setProblem(null); saveApiKey(key, true); go("brain"); }} />
                 <details className="su-other">
@@ -378,7 +435,7 @@ const SetupWizard: React.FC = () => {
                 <><p className="su-text">{SETUP.brain.lost}</p><Button size="lg" onClick={loadCards}>{SETUP.brain.retry}</Button></>
               ) : <p className="su-text" role="status">{SETUP.brain.loading}</p>
             )}
-            {at === "brain" && waking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span> {waking}</p>}
+            {waking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span> {waking}</p>}
             {at === "brain" && !waking && money && (
               <div className="su-row">
                 <Button size="lg" onClick={() => window.open("https://openrouter.ai/settings/credits", "bookworm-openrouter", "popup,width=520,height=780")}>{SETUP.brain.addMoney}</Button>

@@ -26,7 +26,7 @@ import { useVoice } from "@/context/VoiceContext";
 import { useVoicePrefs } from "@/lib/voicePrefs";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
-import { describeModel } from "@/lib/providers/registry";
+import { canAnswer, describeModel } from "@/lib/providers/registry";
 import { useDictation } from "@/hooks/useDictation";
 import { requestSettingsSection } from "@/lib/settingsNav";
 import { WORKSPACE_OPEN_EVENT } from "@/lib/appNav";
@@ -1385,7 +1385,7 @@ const ChatPanel: React.FC = () => {
             <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} onFrame={bridge.frame} onBeat={bridge.beat} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
-        <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px relative h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
+        <div ref={messagesContainerRef} role="log" aria-label="Conversation with Bookworm" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px relative h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
 
         {messages.length > 0 && hasEarlier && (
           <div className="flex justify-center">
@@ -1403,13 +1403,13 @@ const ChatPanel: React.FC = () => {
         {messages.length === 0 && !starters && (
           <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-3">
             <span className="material-symbols-outlined text-5xl text-primary-container">auto_stories</span>
-            <p className="font-headline font-bold text-lg text-foreground">The Librarian</p>
+            <p className="font-headline font-bold text-lg text-foreground">Bookworm</p>
             <p className="text-sm text-center max-w-md">
               {selectedBook
                 ? `Ready to discuss "${selectedBook.title}". ${selectedBook.chapters.length > 0 ? `${selectedBook.chapters.length} chapter(s) loaded.` : "No chapters isolated yet."}`
                 : "Ask anything. Open a book from your Library and Chat will talk it through with you."}
             </p>
-            {loaded && (!selectedModel || (!apiKey && !nvidiaKeyLast4 && !geminiApiKey)) && (
+            {loaded && (!selectedModel || !canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel })) && (
               <Button size="lg" onClick={() => openSetup()}>Wake up Bookworm</Button>
             )}
           </div>
@@ -1434,7 +1434,7 @@ const ChatPanel: React.FC = () => {
             <div className="flex items-center gap-2 mb-2 mx-4">
               {msg.role === "assistant" && <span className="material-symbols-outlined text-primary-container text-lg">auto_stories</span>}
               <span className={`font-headline font-bold text-sm tracking-wide ${msg.role === "user" ? "text-primary" : "text-secondary"}`}>
-                {msg.role === "user" ? "You" : "The Librarian"}
+                {msg.role === "user" ? "You" : "Bookworm"}
               </span>
               {msg.role === "user" && <span className="material-symbols-outlined text-primary text-lg">person</span>}
             </div>
@@ -1769,7 +1769,7 @@ const ChatPanel: React.FC = () => {
           <div className="flex flex-col items-start max-w-[85%]">
             <div className="flex items-center gap-2 mb-2 ml-4">
               <span className="material-symbols-outlined text-primary-container text-lg">auto_stories</span>
-              <span className="font-headline font-bold text-sm text-secondary">The Librarian</span>
+              <span className="font-headline font-bold text-sm text-secondary">Bookworm</span>
             </div>
             <div className="message-bubble-ai bg-surface-container-high p-5 shadow-sm flex items-center gap-2 italic text-on-surface-variant">
               <div className="flex gap-1">
@@ -2118,7 +2118,7 @@ const ChatPanel: React.FC = () => {
                 ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); syncMention(); }} onKeyDown={handleKeyDown} onPaste={handlePaste}
                 onKeyUp={syncMention} onClick={syncMention} onBlur={() => setMention(null)}
                 inputMode={handsFree.active ? "none" : undefined}
-                aria-label="Message The Librarian"
+                aria-label="Message Bookworm"
                 data-tour="composer"
                 placeholder={composerPlaceholder}
                 rows={1} className={`bg-surface-container-high border-none rounded-xl text-foreground py-3 pl-4 ${composerPadRight} focus:ring-1 focus:ring-primary/40 resize-none min-h-[50px] max-h-[max(50px,min(220px,30svh))] overflow-y-auto`}

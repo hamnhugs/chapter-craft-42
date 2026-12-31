@@ -263,9 +263,9 @@ const RULES: GateRule[] = [
     fixTarget: "settings_model",
     applies: (_tool, input) => !input.providerSupportsTools,
     reason: () => "The model set for this chat doesn't do tool calls, so no tools go out with your messages.",
-    fix: () => "Pick a tool-capable model under Settings → AI Models & Keys.",
+    fix: () => "Pick a tool-capable model under Settings → Models.",
     groupReason: "The model set for this chat doesn't do tool calls, so no tools go out with your messages.",
-    groupFix: "Pick a tool-capable model under Settings → AI Models & Keys.",
+    groupFix: "Pick a tool-capable model under Settings → Models.",
   },
   {
     code: "off_model_image_turn",
@@ -273,10 +273,10 @@ const RULES: GateRule[] = [
     applies: (_tool, input) => input.imageTurnDisablesTools,
     reason: () =>
       "This model drops its tools on any message that carries a picture, so this one goes out without them.",
-    fix: () => "Send the picture on its own and ask in a second message, or pick another model under Settings → AI Models & Keys.",
+    fix: () => "Send the picture on its own and ask in a second message, or pick another model under Settings → Models.",
     groupReason:
       "This model drops its tools on any message that carries a picture, so this one goes out without them.",
-    groupFix: "Send the picture on its own and ask in a second message, or pick another model under Settings → AI Models & Keys.",
+    groupFix: "Send the picture on its own and ask in a second message, or pick another model under Settings → Models.",
   },
   {
     code: "off_foundry_optin",
@@ -411,18 +411,18 @@ const RULES: GateRule[] = [
     fixTarget: "settings_lean",
     applies: (tool, input) => blockedTools(input.leanMode).includes(tool),
     reason: (tool) => `${upperFirst(capabilityName(tool))} is off while Lean Mode is on.`,
-    fix: () => "Choose “Full” under Spending in Settings → AI Models & Keys.",
+    fix: () => "Choose “Full” under Spending in Settings → Models.",
     groupReason: "Lean Mode is on, which keeps the tools that cost money out of the AI's hands.",
-    groupFix: "Choose “Full” under Spending in Settings → AI Models & Keys.",
+    groupFix: "Choose “Full” under Spending in Settings → Models.",
   },
   {
     code: "off_studio",
     fixTarget: "settings_studio",
     applies: (tool, input) => input.studioActive === false && STUDIO_TOOLS.has(tool),
     reason: (tool) => `${upperFirst(capabilityName(tool))} is part of the studio tools, which join a chat once it turns to video, 3D or blueprint work.`,
-    fix: () => "Ask for studio work (a video, a 3D model, a blueprint) and they join from that message, or set Studio tools to “Always” in Settings → AI Models & Keys.",
+    fix: () => "Ask for studio work (a video, a 3D model, a blueprint) and they join from that message, or set Studio tools to “Always” in Settings → Models.",
     groupReason: "The studio tools (video, 3D, masters, blueprints, stage plans) join a chat once it turns to that kind of work, which keeps everyday messages smaller.",
-    groupFix: "Ask for studio work and they join from that message, or set Studio tools to “Always” in Settings → AI Models & Keys.",
+    groupFix: "Ask for studio work and they join from that message, or set Studio tools to “Always” in Settings → Models.",
   },
   {
     code: "off_voice",

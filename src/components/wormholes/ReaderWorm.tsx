@@ -241,8 +241,8 @@ const NOTHING: Record<ReturnType<typeof useWormholes>["looking"], { title: strin
   looking: { title: "Checking this page", body: (n) => `Comparing what it says with your other ${n === 1 ? "book" : `${n} books`}.` },
   done: { title: "Nothing for this page", body: (n) => `I compared it with your other ${n === 1 ? "book" : `${n} books`} and found no passage that answers the same question. Most pages are like that.` },
   short: { title: "Not much to go on here", body: () => "This page has too few words to compare." },
-  "no-model": { title: "I need a model to compare pages", body: () => "Add a model key in Settings, under AI Models & Keys. Then come back to this page." },
-  failed: { title: "That check didn't work", body: () => "Your background model didn't answer. Try again, or pick another one in Settings, under AI Models & Keys." },
+  "no-model": { title: "I need a model to compare pages", body: () => "Add a model key in Settings, under API keys. Then come back to this page." },
+  failed: { title: "That check didn't work", body: () => "Your background model didn't answer. Try again, or pick another one in Settings, under Models." },
 };
 
 const StopButton: React.FC = () => (

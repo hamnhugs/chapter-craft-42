@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { starterUsable } from "@/lib/starter";
 import { toast } from "sonner";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { INWORLD_DELIVERIES, type InworldDelivery } from "@/lib/inworldTts";
@@ -791,9 +792,11 @@ export function useChatSettings() {
     const id = model.trim();
     if (!id || isEmbeddingModel(id)) return;
     const cur = getSnapshot().settings;
+    // The free questions leave the list once they are used up.
+    const kept = cur.savedModels.filter((m) => m === id || modelProvider(m) !== "starter" || starterUsable());
     update({
       selectedModel: id,
-      ...(cur.savedModels.includes(id) ? {} : { savedModels: [...cur.savedModels, id] }),
+      savedModels: kept.includes(id) ? kept : [...kept, id],
     });
   }, [update]);
 

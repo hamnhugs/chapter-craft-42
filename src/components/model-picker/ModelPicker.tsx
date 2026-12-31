@@ -98,7 +98,7 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
 
   const [source, setSource] = useState<Source>(() => {
     const p = modelProvider(selectedModel);
-    return p === "openrouter" ? "openrouter" : p;
+    return p === "starter" ? "openrouter" : p;
   });
   const [sort, setSort] = useState<MarketSort>("used");
   const [q, setQ] = useState("");

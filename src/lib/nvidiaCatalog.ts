@@ -253,7 +253,7 @@ export async function fetchNvidiaCatalog(): Promise<NvidiaModelInfo[]> {
     const res = await relayFetch({ action: "models" });
     if (!res.ok) {
       if (res.status === 404) {
-        throw new Error("The NVIDIA relay isn't deployed yet — see Settings → AI Models & Keys for the setup step.");
+        throw new Error("The NVIDIA relay isn't deployed yet — see Settings → API keys for the setup step.");
       }
       const raw = await res.text().catch(() => "");
       let msg = `NVIDIA catalog request failed (${res.status})`;
