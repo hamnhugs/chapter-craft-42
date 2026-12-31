@@ -17,14 +17,22 @@ android {
         applicationId 'io.github.hamnhugs.twa'
         minSdk 26        // TextToSpeech word ranges (onRangeStart) need 26
         targetSdk 35
-        versionCode 9
-        versionName '4.5.0-native'
+        versionCode 10
+        versionName '4.6.0-native'
         ndk {
             // Phones only. The speech engine is ~36 MB per ABI; x86 would
             // only serve emulators (-Pabi=x86_64 builds for one).
             abiFilters((findProperty('abi') ?: 'arm64-v8a') as String)
         }
         buildConfigField 'String', 'START_URL', '"https://bookwormstudio.com/"'
+        // Where Updater.kt looks for the newest version.
+        buildConfigField 'String', 'UPDATE_FEED', '"https://api.github.com/repos/hamnhugs/chapter-craft-42/releases/latest"'
+    }
+
+    // -PasVersion=4.7.0 -PasCode=11 builds a pretend later version, to test updating.
+    if (project.hasProperty('asVersion')) {
+        defaultConfig.versionName = "${asVersion}-native"
+        defaultConfig.versionCode = asCode as int
     }
 
     buildFeatures {
@@ -53,6 +61,7 @@ android {
             // -PstartUrl points a test build at a site on this computer.
             // -PsideBySide installs it NEXT TO the real app, which it then never touches.
             if (project.hasProperty('sideBySide')) applicationIdSuffix '.test'
+            if (findProperty('updateFeed')) buildConfigField 'String', 'UPDATE_FEED', "\"${findProperty('updateFeed')}\""
             if (findProperty('startUrl')) buildConfigField 'String', 'START_URL', "\"${findProperty('startUrl')}\""
         }
         release {

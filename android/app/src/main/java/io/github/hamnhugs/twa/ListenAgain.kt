@@ -47,6 +47,7 @@ class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         VoiceHub.init(ctx)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.updated(ctx)
         Schedules.look(ctx) // Android forgets its timers when it restarts
         if (!VoiceHub.wakeEnabled || !VoiceHub.wakeBackground || !VoiceHub.hasMicPermission(ctx)) return
         if (HandsFreeService.instance != null || AssistantService.isChosen(ctx)) return

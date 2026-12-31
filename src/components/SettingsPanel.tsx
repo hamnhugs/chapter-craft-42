@@ -4,7 +4,7 @@ import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { playSendSound } from "@/lib/sendSound";
 import { readVoiceLog } from "@/lib/voiceLog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
+import { APP_DOWNLOAD_URL, checkForAppUpdate, isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -131,6 +131,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Voice engine", anchor: "voice-engine", k: "tts model flash fast cheap inworld" },
   { s: "voice", label: "Hands-free speech speed", anchor: "hf-rate", k: "rate" },
   { s: "voice", label: "When I pause", anchor: "patience", k: "hands-free wait silence breath cut off send too soon patience" },
+  { s: "voice", label: "App updates", anchor: "app-update", k: "android app version update download apk install" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
@@ -1379,6 +1380,21 @@ const SettingsPanel: React.FC = () => {
                   </Row>
                 )}
               </Group>
+              {isNativeShell && (
+                <Group title="App">
+                  <Row
+                    id="app-update"
+                    label="App updates"
+                    description={nativeInfo().updates
+                      ? `Version ${nativeInfo().version}. New versions install by themselves on Wi-Fi.`
+                      : `Version ${nativeInfo().version || "unknown"} can't update itself. Get the newest app once and it will from then on.`}
+                  >
+                    <Button size="sm" variant="outline" onClick={() => nativeInfo().updates ? checkForAppUpdate() : window.open(APP_DOWNLOAD_URL, "_blank")}>
+                      {nativeInfo().updates ? "Check now" : "Get it"}
+                    </Button>
+                  </Row>
+                </Group>
+              )}
               <PhoneScreenSettings />
               <PhoneProgramsSettings />
             </>
