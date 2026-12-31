@@ -235,7 +235,10 @@ grant execute on function public.admin_contact_done(uuid, boolean) to authentica
 --    table with a user_id is emptied for this person first. Files are removed
 --    by the app before it calls this (storage does not allow it from SQL).
 -- ---------------------------------------------------------------------
-create or replace function public.delete_my_account()
+drop function if exists public.delete_my_account();
+-- `_check` only asks whether it would be allowed: the app removes the files
+-- first, and must not do that for an account that then stays.
+create or replace function public.delete_my_account(_check boolean default false)
 returns void language plpgsql security definer set search_path = ''
 as $$
 declare me uuid := auth.uid(); my_email text; t record;
@@ -248,6 +251,7 @@ begin
   if exists (select 1 from public.subscribers s where (s.user_id = me or s.email = my_email) and s.subscribed and s.plan = 'monthly') then
     raise exception 'Please cancel your monthly plan first, so you are not charged again.';
   end if;
+  if _check then return; end if;
   for t in
     select c.table_name from information_schema.columns c
     join information_schema.tables b on b.table_schema = c.table_schema and b.table_name = c.table_name and b.table_type = 'BASE TABLE'
@@ -258,5 +262,5 @@ begin
   delete from public.subscribers where email = my_email;
   delete from auth.users where id = me;
 end; $$;
-revoke all on function public.delete_my_account() from public, anon;
-grant execute on function public.delete_my_account() to authenticated;
+revoke all on function public.delete_my_account(boolean) from public, anon;
+grant execute on function public.delete_my_account(boolean) to authenticated;

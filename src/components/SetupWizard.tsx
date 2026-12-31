@@ -398,7 +398,7 @@ const SetupWizard: React.FC = () => {
             {at === "connect" && !waking && mayBeFree && asking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span></p>}
             {at === "connect" && !waking && showFree && (
               <>
-                <Button size="lg" onClick={() => void wakeFree()}>{SETUP.connect.go}</Button>
+                <div className="su-row"><Button size="lg" onClick={() => void wakeFree()}>{SETUP.connect.go}</Button></div>
                 <p className="su-foot"><button type="button" className="mp-link" onClick={() => setSkipFree(true)}>{SETUP.connect.other}</button></p>
               </>
             )}

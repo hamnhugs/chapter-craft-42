@@ -36,7 +36,7 @@ export const TAB_TIPS: Record<TipId, TabTip> = {
   chat: {
     name: "Chat tour",
     steps: [
-      { title: "I take notes for you", body: "I save the good parts here. Tap + to use more than one notebook.", target: tourTarget("counsel-notebooks") },
+      { title: "I take notes for you", body: "Say “save that” and I keep it here. Tap + to use more than one notebook.", target: tourTarget("counsel-notebooks") },
     ],
   },
   viewer: {

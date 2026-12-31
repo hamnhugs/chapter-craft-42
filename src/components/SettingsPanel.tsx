@@ -47,6 +47,7 @@ import { allProviders, describeModel, freeChatProviders, isNvidiaModel, localMod
 import type { ProviderId } from "@/lib/providers/types";
 import { namespacedNvidiaId, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { LEAN_MODES, LEAN_MODE_INFO } from "@/lib/leanMode";
+import DeleteAccount from "@/components/DeleteAccount";
 import { validateNvidiaKey } from "@/lib/providers/nvidiaAdapter";
 import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/lib/figureModels";
 
@@ -1685,6 +1686,13 @@ const SettingsPanel: React.FC = () => {
               <Disclosure id="dev-keys" icon="code" label="Developer API keys" summary="Keys for the Bookworm API — separate from your AI provider keys">
                 <ApiKeyManager />
               </Disclosure>
+              <Row id="help" label="Help and privacy" description="Write to us, or read what is kept and who can see it.">
+                <Button size="sm" variant="outline" asChild><a href="contact.html">Contact</a></Button>
+                <Button size="sm" variant="outline" asChild><a href="privacy.html">Privacy</a></Button>
+              </Row>
+              <Row id="delete-account" label="Delete account" description="Removes your account, books, notes and chats for good.">
+                <DeleteAccount />
+              </Row>
             </Group>
           )}
 

@@ -2,7 +2,9 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
+import { createHash } from "node:crypto";
 import { fontLinks } from "./scripts/fontLinks";
+import { frontDoor } from "./scripts/frontDoor";
 
 // Production Content-Security-Policy. Every origin here is load-bearing —
 // audit before removing: Supabase project (API/storage/functions + realtime
@@ -102,6 +104,9 @@ for (const origin of PROVIDER_ORIGINS) {
   }
 }
 
+const inlineHashes = (html: string) =>
+  [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash("sha256").update(m[1]).digest("base64")}'`).join(" ");
+
 const cspPlugin = (): Plugin => ({
   name: "csp-meta",
   apply: "build",
@@ -109,10 +114,11 @@ const cspPlugin = (): Plugin => ({
     order: "post",
     handler: (html) => ({
       html,
+      // Inline scripts stay banned, except the ones this build wrote itself.
       tags: [
         {
           tag: "meta",
-          attrs: { "http-equiv": "Content-Security-Policy", content: PROD_CSP },
+          attrs: { "http-equiv": "Content-Security-Policy", content: PROD_CSP.replace("script-src 'self'", `script-src 'self' ${inlineHashes(html)}`) },
           injectTo: "head-prepend",
         },
       ],
@@ -130,6 +136,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     fontLinks(),
+    frontDoor(), // before the CSP, which has to know the gate's own hash
     cspPlugin(),
     mode === "development" && componentTagger(),
   ].filter(Boolean),

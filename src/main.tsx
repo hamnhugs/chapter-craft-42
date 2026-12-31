@@ -126,7 +126,9 @@ if (/^#eq=/.test(rawHash)) {
     // renders the authenticated landing page instead of 404.
     const access_token = params.get("access_token")!;
     const refresh_token = params.get("refresh_token")!;
-    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/`);
+    // A "forgot password" link: it signs you in, and then a new password is due.
+    const search = params.get("type") === "recovery" ? "?reset=1" : window.location.search;
+    window.history.replaceState(null, "", `${window.location.pathname}${search}#/`);
     import("@/integrations/supabase/client").then(({ supabase }) => {
       supabase.auth.setSession({ access_token, refresh_token }).catch((err) => {
         console.warn("Failed to hydrate session from URL fragment:", err);
@@ -146,7 +148,8 @@ if (/^#eq=/.test(rawHash)) {
 // index.css keeps them as empty boxes until this says the font has arrived.
 const iconsReady = () => document.documentElement.classList.add("cc-icons-ready");
 if (document.fonts?.load) {
-  document.fonts.load('24px "Material Symbols Outlined"', "menu_book").then((faces) => {
+  // The links are added by the gate in index.html, so wait for them first.
+  void (window.__ccFonts?.() ?? Promise.resolve()).then(() => document.fonts.load('24px "Material Symbols Outlined"', "menu_book")).then((faces) => {
     if (faces.length > 0) iconsReady();
   }, () => { /* no icon font: empty boxes beat words over the labels */ });
 } else iconsReady();

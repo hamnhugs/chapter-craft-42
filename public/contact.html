@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; script-src 'self'; connect-src https://ktzaysdkdkocqhewwtnn.supabase.co; form-action 'none'; base-uri 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contact · Bookworm Studio</title>
+    <meta name="description" content="Write to the maker of Bookworm Studio." />
+    <meta name="theme-color" content="#0d0b26" />
+    <link rel="canonical" href="https://bookwormstudio.com/contact.html" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <header><a href="./">Bookworm Studio</a></header>
+    <main>
+      <h1>Write to us</h1>
+      <p>Something broken, a question, or an idea? A person reads every message and answers by email.</p>
+      <form id="form">
+        <label for="email">Your email</label>
+        <input id="email" type="email" autocomplete="email" maxlength="200" required />
+        <label for="message">Your message</label>
+        <textarea id="message" maxlength="4000" required></textarea>
+        <button type="submit" id="send">Send</button>
+        <p id="say" role="status"></p>
+      </form>
+      <noscript><p>This form needs JavaScript.</p></noscript>
+    </main>
+    <script src="contact.js" defer></script>
+  </body>
+</html>
