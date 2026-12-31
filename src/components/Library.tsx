@@ -1,5 +1,7 @@
 import { firstBook, useFirstBook } from "@/lib/setupNav";
 import { holdReloads, lazyFresh } from "@/lib/lazyFresh";
+import SimpleShelf from "@/components/SimpleShelf";
+import { setSimpleLibrary, simpleLibrary, SIMPLE_UP_TO } from "@/lib/simpleLibrary";
 import { paperSession } from "@/lib/paperSession";
 import VaultDropzone, { VaultDropOverlay, dragCarriesBooks } from "@/components/VaultDropzone";
 import React, { useRef, useState, useMemo, useEffect, useCallback, Suspense } from "react";
@@ -139,7 +141,7 @@ const OTHER_VIEWS: { id: ViewMode; icon: string; label: string; hint: string }[]
 
 const Library: React.FC = () => {
   const { books, addBook, setBookCover, removeBook, trashAvailable, trashedBooks, trashLoading, refreshTrash, restoreBook, purgeBook, emptyTrash, updateBookTitle, updateBookTags, addChapter, removeChapter, loadBookFile, applyChapterGists, applyBookSummary, loadChapterText,
-    shelves, toggleBookShelf, booksLoading, booksError, retryLoadBooks, loadFocus, setActiveTab, addChapters } = useApp();
+    shelves, shelvesLoading, toggleBookShelf, booksLoading, booksError, retryLoadBooks, loadFocus, setActiveTab, addChapters } = useApp();
   // Reading is not a question about notebooks. Opening a book from here opens
   // the reader and leaves what Chat has loaded alone; taking something to
   // Chat is its own button ("Ask Chat") on a book and on a shelf.
@@ -331,6 +333,10 @@ const Library: React.FC = () => {
   // had.
   const softDelete = trashAvailable !== false;
   const [dragOver, setDragOver] = useState(false);
+  // New people see their books and two things to do with them (SimpleShelf).
+  const [, redraw] = useState(0);
+  const simple = simpleLibrary({ books: books.length, shelves: shelves.length, loading: shelvesLoading || booksLoading });
+  const showSimple = (on: boolean) => { setSimpleLibrary(on); setView("cards"); redraw((n) => n + 1); };
   const closeDragOver = useCallback(() => setDragOver(false), []);
   /** The line under the title: what is here, at a glance. */
   const librarySummary = booksLoading && books.length === 0
@@ -1012,7 +1018,7 @@ const Library: React.FC = () => {
             into two ragged rows. */}
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            {view !== "cards" && (
+            {view !== "cards" && !simple && (
               <button
                 onClick={() => setView("cards")}
                 className="cc-tap-44 shrink-0 flex items-center gap-1.5 px-3 py-3 bg-surface-container-high rounded-xl text-foreground text-sm font-bold border border-outline-variant/10 hover:bg-surface-container-highest transition-all"
@@ -1022,7 +1028,7 @@ const Library: React.FC = () => {
                 <span className="sr-only sm:hidden">Back to cards</span>
               </button>
             )}
-            {books.length > 0 ? (
+            {books.length > (simple ? SIMPLE_UP_TO / 2 : 0) || query ? (
               <div className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 min-w-0">
                 <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl pointer-events-none">
                   search
@@ -1103,7 +1109,7 @@ const Library: React.FC = () => {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <DropdownMenu>
+            {!simple && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   aria-label="More library actions"
@@ -1130,6 +1136,13 @@ const Library: React.FC = () => {
                     </span>
                   </DropdownMenuItem>
                 ))}
+                <DropdownMenuItem onSelect={() => showSimple(true)}>
+                  <span className="material-symbols-outlined text-base mr-2" aria-hidden>grid_view</span>
+                  <span className="flex flex-col">
+                    <span>Simple library</span>
+                    <span className="text-[11px] text-on-surface-variant">Only your books. Shelves are kept.</span>
+                  </span>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={handleAutoTag} disabled={!!tagProgress || books.length === 0}>
                   <span className="material-symbols-outlined text-base mr-2" aria-hidden>sell</span>
@@ -1148,7 +1161,7 @@ const Library: React.FC = () => {
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </div>
             {query && (
               <div className=" flex items-center gap-3 flex-wrap">
@@ -1171,7 +1184,7 @@ const Library: React.FC = () => {
         </div>
 
         {/* File-on-arrival. An offer, never a gate — see fileJustAdded. */}
-        {justAdded.length > 0 && !isUploading && (
+        {justAdded.length > 0 && !isUploading && !simple && (
           <div className="flex items-center gap-3 flex-wrap bg-surface-container-low rounded-xl px-5 py-4 border border-outline-variant/10">
             <span className="material-symbols-outlined text-primary" aria-hidden>inbox</span>
             <p className="flex-1 min-w-[12rem] text-sm text-foreground">
@@ -1393,6 +1406,15 @@ const Library: React.FC = () => {
               Clear search
             </button>
           </div>
+        ) : simple ? (
+          <SimpleShelf
+            books={query ? filteredBooks : sortedBooks}
+            searching={query.trim().length > 0}
+            onOpen={(b) => requestBookLoad(b.id)}
+            onAsk={(b) => { void loadFocus({ kind: "books", bookIds: [b.id], neurons: { kind: "keep" } }); }}
+            onRemove={(b) => { void handleRemove(b); }}
+            onMore={() => showSimple(false)}
+          />
         ) : view === "cards" ? (
           <LibraryDeck
             books={filteredBooks}

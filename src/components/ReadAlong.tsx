@@ -1,4 +1,7 @@
 import { holdAppAudio } from "@/lib/appAudio";
+import { chapterQuiz, questionsOn, setQuestionsOn } from "@/lib/chapterQuiz";
+import { readOn, registerReader, theRoom } from "@/lib/readOn";
+import type { Chapter } from "@/types/library";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -62,6 +65,7 @@ export interface ReadAlongProps {
   mode: "pdf" | "html";
   bookId: string;
   bookTitle: string;
+  chapters: readonly Chapter[];
   /** PDF: position:relative wrapper around the rendered page (holds the text layer). */
   pageHostRef: React.RefObject<HTMLDivElement>;
   /** PDF: the scrolling container around the page. */
@@ -362,6 +366,7 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
   const celebrationTimer = useRef<number | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
+  const [asks, setAsks] = useState(questionsOn);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const rateRef = useRef(rate);
@@ -477,7 +482,13 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
       const next = { ...s, xp: s.xp + PAGE_BONUS_XP, pagesFinished: s.pagesFinished + 1 };
       updateStats(next);
       const after = levelInfo(next.xp).level;
-      if (p.mode === "pdf" && p.hasNextPage && sleepRef.current?.kind !== "page") {
+      heardRef.current.add(p.page);
+      // The end of a chapter: two questions, if they want them. Out loud, the
+      // book waits for the answer and goes on by itself afterwards.
+      const asking = p.mode === "pdf" && sleepRef.current?.kind !== "page" && chapterQuiz.chapterEnded({
+        bookId: p.bookId, bookTitle: p.bookTitle, chapters: p.chapters, page: p.page, hasNext: p.hasNextPage, heard: heardRef.current,
+      });
+      if (!asking && p.mode === "pdf" && p.hasNextPage && sleepRef.current?.kind !== "page") {
         celebrate(after > before
           ? { title: `Level ${after}!`, detail: `Page finished · +${PAGE_BONUS_XP} XP`, burst: true }
           : { title: `+${PAGE_BONUS_XP} XP`, detail: "Page finished — turning the page", burst: false });
@@ -487,7 +498,7 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
         p.onNextPage();
         return;
       }
-      celebrate({ title: after > before ? `Level ${after}!` : "Finished!", detail: `+${PAGE_BONUS_XP} XP`, burst: true });
+      if (!asking) celebrate({ title: after > before ? `Level ${after}!` : "Finished!", detail: `+${PAGE_BONUS_XP} XP`, burst: true });
     }
     if (reason === "ended" && sleepRef.current?.kind === "page") {
       setSleep(null);
@@ -637,6 +648,48 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     setWordPos({ index: from, total: src.words.length });
     playerRef.current!.start(src.map.text, src.words, from, withRecording(withCast(voiceRef.current, src.map.text)), rateRef.current);
   }, [buildSource, ensurePill, attachInteractions, withCast, withRecording]);
+
+  // "Continue my book" (lib/readOn.ts): start as soon as the page has its
+  // words and nobody is talking. Two looks in a row, so a page still being
+  // swapped for the next is not read by mistake.
+  const startRef = useRef(startReading);
+  startRef.current = startReading;
+  useEffect(() => {
+    let timer: number | null = null, ready = 0;
+    const look = () => {
+      timer = null;
+      const w = readOn.wanted(), p = propsRef.current;
+      if (!w) { ready = 0; return; }
+      const ok = w.bookId === p.bookId && (p.mode === "html" || p.page === w.page) && (theRoom()?.quiet() ?? true) && !!buildSource();
+      ready = ok ? ready + 1 : 0;
+      if (ready < 2) { timer = window.setTimeout(look, 350); return; }
+      readOn.cancel();
+      ready = 0;
+      // A picture page, or one between chapters: on to the next with words.
+      continueOnNextTextRef.current = p.mode === "pdf";
+      startRef.current(p.mode === "pdf");
+    };
+    const wake = () => { if (timer === null) look(); };
+    wake();
+    const off = readOn.subscribe(wake);
+    return () => { off(); if (timer !== null) window.clearTimeout(timer); };
+  }, [buildSource]);
+  useEffect(() => registerReader({
+    // Between two pages the player is silent but the reading is not over.
+    pause: () => {
+      if (!continueOnNextTextRef.current) { playerRef.current?.pause(); return; }
+      continueOnNextTextRef.current = false;
+      setStatus("idle");
+    },
+    resume: () => {
+      if (playerRef.current?.state.status === "paused") { playerRef.current.resume(); return; }
+      continueOnNextTextRef.current = propsRef.current.mode === "pdf";
+      startRef.current(true);
+    },
+    playing: () => continueOnNextTextRef.current || ["playing", "loading"].includes(playerRef.current?.state.status ?? "idle"),
+  }), []);
+  const heardRef = useRef(new Set<number>());
+  useEffect(() => { heardRef.current = new Set(); }, [bookId]);
 
   const stopReading = useCallback(() => {
     continueOnNextTextRef.current = false;
@@ -1190,6 +1243,13 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
               onCheckedChange={(v) => setHandsFree(v === true)}
             >
               <span className="flex-1">Hands-free</span>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={asks}
+              onCheckedChange={(v) => { setQuestionsOn(v === true); setAsks(v === true); }}
+              onSelect={(e) => e.preventDefault()}
+            >
+              <span className="flex-1">Questions after a chapter</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="font-normal text-xs text-muted-foreground">{recLine}</DropdownMenuLabel>

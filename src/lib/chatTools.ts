@@ -1252,11 +1252,11 @@ export const CHAT_TOOL_DEFINITIONS = [
     function: {
       name: "open_view",
       description:
-        "Show something on the user's screen — the app goes there, exactly as if they had tapped it. view: 'counsel' (this chat), 'library' (the book shelves), 'reader' (the Read tab, on whatever book is open), 'notebooks' (the list of all notebooks), 'notebook' (one notebook — needs notebook_id; tab 'files' shows its files instead of its notes), 'note' (one note opened in full — needs entry_id), 'file' (one Workspace file opened beside the chat — needs item_id), 'settings' (optionally a section), 'widget' (a live program shown inside the chat, such as the calendar — give widget, and optionally size; widget 'none' puts it away). Opening is only LOOKING: it never changes which notebooks are loaded into the chat, and it changes no data. Use when the user says 'open', 'show me', 'take me to' or 'go to'.",
+        "Show something on the user's screen — the app goes there, exactly as if they had tapped it. view: 'counsel' (this chat), 'library' (the book shelves), 'reader' (the Read tab, on whatever book is open), 'continue' (their last book, at the page they stopped, read ALOUD — for 'continue my book', 'read to me', 'put my audiobook on'), 'notebooks' (the list of all notebooks), 'notebook' (one notebook — needs notebook_id; tab 'files' shows its files instead of its notes), 'note' (one note opened in full — needs entry_id), 'file' (one Workspace file opened beside the chat — needs item_id), 'settings' (optionally a section), 'widget' (a live program shown inside the chat, such as the calendar — give widget, and optionally size; widget 'none' puts it away). Opening is only LOOKING: it never changes which notebooks are loaded into the chat, and it changes no data. Use when the user says 'open', 'show me', 'take me to' or 'go to'.",
       parameters: {
         type: "object",
         properties: {
-          view: { type: "string", enum: ["counsel", "library", "reader", "notebooks", "notebook", "note", "file", "settings", "widget"] },
+          view: { type: "string", enum: ["counsel", "library", "reader", "continue", "notebooks", "notebook", "note", "file", "settings", "widget"] },
           widget: { type: "string", enum: [...WIDGET_PLUGIN_IDS, "none"], description: "view 'widget': which one to show in the chat. 'none' closes whatever is showing." },
           size: { type: "string", enum: ["peek", "half", "full"], description: "view 'widget': how much room it takes — 'peek' is one line above the message box, 'half' (the default), 'full' fills the chat." },
           notebook_id: { type: "string", description: "view 'notebook': the notebook to open (id from list_wikis)." },
@@ -5459,6 +5459,9 @@ export async function executeChatTool(
           case "counsel": return went("the chat", { view });
           case "library": return went("the Library", { view });
           case "reader": return went("the Read tab", { view });
+          case "continue":
+            deps.openView!({ view });
+            return { result: { ok: true, note: "Their last book opens where they stopped and is read aloud as soon as your reply is over. Reply with a few words at most." }, event: { name, summary: "Reading on", ok: true } };
           case "notebooks": return went("the Notebooks list", { view });
           case "notebook": {
             const nid = String(args.notebook_id || "").trim();
