@@ -5684,7 +5684,7 @@ export async function executeChatTool(
         const gemKey = (deps.geminiApiKey || "").trim();
         if (!apiKey && !gemKey) {
           return {
-            result: { error: "Image generation needs an OpenRouter or Gemini key (it bills that provider — NVIDIA cannot generate images here). Ask the user to add one in Settings → AI Models & Keys." },
+            result: { error: "Image generation needs an OpenRouter or Gemini key (it bills that provider — NVIDIA cannot generate images here). Ask the user to add one in Settings → API keys." },
             event: { name, summary: "No image-capable key", ok: false },
           };
         }

@@ -4,17 +4,29 @@ import { cachedMarket, resolveSaved } from "@/lib/modelMarket";
 import { openModelPicker } from "@/lib/modelPickerNav";
 import { openSetup } from "@/lib/setupNav";
 import { modelProvider, providerConfigured } from "@/lib/providers/registry";
+import { useStarter } from "@/lib/starter";
 import "@/styles/model-chip.css";
 
 /** Which model answers next, in Chat's top corner. Tapping it opens the picker. */
 const ModelChip: React.FC = () => {
   const { selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
+  const starter = useStarter();
   if (!loaded) return null;
   if (!selectedModel) {
     return (
       <button type="button" className="mp-chip" onClick={() => openSetup()} title="Choose what answers in Chat">
         <span className="mp-chip-off" aria-hidden />
         <span className="mp-chip-name">Choose a model</span>
+      </button>
+    );
+  }
+  if (modelProvider(selectedModel) === "starter") {
+    return (
+      <button type="button" className="mp-chip" onClick={() => openSetup("connect")} title="Your first questions are free. Tap to keep going after them.">
+        {starter && !starter.open && <span className="mp-chip-off" aria-hidden />}
+        <span key={starter?.left} className="mp-chip-name">
+          {!starter ? "Free questions" : starter.open ? `${starter.left} free ${starter.left === 1 ? "question" : "questions"} left` : "Keep asking"}
+        </span>
       </button>
     );
   }

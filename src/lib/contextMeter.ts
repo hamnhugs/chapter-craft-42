@@ -10,6 +10,7 @@
 // Before a provider answers, and for ones that never report, the size is
 // estimated at 4 characters a token and marked as an estimate.
 
+import { STARTER_CONTEXT } from "@/lib/starter";
 import { useEffect, useSyncExternalStore } from "react";
 import { cachedMarket, baseId, fetchMarket } from "@/lib/modelMarket";
 import { geminiModelInfo } from "@/lib/geminiCatalog";
@@ -88,6 +89,7 @@ export function contextLimit(model: string): number {
   if (!model) return 0;
   const p = modelProvider(model);
   if (p === "gemini") return geminiModelInfo(localModelId(model)).contextLength ?? 0;
+  if (p === "starter") return STARTER_CONTEXT;
   if (p === "nvidia") return nvidiaModelInfo(localModelId(model)).contextLength ?? 0;
   const list = cachedMarket()?.models ?? [];
   return (list.find((m) => m.id === model) ?? list.find((m) => m.id === baseId(model)))?.context ?? 0;

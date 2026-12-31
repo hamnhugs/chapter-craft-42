@@ -11,6 +11,7 @@ import WormSays from "@/components/onboarding/WormSays";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { canAnswer } from "@/lib/providers/registry";
 import { openSetup } from "@/lib/setupNav";
 import {
   buildChecklist,
@@ -46,7 +47,7 @@ const GettingStarted: React.FC = () => {
 
   const items = useMemo(
     () => buildChecklist({
-      hasBrain: !!selectedModel && !!(apiKey || nvidiaKeyLast4 || geminiApiKey),
+      hasBrain: !!selectedModel && canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel }),
       bookCount: books.length,
       askedCounsel: !!ob?.askedCounsel || asked,
       openedNotebook: !!ob?.openedNotebook,

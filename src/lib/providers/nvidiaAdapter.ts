@@ -26,6 +26,7 @@ import {
   ChatStreamRequest,
   ProviderError,
   ProviderErrorCode,
+  ProviderId,
 } from "./types";
 import { mapFinishReason, normalizeUsage, sseJson, ThoughtRouter, ToolCallIndexer } from "./sse";
 
@@ -36,8 +37,19 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "eyJh
 
 export const NVIDIA_RELAY_URL = `${SUPABASE_URL}/functions/v1/nvidia-chat`;
 
+/** A provider reached through one of our own functions. Two are, and they speak
+ *  the same wire format: NVIDIA, and the free first questions (starterAdapter). */
+export interface Relay {
+  id: ProviderId;
+  url: string;
+  /** Said when nobody is signed in, and when the function isn't there yet. */
+  signIn: string;
+  missing: string;
+  friendly: Partial<Record<ProviderErrorCode, string>>;
+}
+
 const FRIENDLY: Partial<Record<ProviderErrorCode, string>> = {
-  no_key: "Add your NVIDIA API key in Settings → AI Models & Keys (free at build.nvidia.com — no balance required).",
+  no_key: "Add your NVIDIA API key in Settings → API keys (free at build.nvidia.com — no balance required).",
   auth: "NVIDIA rejected your API key — check it in Settings (keys start with nvapi-).",
   not_provisioned:
     "NVIDIA hasn't enabled this model for your account yet — a known provisioning issue on their side. " +
@@ -53,10 +65,18 @@ const FRIENDLY: Partial<Record<ProviderErrorCode, string>> = {
     "so waiting usually clears it; if it persists, try another NVIDIA model.",
 };
 
-export async function relayFetch(body: unknown, signal?: AbortSignal, accept?: string): Promise<Response> {
+const NVIDIA: Relay = {
+  id: "nvidia",
+  url: NVIDIA_RELAY_URL,
+  signIn: "Sign in to use NVIDIA models.",
+  missing: "The NVIDIA relay isn't deployed yet — ask Lovable to deploy the nvidia-chat function (see Settings → API keys).",
+  friendly: FRIENDLY,
+};
+
+export async function relayFetch(body: unknown, signal?: AbortSignal, accept?: string, relay: Relay = NVIDIA): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session) throw new ProviderError("nvidia", "auth", null, "Sign in to use NVIDIA models.");
-  return fetch(NVIDIA_RELAY_URL, {
+  if (!session) throw new ProviderError(relay.id, "auth", null, relay.signIn);
+  return fetch(relay.url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -69,7 +89,7 @@ export async function relayFetch(body: unknown, signal?: AbortSignal, accept?: s
   });
 }
 
-async function throwRelayError(res: Response): Promise<never> {
+async function throwRelayError(res: Response, relay: Relay = NVIDIA): Promise<never> {
   const raw = await res.text().catch(() => "");
   let message = raw.slice(0, 500);
   let code: ProviderErrorCode = "upstream";
@@ -83,10 +103,10 @@ async function throwRelayError(res: Response): Promise<never> {
   } catch { /* non-JSON (e.g. platform 404 before deploy) */ }
   if (res.status === 404 && code === "upstream") {
     // The relay function itself isn't deployed yet.
-    message = "The NVIDIA relay isn't deployed yet — ask Lovable to deploy the nvidia-chat function (see Settings → AI Models & Keys).";
+    message = relay.missing;
     code = "server";
   }
-  throw new ProviderError("nvidia", code, res.status, FRIENDLY[code] ?? message);
+  throw new ProviderError(relay.id, code, res.status, relay.friendly[code] ?? message);
 }
 
 /** Emit events for one non-streaming completion payload. */
@@ -140,114 +160,121 @@ export async function validateNvidiaKey(model?: string): Promise<string | null> 
   }
 }
 
-export const nvidiaAdapter: ChatProviderAdapter = {
-  id: "nvidia",
+export function relayAdapter(relay: Relay): ChatProviderAdapter {
+  return {
+    id: relay.id,
 
-  async *streamChat(req: ChatStreamRequest): AsyncGenerator<ChatStreamEvent, void, unknown> {
-    const res = await relayFetch(
-      {
-        model: req.model,
-        messages: req.messages,
-        ...(req.tools ? { tools: req.tools, tool_choice: req.toolChoice ?? "auto" } : {}),
-        stream: true,
-        ...(req.extraBody || {}),
-      },
-      req.signal,
-      "text/event-stream",
-    );
-    if (!res.ok) await throwRelayError(res);
+    async *streamChat(req: ChatStreamRequest): AsyncGenerator<ChatStreamEvent, void, unknown> {
+      const res = await relayFetch(
+        {
+          model: req.model,
+          messages: req.messages,
+          ...(req.tools ? { tools: req.tools, tool_choice: req.toolChoice ?? "auto" } : {}),
+          stream: true,
+          ...(req.extraBody || {}),
+        },
+        req.signal,
+        "text/event-stream",
+        relay,
+      );
+      if (!res.ok) await throwRelayError(res, relay);
 
-    const ct = res.headers.get("content-type") || "";
-    if (!ct.includes("text/event-stream")) {
-      // Model (or backend) refused streaming — render the JSON completion
-      // as one burst. DiffusionGemma's block generation makes this feel
-      // similar to its streamed output anyway.
-      const data = await res.json().catch(() => null);
-      if (!data) throw new ProviderError("nvidia", "upstream", 200, "NVIDIA returned an unreadable response.");
-      if (data.error) {
-        throw new ProviderError("nvidia", "upstream", 200, String(data.error?.message ?? data.error));
+      const ct = res.headers.get("content-type") || "";
+      if (!ct.includes("text/event-stream")) {
+        // Model (or backend) refused streaming — render the JSON completion
+        // as one burst. DiffusionGemma's block generation makes this feel
+        // similar to its streamed output anyway.
+        const data = await res.json().catch(() => null);
+        if (!data) throw new ProviderError(relay.id, "upstream", 200, "The reply could not be read. Please try again.");
+        if (data.error) {
+          throw new ProviderError(relay.id, "upstream", 200, String(data.error?.message ?? data.error));
+        }
+        yield* completionEvents(data);
+        return;
       }
-      yield* completionEvents(data);
-      return;
-    }
 
-    const indexer = new ToolCallIndexer();
-    const router = new ThoughtRouter();
-    for await (const parsed of sseJson(res)) {
-        if (parsed?.error) {
-          // Error smuggled inside a 200 stream — a measured NIM behavior.
-          const m = String(parsed.error?.message ?? parsed.error);
-          throw new ProviderError("nvidia", /rate/i.test(m) ? "rate_limit" : "upstream", 200, m);
-        }
-        if (parsed?.usage) {
-          const usage = normalizeUsage(parsed.usage);
-          if (usage) yield { type: "usage", usage };
-        }
-        const choice = parsed.choices?.[0];
-        const delta = choice?.delta;
-        if (typeof delta?.reasoning_content === "string" && delta.reasoning_content) {
-          yield { type: "reasoning", delta: delta.reasoning_content };
-        }
-        if (typeof delta?.content === "string" && delta.content) {
-          const routed = router.push(delta.content);
-          if (routed.reasoning) yield { type: "reasoning", delta: routed.reasoning };
-          if (routed.text) yield { type: "text", delta: routed.text };
-        }
-        if (delta?.tool_calls && Array.isArray(delta.tool_calls)) {
-          for (const tc of delta.tool_calls) {
-            yield {
-              type: "tool_call_delta",
-              index: indexer.resolve(tc),
-              id: tc.id || undefined,
-              name: tc.function?.name || undefined,
-              argsDelta: tc.function?.arguments || undefined,
-            };
+      const indexer = new ToolCallIndexer();
+      const router = new ThoughtRouter();
+      for await (const parsed of sseJson(res)) {
+          if (parsed?.error) {
+            // Error smuggled inside a 200 stream — a measured NIM behavior.
+            const m = String(parsed.error?.message ?? parsed.error);
+            throw new ProviderError(relay.id, /rate/i.test(m) ? "rate_limit" : "upstream", 200, m);
           }
-        }
-        if (choice?.finish_reason) {
-          const rest = router.flush();
-          if (rest.reasoning) yield { type: "reasoning", delta: rest.reasoning };
-          if (rest.text) yield { type: "text", delta: rest.text };
-          yield { type: "finish", reason: mapFinishReason(choice.finish_reason), native: String(choice.finish_reason) };
-        }
-    }
-    // Stream ended (naturally or without a finish_reason) — don't swallow
-    // held-back text. flush() resets, so a second flush after the
-    // finish-path flush is a harmless no-op. NOTE: this must NOT live in a
-    // `finally` — yielding there would suspend the generator during a
-    // consumer's early return() and leak the underlying reader.
-    const rest = router.flush();
-    if (rest.reasoning) yield { type: "reasoning", delta: rest.reasoning };
-    if (rest.text) yield { type: "text", delta: rest.text };
-  },
+          if (parsed?.usage) {
+            const usage = normalizeUsage(parsed.usage);
+            if (usage) yield { type: "usage", usage };
+          }
+          const choice = parsed.choices?.[0];
+          const delta = choice?.delta;
+          if (typeof delta?.reasoning_content === "string" && delta.reasoning_content) {
+            yield { type: "reasoning", delta: delta.reasoning_content };
+          }
+          if (typeof delta?.content === "string" && delta.content) {
+            const routed = router.push(delta.content);
+            if (routed.reasoning) yield { type: "reasoning", delta: routed.reasoning };
+            if (routed.text) yield { type: "text", delta: routed.text };
+          }
+          if (delta?.tool_calls && Array.isArray(delta.tool_calls)) {
+            for (const tc of delta.tool_calls) {
+              yield {
+                type: "tool_call_delta",
+                index: indexer.resolve(tc),
+                id: tc.id || undefined,
+                name: tc.function?.name || undefined,
+                argsDelta: tc.function?.arguments || undefined,
+              };
+            }
+          }
+          if (choice?.finish_reason) {
+            const rest = router.flush();
+            if (rest.reasoning) yield { type: "reasoning", delta: rest.reasoning };
+            if (rest.text) yield { type: "text", delta: rest.text };
+            yield { type: "finish", reason: mapFinishReason(choice.finish_reason), native: String(choice.finish_reason) };
+          }
+      }
+      // Stream ended (naturally or without a finish_reason) — don't swallow
+      // held-back text. flush() resets, so a second flush after the
+      // finish-path flush is a harmless no-op. NOTE: this must NOT live in a
+      // `finally` — yielding there would suspend the generator during a
+      // consumer's early return() and leak the underlying reader.
+      const rest = router.flush();
+      if (rest.reasoning) yield { type: "reasoning", delta: rest.reasoning };
+      if (rest.text) yield { type: "text", delta: rest.text };
+    },
 
-  async completeChat(req: ChatCompleteRequest): Promise<string> {
-    const res = await relayFetch(
-      {
-        model: req.model,
-        stream: false,
-        ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
-        messages: req.messages,
-        ...(req.extraBody || {}),
-      },
-      req.signal,
-    );
-    if (!res.ok) await throwRelayError(res);
-    const data = await res.json();
-    // NIM can return an error object inside a 200 — same check the streaming
-    // paths make. Without it this returns "" and the caller retries forever.
-    if (data?.error) {
-      const m = String(data.error?.message ?? data.error);
-      throw new ProviderError("nvidia", /rate/i.test(m) ? "rate_limit" : "upstream", 200, m);
-    }
-    req.onMeta?.({
-      finish: data?.choices?.[0]?.finish_reason ? mapFinishReason(data.choices[0].finish_reason) : undefined,
-      usage: normalizeUsage(data?.usage) ?? undefined,
-    });
-    const msg = data?.choices?.[0]?.message;
-    const router = new ThoughtRouter();
-    const routed = router.push(String(msg?.content || ""));
-    const rest = router.flush();
-    return (routed.text + rest.text).trim();
-  },
-};
+    async completeChat(req: ChatCompleteRequest): Promise<string> {
+      const res = await relayFetch(
+        {
+          model: req.model,
+          stream: false,
+          ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
+          messages: req.messages,
+          ...(req.extraBody || {}),
+        },
+        req.signal,
+        undefined,
+        relay,
+      );
+      if (!res.ok) await throwRelayError(res, relay);
+      const data = await res.json();
+      // NIM can return an error object inside a 200 — same check the streaming
+      // paths make. Without it this returns "" and the caller retries forever.
+      if (data?.error) {
+        const m = String(data.error?.message ?? data.error);
+        throw new ProviderError(relay.id, /rate/i.test(m) ? "rate_limit" : "upstream", 200, m);
+      }
+      req.onMeta?.({
+        finish: data?.choices?.[0]?.finish_reason ? mapFinishReason(data.choices[0].finish_reason) : undefined,
+        usage: normalizeUsage(data?.usage) ?? undefined,
+      });
+      const msg = data?.choices?.[0]?.message;
+      const router = new ThoughtRouter();
+      const routed = router.push(String(msg?.content || ""));
+      const rest = router.flush();
+      return (routed.text + rest.text).trim();
+    },
+  };
+}
+
+export const nvidiaAdapter = relayAdapter(NVIDIA);

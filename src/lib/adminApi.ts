@@ -15,9 +15,10 @@ export interface AdminUserRow {
   deep_research_model: string | null;
   voice_model: string | null;
   wiki_model: string | null;
-  openrouter_api_key: string | null;
-  inworld_api_key: string | null;
-  burplexity_api_token: string | null;
+  /** Whether a key is saved. The keys themselves never reach this page. */
+  has_openrouter_key: boolean;
+  has_inworld_key: boolean;
+  has_burplexity_token: boolean;
   is_admin: boolean;
   visits_total: number;
   visits_today: number;
@@ -48,9 +49,6 @@ export interface AdminSettingsUpdate {
   deepResearchModel?: string | null;
   voiceModel?: string | null;
   wikiModel?: string | null;
-  openrouterApiKey?: string | null;
-  inworldApiKey?: string | null;
-  burplexityApiToken?: string | null;
 }
 
 export interface DailyVisit {
@@ -89,7 +87,16 @@ export async function signInAsAdmin(username: string, password: string): Promise
 export async function fetchAdminUsers(): Promise<AdminUserRow[]> {
   const { data, error } = await supabase.rpc("admin_list_users" as any);
   if (error) throw error;
-  return (data || []) as unknown as AdminUserRow[];
+  // A database without migration 20261231120000 still sends the keys. They are
+  // turned into yes or no here, before anything else can hold on to them.
+  return ((data || []) as unknown as Record<string, unknown>[]).map(
+    ({ openrouter_api_key, inworld_api_key, burplexity_api_token, ...row }) => ({
+      ...row,
+      has_openrouter_key: !!(row.has_openrouter_key ?? openrouter_api_key),
+      has_inworld_key: !!(row.has_inworld_key ?? inworld_api_key),
+      has_burplexity_token: !!(row.has_burplexity_token ?? burplexity_api_token),
+    }) as unknown as AdminUserRow,
+  );
 }
 
 export async function adminUpdateUserSettings(
@@ -102,9 +109,6 @@ export async function adminUpdateUserSettings(
     _deep_research_model: fields.deepResearchModel ?? null,
     _voice_model: fields.voiceModel ?? null,
     _wiki_model: fields.wikiModel ?? null,
-    _openrouter_api_key: fields.openrouterApiKey ?? null,
-    _inworld_api_key: fields.inworldApiKey ?? null,
-    _burplexity_api_token: fields.burplexityApiToken ?? null,
   } as any);
   if (error) throw error;
 }
@@ -127,3 +131,26 @@ export async function fetchUserDailyVisits(
   if (error) throw error;
   return (data || []) as unknown as DailyVisit[];
 }
+
+// ── The free first questions, and the contact form ─────────────────────────
+
+export interface AdminStarter { enabled: boolean; questions_each: number; usd_month: number; spent_month: number; people: number; questions: number }
+export interface ContactMessage { id: string; created_at: string; email: string; message: string; done: boolean }
+
+const call = async (fn: string, args?: Record<string, unknown>) => {
+  const { data, error } = await supabase.rpc(fn as any, args as any);
+  if (error) throw error;
+  return data as unknown;
+};
+
+export async function fetchAdminStarter(): Promise<AdminStarter | null> {
+  const row = ((await call("admin_starter")) as Record<string, unknown>[] | null)?.[0];
+  return row ? {
+    enabled: !!row.enabled, questions_each: Number(row.questions_each), usd_month: Number(row.usd_month),
+    spent_month: Number(row.spent_month), people: Number(row.people), questions: Number(row.questions),
+  } : null;
+}
+export const saveAdminStarter = (enabled: boolean, questionsEach: number, usdMonth: number) =>
+  call("admin_starter_save", { _enabled: enabled, _questions_each: questionsEach, _usd_month: usdMonth });
+export const fetchContactMessages = async () => ((await call("admin_contact_messages")) ?? []) as ContactMessage[];
+export const markContactDone = (id: string, done: boolean) => call("admin_contact_done", { _id: id, _done: done });

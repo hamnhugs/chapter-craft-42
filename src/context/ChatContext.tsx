@@ -65,7 +65,8 @@ import { blankBooks, discussedSelection, focusExtras, TEXT_IS_BLANK, TEXT_NOT_FE
 import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { NotSetUpError, openSetup } from "@/lib/setupNav";
-import { describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
+import { canAnswer, describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
+import { starterUsable } from "@/lib/starter";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
 import { studioToolsActive } from "@/lib/studioTools";
@@ -1092,8 +1093,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // user must not be told to go get a key they deliberately didn't pick.
       // Nor is a model ever picked behind the user's back: with none chosen,
       // the walkthrough opens at the step that is missing.
-      if ((!apiKey && !nvidiaKeyLast4 && !geminiApiKey) || !(opts?.modelOverride || selectedModel)) {
+      const chosen = opts?.modelOverride || selectedModel;
+      if (!canAnswer({ ...providerKeys, selectedModel: chosen }) || !chosen) {
         openSetup();
+        throw new NotSetUpError();
+      }
+      // The last free question has been answered: the way on, with their words
+      // still in the box, instead of an error.
+      if (modelProvider(chosen) === "starter" && !starterUsable()) {
+        openSetup("connect");
         throw new NotSetUpError();
       }
 
@@ -2918,6 +2926,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const escapeTo = freeChatProviders().find(
           (p) => p !== modelProvider(model) && providerConfigured(p, providerKeys),
         );
+        if (code === "credits" && modelProvider(model) === "starter") openSetup("connect");
         const escapable =
           modelProvider(model) === "openrouter" &&
           !!escapeTo &&

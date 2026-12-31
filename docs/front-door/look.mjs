@@ -1,0 +1,213 @@
+// The front door in a real browser, against a stand-in backend: what a stranger
+// sees, the way in, the plain pages, a forgotten password, free questions and
+// leaving for good. Build first (npx vite build). About 40 seconds.
+//   node docs/front-door/look.mjs [picture folder]
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.HOME}/Work/program-launchpad/`)("playwright-core");
+const OUT = process.argv[2] || "/tmp/front-door-shots", DIST = path.resolve("dist");
+fs.mkdirSync(OUT, { recursive: true });
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
+const server = http.createServer((q, r) => {
+  const f = path.join(DIST, path.normalize(decodeURIComponent(new URL(q.url, "http://x").pathname)));
+  const file = f.startsWith(DIST) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.join(DIST, "index.html");
+  r.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+  fs.createReadStream(file).pipe(r);
+}).listen(0, "127.0.0.1");
+await new Promise((r) => server.once("listening", r));
+const ORIGIN = process.env.ORIGIN || `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ executablePath: "/usr/bin/chromium" });
+const problems = [];
+const check = (name, ok, more = "") => { console.log(ok ? "ok  " : "FAIL", name, ok ? "" : more); if (!ok) problems.push(name); };
+const UID = "00000000-0000-4000-8000-000000000001", b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const user = { id: UID, aud: "authenticated", role: "authenticated", email: "reader@example.com", app_metadata: {}, user_metadata: {}, created_at: "2026-12-31T00:00:00Z" };
+const session = { access_token: `${b64({ alg: "HS256" })}.${b64({ sub: UID, exp: 4e9, role: "authenticated" })}.c2ln`, refresh_token: "r", token_type: "bearer", expires_in: 9e5, expires_at: 4e9, user };
+const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*", "access-control-expose-headers": "content-range" };
+
+/** A browser of its own. `net` records what was asked for and holds the little backend. */
+async function visit({ signedIn = false, size = [956, 506], net = {}, reduced = true } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, reducedMotion: reduced ? "reduce" : "no-preference", hasTouch: size[0] < 500 });
+  Object.assign(net, { calls: [], left: 20, free: true, settings: [], books: [], chapters: [], ...net });
+  if (signedIn) await ctx.addInitScript((s) => { if (location.protocol.startsWith("http") && window.name !== "seeded") { window.name = "seeded"; localStorage.setItem("sb-ktzaysdkdkocqhewwtnn-auth-token", s); } }, JSON.stringify(session));
+  await ctx.route(/^https:\/\/(?!fonts\.)/, async (r) => {
+    const q = r.request(), u = new URL(q.url());
+    if (!u.hostname.endsWith("supabase.co")) return r.abort();
+    const send = (status, body, type = "application/json") => r.fulfill({ status, contentType: type, headers: { ...cors, "content-range": "0-0/0" }, body: typeof body === "string" ? body : JSON.stringify(body) });
+    if (q.method() === "OPTIONS") return send(200, {});
+    const name = u.pathname.split("/").pop();
+    let body = null; try { body = q.postDataJSON(); } catch { /* a file */ }
+    net.calls.push({ name, path: u.pathname, method: q.method(), body, search: u.search });
+    if (name === "starter-chat") {
+      if (net.left <= 0) return send(402, { error: { message: "You have used your free questions.", code: "credits" } });
+      if (!body.stream) return send(200, { choices: [{ message: { content: "Hi! I just woke up and I want to read." }, finish_reason: "stop" }] });
+      net.left--;
+      return send(200, `data: ${JSON.stringify({ choices: [{ delta: { content: "He was in a good mood, so he let her go." } }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`, "text/event-stream");
+    }
+    if (u.pathname.includes("/auth/")) return send(200, name === "user" ? user : name === "recover" ? {} : session);
+    if (u.pathname.includes("/storage/")) return send(200, u.pathname.includes("/list/book-pdfs") && !net.gone ? [{ id: "f1", name: "a.pdf" }] : []);
+    if (u.pathname.includes("/rpc/")) {
+      if (name === "starter_status") return net.free ? send(200, [{ is_open: net.left > 0, questions_left: net.left, questions_each: 20 }]) : send(404, { code: "PGRST202", message: "no function" });
+      if (name === "send_contact_message") return net.contactFails ? send(400, { code: "22023", message: "Please check your email address." }) : send(204, "");
+      if (name === "delete_my_account") return net.noDelete ? send(400, { code: "P0001", message: "Please cancel your monthly plan first, so you are not charged again." }) : send(204, "");
+      return send(200, name === "my_entitlements" ? [{ is_admin: false, plan: "free", is_pro: false }] : name === "is_admin" ? false : []);
+    }
+    if (!u.pathname.includes("/rest/")) return send(200, {});
+    const one = /pgrst\.object/.test(q.headers().accept || ""), table = ({ user_settings: net.settings, books: net.books, chapters: net.chapters })[name] ?? [];
+    if (q.method() === "GET" || q.method() === "HEAD") {
+      const id = /^eq\.(.+)/.exec(u.searchParams.get("id") || "")?.[1];
+      const rows = table.filter((x) => (!id || x.id === id) && !u.searchParams.get("file_name"));
+      return one ? (rows[0] ? send(200, rows[0]) : send(406, { code: "PGRST116", message: "no rows" })) : send(200, rows);
+    }
+    if (q.method() === "POST") {
+      const rows = [body].flat().map((x) => ({ created_at: new Date().toISOString(), ...x }));
+      for (const x of rows) { const at = table.findIndex((y) => (x.id ? y.id === x.id : u.searchParams.has("on_conflict"))); if (at >= 0) table[at] = { ...table[at], ...x }; else table.push(x); }
+      return send(201, one ? rows[0] : rows);
+    }
+    if (q.method() === "PATCH") for (const x of table) Object.assign(x, body);
+    return send(200, one ? table[0] ?? {} : table);
+  });
+  const page = await ctx.newPage();
+  const errors = [], loaded = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error" && /Content.Security|Refused/i.test(m.text())) errors.push(m.text().slice(0, 200)); });
+  page.on("response", async (r) => { if (r.url().startsWith(ORIGIN)) loaded.push(new URL(r.url()).pathname); });
+  page.setDefaultTimeout(9000);
+  return { ctx, page, net, errors, loaded };
+}
+const shot = (page, name, full = false) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
+const scrollsSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+
+const jobs = {
+  async stranger() {
+    for (const [n, size] of [["wide", [956, 506]], ["desk", [1440, 900]], ["half", [476, 506]], ["phone", [390, 844]], ["small", [320, 568]]]) {
+      const v = await visit({ size });
+      await v.page.goto(ORIGIN + "/");
+      await v.page.waitForTimeout(300);
+      await shot(v.page, `front-${n}`);
+      if (n === "phone" || n === "desk") await shot(v.page, `front-${n}-full`, true);
+      check(`front ${n}: nothing spills sideways`, !(await scrollsSideways(v.page)));
+      const cta = await v.page.locator("#front .fd-cta").first().boundingBox();
+      check(`front ${n}: Start free is on the first screen`, cta && cta.y + cta.height <= size[1], JSON.stringify(cta));
+      if (n === "wide") {
+        check("a stranger downloads only the small entry", v.loaded.filter((f) => f.endsWith(".js")).length <= 2, v.loaded.join(" "));
+        await v.page.getByRole("button", { name: "How did the crow" }).click();
+        check("the sample answers and turns the page", (await v.page.locator("#fd-answer").textContent()).includes("small stones") && (await v.page.locator("#fd-num").textContent()) === "2");
+        await shot(v.page, "front-asked");
+        await v.page.getByRole("link", { name: "Start free" }).first().click();
+        await v.page.getByRole("button", { name: "Create account" }).waitFor();
+        check("Start free lands on making an account", !(await v.page.locator("#front").isVisible()));
+        await v.page.waitForTimeout(500); await shot(v.page, "auth-new");
+        await v.page.goBack(); await v.page.locator("#front h1").waitFor();
+        check("Back returns to the front page", await v.page.locator("#front h1").isVisible());
+      }
+      check(`front ${n}: no errors`, !v.errors.length, v.errors.join(" | "));
+      await v.ctx.close();
+    }
+  },
+  async forgot() {
+    const v = await visit({ size: [390, 844] });
+    await v.page.goto(ORIGIN + "/#/auth");
+    await v.page.getByRole("button", { name: "Forgot your password?" }).click();
+    await v.page.getByLabel("Email").fill("reader@example.com");
+    await v.page.waitForTimeout(400); await shot(v.page, "forgot");
+    await v.page.getByRole("button", { name: "Send me the link" }).click();
+    await v.page.getByText("Check your email").first().waitFor();
+    const ask = v.net.calls.find((c) => c.name === "recover");
+    check("a reset link is asked for, usable in any browser", !!ask && ask.search.includes("reset") && !ask.body.code_challenge, JSON.stringify(ask));
+    await v.page.goto("about:blank");
+    await v.page.goto(`${ORIGIN}/?reset=1#access_token=${session.access_token}&refresh_token=r&token_type=bearer&expires_in=3600&type=recovery`);
+    await v.page.getByRole("heading", { name: "Choose a new password" }).waitFor();
+    await v.page.waitForTimeout(400); await shot(v.page, "new-password");
+    await v.page.getByLabel("New password").fill("long-enough-1");
+    await v.page.getByRole("button", { name: "Save and go on" }).click();
+    await v.page.locator(".su, [data-app-header]").first().waitFor();
+    check("the new password is saved and the app opens", v.net.calls.some((c) => c.name === "user" && c.method === "PUT" && c.body.password) && !v.page.url().includes("reset"), v.page.url());
+    check("forgot: no errors", !v.errors.length, v.errors.join(" | "));
+    await v.ctx.close();
+    const old = await visit();
+    await old.page.goto(`${ORIGIN}/?reset=1#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid`);
+    await old.page.getByRole("button", { name: "Send me the link" }).waitFor();
+    check("an old link offers a new one", true);
+    await old.ctx.close();
+  },
+  async free() {
+    const v = await visit({ signedIn: true });
+    await v.page.goto(ORIGIN + "/");
+    await v.page.getByText("Your first 20 questions are free.").waitFor();
+    check("signed in: the front page never shows", !(await v.page.locator("#front").isVisible()));
+    await v.page.waitForTimeout(600); await shot(v.page, "free-start");
+    await v.page.getByRole("button", { name: "Wake me up" }).click();
+    await v.page.getByText("What shall we read?").waitFor();
+    await v.page.waitForTimeout(600); await shot(v.page, "free-book");
+    await v.page.getByRole("button", { name: "Just chat" }).click();
+    await v.page.getByText("20 free questions left").waitFor();
+    await v.page.getByRole("button", { name: "Teach me one fun fact." }).click();
+    await v.page.getByText("so he let her go").first().waitFor();
+    await v.page.getByText("19 free questions left").waitFor();
+    check("two taps to a first answer, no second sign-in", !v.net.calls.some((c) => /openrouter/.test(c.path)));
+    await shot(v.page, "free-chat");
+    const saved = v.net.settings[0]?.selected_model;
+    check("the choice is remembered", saved === "starter:Bookworm", String(saved));
+    v.net.left = 0;
+    await v.page.reload(); await v.page.waitForTimeout(1500);
+    const box = v.page.getByLabel("Message Bookworm");
+    await box.fill("One more please"); await box.press("Enter");
+    await v.page.getByText("You asked all your free questions!").waitFor();
+    await v.page.waitForTimeout(500); await shot(v.page, "free-spent");
+    check("used up: the way on, and the words are kept", (await box.inputValue()) === "One more please", await box.inputValue());
+    check("free: no errors", !v.errors.length, v.errors.join(" | "));
+    await v.ctx.close();
+    const none = await visit({ signedIn: true, net: { free: false } });
+    await none.page.goto(ORIGIN + "/");
+    await none.page.getByText("You can start for free.").waitFor();
+    check("before the database has them, the old way in is offered", await none.page.getByRole("button", { name: "Wake me up" }).isVisible());
+    await none.ctx.close();
+  },
+  async pages() {
+    const v = await visit({ size: [390, 844] });
+    for (const f of ["privacy", "contact", "delete-account"]) {
+      await v.page.goto(`${ORIGIN}/${f}.html`);
+      await v.page.waitForTimeout(150); await shot(v.page, f, true);
+      check(`${f}: fits`, !(await scrollsSideways(v.page)));
+    }
+    await v.page.goto(ORIGIN + "/contact.html");
+    await v.page.getByLabel("Your email").fill("me@example.com"); await v.page.getByLabel("Your message").fill("Hello there");
+    v.net.contactFails = true; await v.page.getByRole("button", { name: "Send" }).click();
+    await v.page.getByText("Please check your email address.").waitFor();
+    v.net.contactFails = false; await v.page.getByRole("button", { name: "Send" }).click();
+    await v.page.getByText("Sent. Thank you.").waitFor();
+    check("contact sends, and says why when it can't", v.net.calls.filter((c) => c.name === "send_contact_message").length === 2);
+    check("pages: no errors", !v.errors.length, v.errors.join(" | "));
+    await v.ctx.close();
+  },
+  async leave() {
+    const v = await visit({ signedIn: true, net: { settings: [{ user_id: UID, selected_model: "x/y", openrouter_api_key: "sk-or-v1-x", saved_models: ["x/y"] }], noDelete: true } });
+    await v.ctx.addInitScript(() => localStorage.setItem("setup_wizard_done", "1"));
+    await v.page.goto(ORIGIN + "/");
+    await v.page.getByRole("button", { name: "Settings", exact: true }).click();
+    await v.page.getByRole("button", { name: /^Account/ }).first().click();
+    const del = v.page.getByRole("button", { name: "Delete", exact: true });
+    await del.scrollIntoViewIfNeeded(); await v.page.waitForTimeout(300); await shot(v.page, "settings-account");
+    await del.click();
+    await v.page.getByLabel("Type delete to go on").fill("delete");
+    await v.page.getByRole("button", { name: "Delete everything" }).click();
+    await v.page.getByText("cancel your monthly plan").waitFor();
+    check("a running plan stops it before any file is touched", !v.net.calls.some((c) => c.path.includes("/storage/") && c.method === "DELETE"));
+    await shot(v.page, "delete-refused");
+    v.net.noDelete = false;
+    await v.page.getByRole("button", { name: "Delete everything" }).click();
+    await v.page.locator("#front h1").waitFor();
+    const del1 = v.net.calls.findIndex((c) => c.path.includes("/storage/") && c.method === "DELETE");
+    const last = v.net.calls.findLastIndex((c) => c.name === "delete_my_account" && c.body._check === false);
+    check("files go first, then the account, then the front page", del1 >= 0 && last > del1, `${del1} ${last}`);
+    check("nothing is left on the device", (await v.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("sb-")).length)) === 0);
+    await v.ctx.close();
+  },
+};
+const only = process.env.ONLY?.split(",");
+await Promise.all(Object.entries(jobs).filter(([n]) => !only || only.includes(n)).map(([n, f]) => f().catch((e) => { console.log("FAIL", n, "stopped:", e.message.split("\n").slice(0, 4).join(" "), e.stack.split("\n").find((l) => l.includes("look.mjs"))); problems.push(n); })));
+await browser.close(); server.close();
+console.log(problems.length ? `${problems.length} PROBLEMS` : "all good");
+process.exit(problems.length ? 1 : 0);

@@ -7,6 +7,10 @@ export const SETUP = {
   connect: {
     title: "Hi! I'm Bookworm.",
     body: "I read books with you. First, wake me up. You can start for free.",
+    free: (n: number) => `I read books with you. Your first ${n} questions are free.`,
+    spentTitle: "You asked all your free questions!",
+    spent: "Do you want to go on? Sign in one more time. It is free to start.",
+    freeFailed: "I could not wake up. Try the other way.",
     go: "Wake me up",
     waitTitle: "Look for the new window.",
     waitSteps: ["Sign in there.", "Press Authorize.", "Come back here. I do the rest."],

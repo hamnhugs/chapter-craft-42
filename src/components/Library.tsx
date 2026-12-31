@@ -919,7 +919,7 @@ const Library: React.FC = () => {
     // scan. Say what actually unblocks it, before any scanning; the retired
     // paywall (openPricing no-ops under OPEN_ACCESS) is not the answer.
     if (!apiKey && adminLoaded && !isAdmin) {
-      toast("Figure extraction needs your OpenRouter API key — add one in Settings → AI Models & Keys.");
+      toast("Figure extraction needs your OpenRouter API key — add one in Settings → API keys.");
       return;
     }
     figureJobs.enqueue({

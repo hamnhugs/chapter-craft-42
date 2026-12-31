@@ -7,10 +7,13 @@ import { useSyncExternalStore } from "react";
  *  next from what is already done; nobody has to find their place. */
 export type SetupStep = "connect" | "brain" | "book";
 
-export interface SetupFacts { connected: boolean; hasModel: boolean; hasBook: boolean }
+/** `free`: the first questions are on the house (lib/starter.ts), so there is
+ *  nothing to sign in to and nothing to pick. */
+export interface SetupFacts { connected: boolean; hasModel: boolean; hasBook: boolean; free?: boolean }
 
 /** The first thing not done yet, or null when all three are. */
 export function nextSetupStep(f: SetupFacts): SetupStep | null {
+  if (f.free) return f.hasBook ? null : "book";
   if (!f.connected) return "connect";
   if (!f.hasModel) return "brain";
   return f.hasBook ? null : "book";
@@ -18,12 +21,12 @@ export function nextSetupStep(f: SetupFacts): SetupStep | null {
 
 /** A step can be opened when the ones it stands on are done. */
 export function canOpenStep(step: SetupStep, f: SetupFacts): boolean {
-  return step === "connect" || (f.connected && (step === "brain" || f.hasModel));
+  return step === "connect" || (step === "book" && !!f.free) || (f.connected && (step === "brain" || f.hasModel));
 }
 
 /** Where to open: the step asked for if it can be, else the first one left. */
 export function openingStep(asked: SetupStep | null, f: SetupFacts): SetupStep {
-  return asked && canOpenStep(asked, f) ? asked : nextSetupStep(f) ?? "brain";
+  return asked && canOpenStep(asked, f) ? asked : nextSetupStep(f) ?? (f.connected ? "brain" : "connect");
 }
 
 function store<T>(initial: T) {

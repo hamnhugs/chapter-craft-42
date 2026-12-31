@@ -15,7 +15,7 @@ export interface ScreenModelPick { model: string; visionModel: string; apiKey: s
 export function canSee(id: string): boolean {
   if (!id) return false;
   const { provider, localId } = resolveModel(id);
-  if (provider === "gemini") return true;
+  if (provider === "gemini" || provider === "starter") return true;
   if (provider === "nvidia") return nvidiaModelInfo(localId).caps.vision;
   return cachedMarket()?.models.find((m) => m.id === id)?.vision === true;
 }

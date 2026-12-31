@@ -3,8 +3,10 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
-import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { isNativeShell } from "@/lib/nativeShell";
+import { passwordReset } from "@/lib/account";
 import { AppProvider } from "@/context/AppContext";
 import { ChatProvider } from "@/context/ChatContext";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -15,6 +17,7 @@ import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 // Non-critical routes are code-split so the initial bundle only carries Index/Auth
 const MemoryGuide = lazyFresh(() => import("./pages/MemoryGuide"));
+const NewPassword = lazyFresh(() => import("./pages/NewPassword"));
 const Admin = lazyFresh(() => import("./pages/Admin"));
 const PaymentSuccess = lazyFresh(() => import("./pages/PaymentSuccess"));
 const ModelExplorer = lazyFresh(() => import("./pages/ModelExplorer"));
@@ -53,10 +56,26 @@ const ArenaLab = import.meta.env.DEV ? lazy(() => import("./pages/ArenaLab")) : 
 
 const queryClient = new QueryClient();
 
+/** Signed out at the front door: back to the page a stranger sees, which lives in
+ *  index.html, not in the app. Anywhere deeper, or in the phone app: sign in. */
+const SignedOut: React.FC = () => {
+  const { pathname } = useLocation();
+  const front = pathname === "/" && !passwordReset.due() && !isNativeShell && window.top === window
+    && !window.matchMedia("(display-mode: standalone)").matches && !!window.__ccFonts;
+  useEffect(() => {
+    if (!front) return;
+    try { sessionStorage.setItem("cc-front", "1"); } catch { /* the gate looks at the session itself */ }
+    window.location.replace(window.location.pathname);
+  }, [front]);
+  return front ? null : <Navigate to="/auth" replace />;
+};
+
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
+  const [resetting, setResetting] = useState(passwordReset.due);
   if (loading) return <div className="flex items-center justify-center h-dvh text-muted-foreground">Loading…</div>;
-  if (!user) return <Navigate to="/auth" replace />;
+  if (!user) return <SignedOut />;
+  if (resetting) return <NewPassword onDone={() => { passwordReset.done(); setResetting(false); }} />;
   return <>{children}</>;
 };
 

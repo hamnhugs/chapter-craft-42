@@ -288,7 +288,7 @@ export function resolveSaved(id: string, lists: MarketModel[][]): MarketModel {
   for (const l of lists) { const hit = l.find((m) => m.id === id); if (hit) return hit; }
   const p = modelProvider(id);
   const local = localModelId(id);
-  return { ...bare(id, p, local.split("/").pop() || local), maker: local.includes("/") ? local.split("/")[0] : "", free: p === "nvidia" };
+  return { ...bare(id, p, local.split("/").pop() || local), maker: local.includes("/") ? local.split("/")[0] : "", free: p === "nvidia" || p === "starter" };
 }
 
 /** Something typed that is an OpenRouter id in full ("maker/model:nitro"),
