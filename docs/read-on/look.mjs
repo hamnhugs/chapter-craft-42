@@ -58,10 +58,13 @@ const VOICE = () => {
   Object.defineProperty(window, "speechSynthesis", { value: synth });
 };
 
-async function open(name, { size = [956, 506], books = [book(BOOK, "Three Tiny Tales", 1)], shelves = [], extra = {}, tables = {} } = {}) {
+async function open(name, { size = [956, 506], books = [book(BOOK, "Three Tiny Tales", 1)], shelves = [], extra = {}, tables = {}, app = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: size[0] < 500, reducedMotion: "reduce" });
   await ctx.addInitScript(FAKE, [JSON.stringify(session), extra]);
-  await ctx.addInitScript(VOICE);
+  if (app) await ctx.addInitScript((info) => {
+    const p = window.BookwormNative = { onmessage: null, postMessage(s) { if (JSON.parse(s).type === "hello") setTimeout(() => p.onmessage?.({ data: JSON.stringify({ type: "info", ...info }) }), 20); } };
+  }, app);
+  else await ctx.addInitScript(VOICE);
   const MODEL = "google/gemini-3.5-flash";
   const db = { user_settings: [{ user_id: UID, openrouter_api_key: "sk-or-v1-test", selected_model: MODEL, saved_models: [MODEL] }], books, chapters: [chapter(1, "The Lion", 1, 2), chapter(2, "The Crow", 3, 4)], book_folders: shelves, recall_questions: [], ...tables };
   const asked = [];
@@ -82,6 +85,7 @@ async function open(name, { size = [956, 506], books = [book(BOOK, "Three Tiny T
     if (!u.hostname.endsWith("supabase.co")) return r.abort();
     if (u.pathname.includes("/auth/")) return send(200, u.pathname.endsWith("/user") ? user : session);
     if (u.pathname.includes("/storage/")) return u.pathname.endsWith(".pdf") ? send(200, PDF, "application/pdf") : send(200, []);
+    if (u.pathname.endsWith("/send_contact_message")) { (db.reports ??= []).push(q.postDataJSON()); return send(200, "null"); }
     if (u.pathname.includes("/rpc/")) return send(200, u.pathname.endsWith("my_entitlements") ? [{ is_admin: false, plan: "free", is_pro: false }] : u.pathname.endsWith("is_admin") ? false : []);
     if (!u.pathname.includes("/rest/")) return send(200, {});
     const table = (db[u.pathname.split("/").pop()] ??= []), one = /pgrst\.object/.test(q.headers().accept || "");
@@ -109,6 +113,33 @@ async function open(name, { size = [956, 506], books = [book(BOOK, "Three Tiny T
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
 
 const jobs = {
+  // The Play Store version (docs/play-store/README.md).
+  async store() {
+    const v = await open("store", { size: [390, 800], app: { version: "1.0.0", wake: true, wakeBackground: true, wakeOn: true, wakeBackgroundOn: true, phone: [], programs: false, updates: false, store: true } });
+    await v.dock("Chat");
+    const box = v.page.getByLabel("Message Bookworm");
+    await box.fill("who wrote it?"); await box.press("Enter");
+    await v.page.getByText("Aesop told it.").first().waitFor();
+    const flag = v.page.getByRole("button", { name: "Report this reply" }).last();
+    await flag.waitFor();
+    const [a, b] = [await flag.boundingBox(), await v.page.getByRole("button", { name: "Copy text" }).last().boundingBox()];
+    check("Report sits beside Copy, not on it", a.x + a.width <= b.x && a.x >= 0, JSON.stringify([a, b]));
+    await v.shot("report-button");
+    await flag.click();
+    await v.page.getByLabel(/What is wrong/).fill("Rude");
+    await v.shot("report");
+    await v.page.getByRole("button", { name: "Send report" }).click();
+    await v.page.getByText("Reported. Thank you.").waitFor();
+    check("the report holds the reply and the reason", /Rude[\s\S]*Aesop told it/.test(v.db.reports?.[0]?._message ?? ""), JSON.stringify(v.db.reports));
+    await v.page.getByRole("button", { name: /^(Open )?settings$/i }).first().click();
+    await v.page.getByRole("button", { name: "Voice", exact: true }).click();
+    await v.page.getByText("App updates").waitFor();
+    const voice = await v.page.locator("body").innerText();
+    await v.shot("settings-voice");
+    check("updates come from the Play Store", voice.includes("New versions come from the Play Store") && !/Get it|Check now/.test(voice), voice.slice(0, 300));
+    check("nothing offers phone control or the assistant role", !/assistant app|other apps|Phone programs/i.test(voice), voice);
+    await v.end();
+  },
   async voice() {
     const v = await open("voice", { extra: { [`cc_reader_page_${BOOK}`]: "1" } });
     const box = v.page.getByLabel("Message Bookworm");

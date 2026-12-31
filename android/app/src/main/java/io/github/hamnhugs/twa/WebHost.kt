@@ -48,6 +48,8 @@ import org.json.JSONObject
 object WebHost {
     private const val TAG = "WebHost"
     private const val BRIDGE = "BookwormNative"
+    /** The version from GitHub, not the Play Store one (docs/play-store/README.md). */
+    const val FULL = BuildConfig.FLAVOR == "full"
     private val site: Uri = Uri.parse(BuildConfig.START_URL)
     private val siteHosts = setOf(site.host!!, "www.${site.host}")
     private val siteOrigins = siteHosts.map { "${site.scheme}://$it${if (site.port > 0) ":${site.port}" else ""}" }.toSet()
@@ -273,7 +275,8 @@ object WebHost {
                     "wakeBackgroundOn" to VoiceHub.wakeBackground.takeIf { known },
                     "assistant" to AssistantService.active,
                     "phone" to JSONArray(PhoneActions.ACTIONS), "recognition" to "moonshine-tiny",
-                    "programs" to true, "updates" to true, "screen" to JSONObject().put("on", ScreenHands.instance != null),
+                    "programs" to FULL, "updates" to FULL, "store" to !FULL,
+                    "screen" to JSONObject().put("on", ScreenHands.instance != null).takeIf { FULL },
                 )
                 Schedules.tell(again = true)
                 pendingSession?.let { post(it) }
@@ -311,7 +314,7 @@ object WebHost {
             "listen-stop" -> VoiceHub.commands.add(VoiceHub.Command.StopListen(msg.optString("id"), msg.optBoolean("flush")))
             "tts-speak" -> tts?.speak(msg.optString("id"), msg.optString("text"), msg.optDouble("rate", 1.0), msg.optDouble("pitch", 1.0))
             "tts-stop" -> tts?.stop()
-            "signin-google" -> activity?.openInTab(Uri.parse(BuildConfig.START_URL + "native-signin.html?start=1"))
+            "signin-google" -> activity?.openInTab(Uri.parse(BuildConfig.START_URL + "native-signin.html?start=1" + if (FULL) "" else "&app=store"))
             "phone" -> PhoneActions.run(ctx, msg) { answer -> post(answer.put("type", "phone-result").put("id", msg.optString("id"))) }
             "program-state" -> ProgramService.set(ctx, msg.optBoolean("running"), msg.optString("name"))
             "schedule-got" -> Schedules.got(ctx, msg.optString("id"))

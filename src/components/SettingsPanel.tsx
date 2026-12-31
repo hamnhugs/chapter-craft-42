@@ -18,6 +18,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { useTheme } from "@/context/ThemeContext";
 import { openPricing } from "@/components/PricingDialog";
+import { OPEN_ACCESS } from "@/lib/openAccess";
 import { openSetup } from "@/lib/setupNav";
 import { replayOnboarding } from "@/lib/onboarding";
 import PromptLibrary from "@/components/PromptLibrary";
@@ -1373,7 +1374,7 @@ const SettingsPanel: React.FC = () => {
                     />
                   </Row>
                 )}
-                {wakePhrase && wakeAnywhere && wakeBackground && (
+                {wakePhrase && wakeAnywhere && wakeBackground && !nativeInfo().store && (
                   <Row
                     id="wake-assistant"
                     label="Listen again after a restart"
@@ -1391,13 +1392,15 @@ const SettingsPanel: React.FC = () => {
                   <Row
                     id="app-update"
                     label="App updates"
-                    description={nativeInfo().updates
+                    description={nativeInfo().store
+                      ? `Version ${nativeInfo().version}. New versions come from the Play Store.`
+                      : nativeInfo().updates
                       ? `Version ${nativeInfo().version}. New versions install by themselves on Wi-Fi.`
                       : `Version ${nativeInfo().version || "unknown"} can't update itself. Get the newest app once and it will from then on.`}
                   >
-                    <Button size="sm" variant="outline" onClick={() => nativeInfo().updates ? checkForAppUpdate() : window.open(APP_DOWNLOAD_URL, "_blank")}>
+                    {!nativeInfo().store && <Button size="sm" variant="outline" onClick={() => nativeInfo().updates ? checkForAppUpdate() : window.open(APP_DOWNLOAD_URL, "_blank")}>
                       {nativeInfo().updates ? "Check now" : "Get it"}
-                    </Button>
+                    </Button>}
                   </Row>
                 </Group>
               )}
@@ -1661,9 +1664,11 @@ const SettingsPanel: React.FC = () => {
           {active === "account" && (
             <Group>
               <Row id="plan" label={user?.email || "Signed in"} description={<span className="capitalize">{isPaid ? `${plan} plan` : "Free plan"}</span>}>
-                <Button size="sm" variant={isPaid ? "outline" : "default"} onClick={() => openPricing()}>
-                  {isPaid ? "Manage plan" : "Upgrade"}
-                </Button>
+                {!OPEN_ACCESS && !nativeInfo().store && (
+                  <Button size="sm" variant={isPaid ? "outline" : "default"} onClick={() => openPricing()}>
+                    {isPaid ? "Manage plan" : "Upgrade"}
+                  </Button>
+                )}
               </Row>
               <Row id="setup" label="Setup helper" description="Three quick steps: sign in, choose a model, add a book.">
                 <Button size="sm" variant="outline" onClick={() => openSetup()}>Run</Button>

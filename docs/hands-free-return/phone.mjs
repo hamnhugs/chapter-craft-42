@@ -1,6 +1,6 @@
 // The same question on a REAL phone over USB: leave the app mid-conversation,
 // come back, is Chat where it was? Uses the side-by-side test app
-// (gradlew assembleDebug -PsideBySide -PstartUrl=http://localhost:8098/), never
+// (gradlew assembleFullDebug -PsideBySide -PstartUrl=http://localhost:8098/), never
 // the real one. Silent: speech goes in and out as messages. ~50 s.
 //   node docs/hands-free-return/phone.mjs <local build dir> <shots dir>
 import { execFileSync } from "node:child_process";

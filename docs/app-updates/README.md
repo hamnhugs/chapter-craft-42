@@ -18,7 +18,7 @@ Raise `versionCode` and `versionName` in `android/app/build.gradle`, merge, push
 
 Serve a `latest.json` (`tag_name`, `assets[] {name, size, browser_download_url}`) and the newer apk on port 8787, then build both:
 
-    ./gradlew assembleDebug -Pabi=x86_64 -PupdateFeed=http://10.0.2.2:8787/latest.json
-    ./gradlew assembleDebug -Pabi=x86_64 -PupdateFeed=... -PasVersion=4.7.0 -PasCode=11
+    ./gradlew assembleFullDebug -Pabi=x86_64 -PupdateFeed=http://10.0.2.2:8787/latest.json
+    ./gradlew assembleFullDebug -Pabi=x86_64 -PupdateFeed=... -PasVersion=4.7.0 -PasCode=11
 
 Run the emulator with `-gpu host`; `swiftshader_indirect` crashes when the app opens its page. Leave a minute between two silent installs.

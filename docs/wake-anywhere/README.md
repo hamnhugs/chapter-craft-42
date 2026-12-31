@@ -71,7 +71,7 @@ Real rooms and voices will be worse. Battery use has not been measured.
    VITE_SUPABASE_PUBLISHABLE_KEY=test npx vite build --outDir <site>`
 2. Serve it: `node docs/wake-anywhere/server.mjs <site>`
 3. Start an emulator with `-grpc 8554 -port 5580`.
-4. In `android/`: `gradle assembleDebug -Pabi=x86_64 -PstartUrl=http://localhost:8098/`,
+4. In `android/`: `gradle assembleFullDebug -Pabi=x86_64 -PstartUrl=http://localhost:8098/`,
    then install the APK.
 5. `audio.py` needs `grpcio`, plus `emulator_controller_pb2*.py` generated from
    the emulator's `lib/emulator_controller.proto`, on `PYTHONPATH`.

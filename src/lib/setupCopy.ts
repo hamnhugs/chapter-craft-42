@@ -38,6 +38,8 @@ export const SETUP = {
     slow: "Still waking up. Hang on…",
     moneyTitle: "This one costs money.",
     moneyBody: "Add a few dollars. Then come back. I will see it and go on.",
+    /** The Play Store version may not send people off to pay. */
+    moneyStore: "Your account has no money in it. The free one works now.",
     addMoney: "Add money",
     useFree: "Use a free one",
     failed: "That one did not wake up. Try another.",

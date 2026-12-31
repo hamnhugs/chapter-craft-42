@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { nativeInfo } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { useChatSettings } from "@/hooks/useChatSettings";
@@ -304,7 +305,7 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
           Every model Chat can use, with its price, release date and place in OpenRouter's weekly ranking.
         </DialogPrimitive.Description>
         {apiKey ? (
-          <button type="button" className="mp-account" data-low={low || undefined} onClick={topUp} title="Add credit in a small window">
+          <button type="button" className="mp-account" data-low={low || undefined} onClick={nativeInfo().store ? undefined : topUp} title={nativeInfo().store ? undefined : "Add credit in a small window"}>
             {account?.balance !== null && account?.balance !== undefined
               ? <><b>{account.balance < 0 ? `-${usd(-account.balance)}` : usd(Math.floor(account.balance * 100) / 100)}</b> left <span>· Add credit</span></>
               : accountError ? "OpenRouter didn't answer" : <>OpenRouter connected <span>· Add credit</span></>}
