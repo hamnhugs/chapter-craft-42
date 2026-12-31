@@ -3,6 +3,7 @@
  * for the first time while Character voices is on. The listener taps through
  * the voices, each one reading the character's own line, until one fits.
  */
+import { trackAudio } from "@/lib/appAudio";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Volume2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -70,7 +71,7 @@ const CastVoicePrompt: React.FC<CastVoicePromptProps> = ({ member, line, voices,
       if (wantRef.current !== voiceId) return;
       setLoading(null);
     }
-    const a = audioRef.current ?? (audioRef.current = new Audio());
+    const a = audioRef.current ?? (audioRef.current = trackAudio(new Audio()));
     a.src = url;
     a.play().catch(() => { /* a tap will replay it */ });
   };

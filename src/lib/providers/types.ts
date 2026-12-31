@@ -3,7 +3,7 @@
 // pipeline in ChatContext owns the conversation (tool loop, sentence cap,
 // persistence) and only ever sees the normalized vocabulary below.
 
-export type ProviderId = "openrouter" | "nvidia" | "gemini";
+export type ProviderId = "openrouter" | "nvidia" | "gemini" | "starter";
 
 export type FinishReason =
   | "stop"
@@ -24,7 +24,14 @@ export type ChatStreamEvent =
       id?: string;
       name?: string;
       argsDelta?: string;
+      /** Provider fields that must ride back UNCHANGED on this call when its
+       *  result is sent (Gemini's thought signature: without it Gemini 3 and
+       *  later answer the next request with a 400). */
+      extra?: Record<string, unknown>;
     }
+  /** Structured reasoning blocks (OpenRouter), to be sent back unmodified on
+   *  the assistant message that made the tool calls. Never displayed. */
+  | { type: "reasoning_details"; details: unknown[] }
   | { type: "finish"; reason: FinishReason; native?: string }
   /** What the provider billed for this request, when it says. Arrives once,
    *  usually on the final chunk. */
@@ -95,7 +102,7 @@ export interface ChatStreamRequest {
    *  tool the request doesn't carry) but the model must answer in prose this
    *  round. Used for the forced answer round after the tool-iteration budget
    *  is spent; default "auto". Ignored when `tools` is omitted. */
-  toolChoice?: "auto" | "none";
+  toolChoice?: "auto" | "none" | { type: "function"; function: { name: string } };
   signal?: AbortSignal;
   /** Provider-specific request extras (e.g. NVIDIA's chat_template_kwargs). */
   extraBody?: Record<string, unknown>;

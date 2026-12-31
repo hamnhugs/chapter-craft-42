@@ -177,3 +177,11 @@ Not run: an Inworld voice end to end (so no real recording has been made or
 played), character colours with a real cast, the wake lock on a phone, an HTML
 book in hands-free, and playback with the phone locked. Recordings do not
 follow the listener to another device.
+
+Follow-up the same night, after hands-free "exited" on a real Android phone:
+the screen lock is now asked for again whenever the phone takes it back and on
+a 20-second heartbeat (`useWakeLock`), a refusal is said in a toast (Battery
+Saver is the usual cause), and hands-free no longer stops to ask which voice a
+new character should have. The cause on that phone was not confirmed. No
+video-playback fallback was built: whether Chrome keeps the screen on for a
+silent video could not be sourced.

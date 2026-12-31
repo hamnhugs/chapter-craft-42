@@ -85,6 +85,9 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // fallback for everything said less plainly, and it folds into no existing
 // verb: open_view only LOOKS, and nothing else touches the mic. One object
 // (the voice session), one intent, a description that names no sibling.
+// Since then (+0): change_modes took its slot. The user asked that Chat turn
+// hands-free ON too, and work the other switches of the conversation; one verb
+// with a field per switch, not a verb per switch.
 //
 // +1 (the calendar): calendar. The user asked to manage their calendar from
 // the chat. The calendar is Equilibrium, a separate app, and nothing here
@@ -109,7 +112,36 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // (off_covered_unlinked in toolAvailability.ts), so for everyone else the
 // roster is the size it was. It folds into nothing: no other verb leaves the
 // app for money records.
-const ROSTER_BUDGET = 89;
+//
+// +1 (reading activity): library_activity. The user asked Chat which of four
+// books they had opened and for how long, and it could not say. It folds into
+// no sibling: list_books' definition is pinned by the E2 certification, so it
+// could carry the numbers but never say so, and a whole library of them would
+// pass the 24,000-character result cap. One object (the reading log), one intent.
+//
+// +1 (wormholes): search_by_meaning. "Which of my books disagree with this?"
+// has no words to search for, so search_book_text (exact words, and the
+// loaded books first) can't answer it, and folding it in would give one verb
+// two meanings of "match". On the roster only once Bookworm has read the
+// library on this device (off_library_unread), so for everyone else the
+// roster is the size it was.
+//
+// +1 (the phone): phone. The user asked that Bookworm control his Android
+// phone. ONE action-enum verb for fourteen actions, the calendar's shape for
+// the calendar's reason, and on the roster only inside the Android app
+// (off_phone_app), so in every browser the roster is the size it was.
+//
+// +1 (phone programs): phone_program. The user asked to describe a program once
+// and run it by name. Its steps are nested data with their own rules (repeat,
+// if, wait), which as one more action of `phone` would put fields on that verb
+// that mean nothing to the other seventeen. On the roster only inside the
+// Android app, 4.4 or newer (off_phone_programs).
+//
+// +1 (the screen): phone_screen. The user asked for Bookworm to use other apps
+// for them, like an agent on a laptop. One verb: a task goes to a loop of its
+// own (lib/phone/screenAgent.ts) and its many small actions never reach this
+// roster. Withheld outside the Android app, 4.5 or newer (off_phone_screen).
+const ROSTER_BUDGET = 94;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

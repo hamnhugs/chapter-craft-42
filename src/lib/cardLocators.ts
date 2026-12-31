@@ -37,6 +37,11 @@ export interface CardLocator {
   /** Approximate page, derived from the chapter's page range at write time.
    *  Display only. */
   page: number;
+  /** What the page is called when that isn't its file page: the number
+   *  printed on it (lib/bookPages.ts). Absent ⇒ call it `page`. */
+  page_label?: string;
+  /** `page` was found in the book's own page text, not estimated. */
+  page_checked?: boolean;
   /** 8..160 chars of the passage — UNTRUSTED (book/OCR/model supplied);
    *  every prompt/tool door sanitizes and fences it on read. */
   quote: string;
@@ -144,6 +149,8 @@ export function parseLocators(raw: unknown): CardLocator[] {
       char_end: end,
       page: typeof o.page === "number" && Number.isFinite(o.page) ? Math.floor(o.page) : 0,
       quote: quote.slice(0, QUOTE_MAX),
+      ...(str("page_label", 12) ? { page_label: str("page_label", 12) } : {}),
+      ...(o.page_checked === true ? { page_checked: true } : {}),
       ...(str("stance", STANCE_MAX) ? { stance: str("stance", STANCE_MAX) } : {}),
       ...(str("book_id", 64) ? { book_id: str("book_id", 64) } : {}),
       ...(str("book_title", NAME_MAX) ? { book_title: str("book_title", NAME_MAX) } : {}),

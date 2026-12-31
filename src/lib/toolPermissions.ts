@@ -84,6 +84,9 @@ export const TOOL_PERMISSION: Record<string, string> = {
   // here for the same reason; delete_program destroys the only copy of a
   // program's source, so it too gets its own off switch on top of the opt-in.
   delete_program: "delete_program",
+  phone: "phone",
+  phone_program: "phone_program",
+  phone_screen: "phone_screen",
 };
 
 /** Permissions enforced INSIDE an executor branch rather than at the tool
@@ -191,6 +194,14 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     group: "Calendar",
     items: [
       { id: "change_calendar", label: "Change your calendar", description: "Allow the AI to add, change, move and delete tasks, time blocks and goals in your linked Equilibrium calendar, and to mark tasks started, done or missed. With this off it can still look. Deleting asks you first." },
+    ],
+  },
+  {
+    group: "Your phone",
+    items: [
+      { id: "phone", label: "Act on your phone", description: "In the Android app, let the AI open apps, set timers and alarms, show directions, control sound and the flashlight, and walk you through steps. It acts when you ask. Anything that came from a book or a page shows a card first. It never calls or texts by itself: you press the button." },
+      { id: "phone_program", label: "Write programs for your phone", description: "Let the AI write programs that run on your phone, made of the same actions. You see every step and save it yourself. Turning this off stops new ones; the ones you saved still run." },
+      { id: "phone_screen", label: "Use your phone's screen", description: "Let the AI tap, type and read inside your other apps, once you have turned on screen control in Android. It starts when you say so, and asks before it posts, sends or deletes anything, unless you turn on auto mode. It always asks before spending money, and never touches banks or passwords." },
     ],
   },
   {

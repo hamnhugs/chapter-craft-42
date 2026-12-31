@@ -198,6 +198,18 @@ describe("mergeLineRects", () => {
     expect(merged).toHaveLength(2);
     expect(merged[0]).toMatchObject({ left: 0, top: 0, width: 72 });
   });
+
+  it("reads rects whose sides are prototype getters, as a DOMRect's are", () => {
+    class GetterRect {
+      constructor(private l: number, private t: number, private w: number, private h: number) {}
+      get left() { return this.l; }
+      get top() { return this.t; }
+      get width() { return this.w; }
+      get height() { return this.h; }
+    }
+    const merged = mergeLineRects([new GetterRect(10, 20, 30, 12)]);
+    expect(merged).toEqual([{ left: 10, top: 20, width: 30, height: 12 }]);
+  });
 });
 
 describe("TextMap.boundaryOffset", () => {

@@ -8,12 +8,8 @@ inside notebooks.
 
 ### What a new user sees
 
-1. **Setup helper, three screens** (`SetupWizard.tsx`). Bookworm says hello and
-   lists the three things it takes to get going; the second screen connects an
-   AI (the only real setup there is); the third sends them to the Library to
-   add a first book. It was four screens and toured the tabs; the tab tour is
-   gone and the model picker folded into the AI screen as an optional
-   disclosure.
+1. **The walkthrough** (`SetupWizard.tsx`). Rebuilt 2026-12-25; see
+   [docs/walkthrough](../walkthrough/README.md).
 2. **Getting-started ring** in the top bar (`onboarding/GettingStarted.tsx`).
    Four steps: connect an AI, add a book, ask Counsel, open a notebook. Each
    ticks itself off from what the user has really done and is a button that

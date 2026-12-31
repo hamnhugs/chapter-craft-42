@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { toast } from "sonner";
 import { approveTool, toolFingerprint } from "@/lib/toolFoundry";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { AUTO_APPROVE, autoApproveOn } from "@/lib/foundryAuto";
 import { RUN_TOOL } from "@/lib/toolAvailability";
 import { supabase } from "@/integrations/supabase/client";
 import type { ToolProposal } from "@/lib/chatTools";
@@ -84,7 +85,7 @@ const ToolApprovalCard: React.FC<{ proposal: ToolProposal }> = ({ proposal }) =>
   const extras = proposal as ToolProposal & ProposalExtras;
   const report = extras.conformance;
 
-  const onApprove = async () => {
+  const onApprove = async (always = false) => {
     setState("approving");
     try {
       // Re-fetch the fingerprint at click time: approve_tool recomputes and
@@ -108,6 +109,7 @@ const ToolApprovalCard: React.FC<{ proposal: ToolProposal }> = ({ proposal }) =>
       // blank the user's keys and saved models to grant one switch. Unreachable
       // in practice (a proposal only exists after a chat turn, which needs a
       // loaded key), so the fallback is simply to name the switch instead.
+      if (always && settingsLoaded) setChatToolPermission(AUTO_APPROVE, true);
       let granted = false;
       if (!runOn && settingsLoaded) {
         try {
@@ -215,9 +217,14 @@ const ToolApprovalCard: React.FC<{ proposal: ToolProposal }> = ({ proposal }) =>
       )}
       {state === "pending" && (
         <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={onApprove} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold">
+          <button onClick={() => void onApprove()} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold">
             Approve — let the AI run this
           </button>
+          {settingsLoaded && !autoApproveOn(chatToolPermissions) && (
+            <button onClick={() => void onApprove(true)} className="px-3 py-1.5 rounded-lg border border-primary/60 text-primary text-xs font-bold">
+              Approve, and stop asking
+            </button>
+          )}
           <button onClick={onReject} className="px-3 py-1.5 rounded-lg bg-surface-container-highest text-on-surface-variant text-xs font-bold hover:text-destructive">
             Discard
           </button>

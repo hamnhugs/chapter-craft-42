@@ -44,7 +44,10 @@
 <script>
 (function () {
   var KEY = "cc-native-signin";
-  var PKG = "io.github.hamnhugs.twa";
+  // The two versions of the app, by name only: nothing in an address can send
+  // the tokens anywhere else. The store one asks with &app=store.
+  var APPS = { full: "io.github.hamnhugs.twa", store: "com.bookwormstudio.app" };
+  var APP_KEY = "cc-native-signin-app";
   var PROJECT = "lovp_7838ra1s2j8h7rnfha4x1ryt5h";
   var here = location.pathname;
   var query = new URLSearchParams(location.search);
@@ -59,7 +62,7 @@
     var bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     var state = Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
-    try { sessionStorage.setItem(KEY, state); } catch (e) { /* the state check below is skipped */ }
+    try { sessionStorage.setItem(KEY, state); sessionStorage.setItem(APP_KEY, query.get("app") === "store" ? "store" : "full"); } catch (e) { /* the state check below is skipped */ }
     var params = new URLSearchParams({
       project_id: PROJECT,
       provider: "google",
@@ -74,8 +77,8 @@
   var access = frag.get("access_token");
   var refresh = frag.get("refresh_token");
   var error = frag.get("error_description") || frag.get("error");
-  var expected = null;
-  try { expected = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (e) { /* no-op */ }
+  var expected = null, app = null;
+  try { expected = sessionStorage.getItem(KEY); app = sessionStorage.getItem(APP_KEY); sessionStorage.removeItem(KEY); } catch (e) { /* no-op */ }
   // Tokens out of the address bar and this tab's history.
   history.replaceState(null, "", here);
 
@@ -88,7 +91,7 @@
   }
 
   var link = document.getElementById("back");
-  link.href = "intent://signin#Intent;scheme=bookworm;package=" + PKG +
+  link.href = "intent://signin#Intent;scheme=bookworm;package=" + (app === "store" ? APPS.store : APPS.full) +
     ";S.access_token=" + encodeURIComponent(access) +
     ";S.refresh_token=" + encodeURIComponent(refresh) + ";end";
   link.hidden = false;

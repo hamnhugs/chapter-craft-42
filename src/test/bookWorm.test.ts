@@ -1,3 +1,4 @@
+import { voicePrefs } from "@/lib/voicePrefs";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { resolve } from "path";
@@ -1031,15 +1032,18 @@ describe("it shows up on the pocket screen too", () => {
   it("can be switched off in Settings, and defaults ON", () => {
     // The pocket screen shipped before it was a setting, so an absent key has
     // to read as enabled or every existing user silently loses the guard.
-    expect(SETTINGS).toContain('const POCKET_SCREEN_KEY = "hands_free_pocket_screen"');
-    expect(SETTINGS).toContain('localStorage.getItem(POCKET_SCREEN_KEY) !== "false"');
-    expect(SETTINGS).toContain("localStorage.setItem(POCKET_SCREEN_KEY, String(pocketScreen))");
+    localStorage.removeItem("hands_free_pocket_screen");
+    window.dispatchEvent(new Event("storage"));
+    expect(voicePrefs.get().pocket).toBe(true);
+    voicePrefs.set("pocket", false);
+    expect(localStorage.getItem("hands_free_pocket_screen")).toBe("false");
+    voicePrefs.set("pocket", true);
     expect(SETTINGS).toContain('label="Pocket screen"');
-    expect(SETTINGS).toContain('<Switch checked={pocketScreen} onCheckedChange={setPocketScreen} aria-label="Pocket screen" />');
+    expect(SETTINGS).toContain('<Switch checked={pocketScreen} onCheckedChange={(on) => voicePrefs.set("pocket", on)} aria-label="Pocket screen" />');
   });
 
   it("is gated on that setting where it mounts", () => {
-    expect(PANEL).toContain('localStorage.getItem("hands_free_pocket_screen") !== "false"');
+    expect(PANEL).toContain("const pocketScreenEnabled = useVoicePrefs().pocket;");
     expect(PANEL).toContain("active={handsFree.active && pocketScreenEnabled}");
   });
 

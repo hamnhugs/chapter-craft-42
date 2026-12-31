@@ -15,7 +15,7 @@
 // `window.SpeechRecognition` at module load must see them.
 //
 // Protocol: JSON strings both ways, `{ type, ...fields }`. Page → app:
-// hello, wake-enable, handsfree-start, handsfree-stop, handsfree-state,
+// hello, wake-enable, assistant-settings, update-check, handsfree-start, handsfree-stop, handsfree-state,
 // listen, listen-stop, tts-speak, tts-stop, signin-google. App → page: info,
 // wake, handsfree-stop, listen-start, speech-start, final, listen-end,
 // listen-error, tts-start, tts-boundary, tts-end, tts-error, session, notice.
@@ -59,8 +59,10 @@ function dispatch(msg: NativeMsg): void {
 }
 
 // ── Wake phrase ("activate hands free mode") ────────────────────────────────
-// Opt-in: it keeps the mic open whenever the app is on screen. The phrase is
-// spotted on the phone (sherpa-onnx keyword spotter) — no audio leaves it.
+// Opt-in: it keeps the mic open while it listens. By default that is always —
+// screen off, another app in front, the app closed — or, if the person prefers,
+// only while the app is on screen. The phrase is spotted on the phone
+// (sherpa-onnx keyword spotter) — no audio leaves it.
 
 export const WAKE_PHRASE_KEY = "hands_free_wake_phrase";
 export const WAKE_PHRASE_EVENT = "cc-wake-phrase";
@@ -69,14 +71,53 @@ export function wakePhraseEnabled(): boolean {
   try { return localStorage.getItem(WAKE_PHRASE_KEY) === "true"; } catch { return false; }
 }
 
+const WAKE_BACKGROUND_KEY = "hands_free_wake_background";
+
+/** Listen with the screen off or the app closed too? Yes, unless turned off. */
+export function wakeBackgroundEnabled(): boolean {
+  try { return localStorage.getItem(WAKE_BACKGROUND_KEY) !== "false"; } catch { return true; }
+}
+
+/** `ask` marks a tap in Settings, where Android may show its battery dialog. */
+function sendWake(ask: boolean): void {
+  sendNative({ type: "wake-enable", enabled: wakePhraseEnabled(), background: wakeBackgroundEnabled(), ask });
+}
+
 export function setWakePhraseEnabled(on: boolean): void {
   try { localStorage.setItem(WAKE_PHRASE_KEY, String(on)); } catch { /* private mode */ }
-  sendNative({ type: "wake-enable", enabled: on });
+  sendWake(on);
 }
+
+export function setWakeBackgroundEnabled(on: boolean): void {
+  try { localStorage.setItem(WAKE_BACKGROUND_KEY, String(on)); } catch { /* private mode */ }
+  sendWake(on);
+}
+
+// What the installed app can do: older ones only listen while on screen. `store`
+// is the Play Store version, which Google updates (docs/play-store/README.md).
+let shellInfo: { background: boolean; assistant: boolean; updates: boolean; store: boolean; version: string } = { background: false, assistant: false, updates: false, store: false, version: "" };
+export const nativeInfo = () => shellInfo;
+
+/** Android's own screen for choosing the assistant app. */
+export const openAssistantSettings = () => sendNative({ type: "assistant-settings" });
+
+/** The app looks for a newer version of itself and answers with a notice. */
+export const checkForAppUpdate = () => sendNative({ type: "update-check" });
+/** Always the newest app, whatever its version. */
+export const APP_DOWNLOAD_URL = "https://github.com/hamnhugs/chapter-craft-42/releases/latest/download/app-release.apk";
 
 // The phrase can be heard on any tab, but hands-free lives in Chat, which may
 // not be mounted yet. The request waits here until Chat takes it.
 let pendingWake = false;
+/** A program's home-screen icon was tapped. The app says so right after
+ *  "hello", long before React is there to listen, so it waits here. */
+export const PROGRAM_ICON_EVENT = "bookworm-program-icon";
+let pendingProgram: string | null = null;
+export function takePendingProgram(): string | null {
+  const was = pendingProgram;
+  pendingProgram = null;
+  return was;
+}
 
 /** Chat calls this on mount and on WAKE_PHRASE_EVENT: true once per wake. */
 export function takePendingWake(): boolean {
@@ -149,14 +190,26 @@ if (isNativeShell) {
 
   installNativeSpeech({ send: sendNative, on: onNative });
 
-  onNative("info", () => {
-    // The app restarts its own state with each page load; tell it ours.
-    sendNative({ type: "wake-enable", enabled: wakePhraseEnabled() });
+  onNative("info", (msg) => {
+    shellInfo = { background: msg.wakeBackground === true, assistant: msg.assistant === true, updates: msg.updates === true, store: msg.store === true, version: String(msg.version ?? "").split("-")[0] };
+    // The app remembers the setting: it may have been killed before our copy
+    // was saved, or been told Stop while no page was there. Older apps, and a
+    // new install, don't know it yet, so they are told ours.
+    try {
+      if (typeof msg.wakeOn === "boolean") localStorage.setItem(WAKE_PHRASE_KEY, String(msg.wakeOn));
+      if (typeof msg.wakeBackgroundOn === "boolean") localStorage.setItem(WAKE_BACKGROUND_KEY, String(msg.wakeBackgroundOn));
+    } catch { /* private mode */ }
+    sendWake(false);
   });
 
   onNative("wake", () => {
     pendingWake = true;
     window.dispatchEvent(new Event(WAKE_PHRASE_EVENT));
+  });
+
+  onNative("program-run", (msg) => {
+    pendingProgram = String(msg.program ?? "");
+    window.dispatchEvent(new Event(PROGRAM_ICON_EVENT));
   });
 
   onNative("session", (msg) => {

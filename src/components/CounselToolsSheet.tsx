@@ -2,6 +2,7 @@ import React from "react";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Loader2 } from "lucide-react";
 import PromptSwitcher from "@/components/PromptSwitcher";
+import { PATIENCE_LABEL, nextPatience, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 
 /**
  * Chat's tool sheet — every control that used to live in the composer's
@@ -61,6 +62,10 @@ export interface CounselToolsSheetProps {
   webSearchBusy: boolean;
   webSearchDisabled: boolean;
   onWebSearch: () => void;
+
+  /** Which model answers; opens the picker. */
+  modelLabel: string;
+  onChooseModel: () => void;
 
   /** Prompt + session */
   onManagePrompts: () => void;
@@ -135,6 +140,7 @@ const sym = (name: string, filled?: boolean) => (
 );
 
 const CounselToolsSheet: React.FC<CounselToolsSheetProps> = (p) => {
+  const { patience } = useVoicePrefs();
   /** Close the sheet, then run the action — a sheet left open over a dialog or
    *  a settings tab is a second thing to dismiss. Toggles keep it open so the
    *  new state is visible where it was changed. */
@@ -209,6 +215,12 @@ const CounselToolsSheet: React.FC<CounselToolsSheetProps> = (p) => {
 
         <Group title="Modes">
           <Row
+            icon={sym("neurology")}
+            label="Model"
+            detail={`${p.modelLabel}. Compare prices and rankings`}
+            onClick={andClose(p.onChooseModel)}
+          />
+          <Row
             icon={sym(p.deepResearchAllowed ? "science" : "lock", p.deepResearch && p.deepResearchAllowed)}
             label="Deep Research"
             detail={p.deepResearchAllowed ? "Longer, source-backed answers" : "A Pro feature"}
@@ -223,6 +235,13 @@ const CounselToolsSheet: React.FC<CounselToolsSheetProps> = (p) => {
             state={p.autoReadReplies ? "ON" : "OFF"}
             active={p.autoReadReplies}
             onClick={p.onToggleReadAloud}
+          />
+          <Row
+            icon={sym("hourglass_top")}
+            label="When I pause"
+            detail="How long hands-free waits before it sends"
+            state={PATIENCE_LABEL[patience]}
+            onClick={() => voicePrefs.set("patience", nextPatience(patience))}
           />
           {/* Hands-free is deliberately NOT here. Starting a spoken
               conversation is a reach-without-looking action, so it lives on

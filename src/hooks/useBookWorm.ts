@@ -76,7 +76,7 @@ const NEXT_LEVEL: Record<WormLevel, WormLevel> = { lively: "calm", calm: "hidden
  *  often something plays, the shorter it has to be. */
 const CHEER_GAP_MS = 20_000;
 
-function readLevel(): WormLevel {
+export function readWormLevel(): WormLevel {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
     if (v === "0") return "hidden";
@@ -97,7 +97,7 @@ function readLevel(): WormLevel {
 
 export function useBookWorm(sig: BookWormSignals): BookWormWiring {
   const ref = useRef<BookWormHandle>(null);
-  const [level, setLevelState] = useState<WormLevel>(readLevel);
+  const [level, setLevelState] = useState<WormLevel>(readWormLevel);
   const enabled = level !== "hidden";
   const [mood, setMood] = useState<Mood>("idle");
   /** Bumped on a pet purely to re-run the mood ladder — a worm that has just

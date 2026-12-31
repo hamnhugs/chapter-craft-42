@@ -15,6 +15,7 @@
  * Word callbacks are imperative (no React state per word); the UI subscribes
  * to coarse `status` changes only.
  */
+import { sourceOffset } from "@/lib/spokenPages";
 import {
   alignTimings,
   buildReadChunks,
@@ -450,7 +451,7 @@ export class ReadAlongPlayer {
     u.onboundary = (e) => {
       if (gen !== this.generation || (e.name && e.name !== "word")) return;
       this.boundarySeen = true;
-      this.emitWord(wordAtOffset(this.words, chunk.offset + e.charIndex, chunk.first, chunk.last));
+      this.emitWord(wordAtOffset(this.words, chunk.offset + sourceOffset(chunk.edits ?? [], e.charIndex), chunk.first, chunk.last));
     };
     u.onend = () => {
       if (gen !== this.generation) return;

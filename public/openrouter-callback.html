@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>OpenRouter connected</title>
+<!--
+  Where OpenRouter's sign-in window lands (src/lib/openrouterAuth.ts,
+  "Connecting without leaving the page"). It passes the one-time code to the
+  Bookworm tab that asked and closes. If no tab answers, it shows the code to
+  copy. The code cannot be used without the secret that tab is holding.
+-->
+<style>
+  :root { color-scheme: dark; --bg: #0d0b26; --fg: #f4f0ff; --muted: #c3bde0; --accent: #ffc94d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+         background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 420px; text-align: center; }
+  h1 { font-size: 1.35rem; margin: 0 0 8px; }
+  p { color: var(--muted); margin: 0 0 20px; }
+  code { display: block; padding: 12px; margin-bottom: 12px; border-radius: 12px; background: #17143a; color: var(--fg);
+         overflow-wrap: anywhere; user-select: all; font-size: .9rem; }
+  button { width: 100%; padding: 14px 18px; border: 0; border-radius: 14px; background: var(--accent); color: #0d0b26;
+           font: inherit; font-weight: 700; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title" aria-live="polite">Connecting…</h1>
+  <p id="msg">One moment.</p>
+  <div id="manual" hidden>
+    <code id="code"></code>
+    <button id="copy" type="button">Copy the code</button>
+  </div>
+</main>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var code = q.get("code"), state = q.get("state"), error = q.get("error_description") || q.get("error");
+  var $ = function (id) { return document.getElementById(id); };
+  function show(t, m) { $("title").textContent = t; $("msg").textContent = m; }
+  history.replaceState(null, "", location.pathname); // the code out of the address bar
+
+  if (error || !code) { show("Not connected", (error ? error + ". " : "") + "Close this window and try again from Bookworm."); return; }
+
+  var done = false;
+  var ch = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("bookworm-openrouter");
+  if (ch) {
+    ch.onmessage = function (e) {
+      if (!e.data || e.data.type !== "ack" || e.data.state !== state) return;
+      done = true;
+      $("manual").hidden = true;
+      show("OpenRouter is connected", "You can close this window. Bookworm is ready behind it.");
+      setTimeout(function () { window.close(); }, 700);
+    };
+    ch.postMessage({ type: "code", code: code, state: state });
+  }
+  setTimeout(function () {
+    if (done) return;
+    show("One last step", "Copy this code, go back to Bookworm and paste it in. It works once, for ten minutes.");
+    $("code").textContent = code;
+    $("manual").hidden = false;
+    $("copy").onclick = function () {
+      navigator.clipboard.writeText(code).then(
+        function () { $("copy").textContent = "Copied. Go back to Bookworm"; },
+        function () { getSelection().selectAllChildren($("code")); $("copy").textContent = "Press and hold the code to copy it"; });
+    };
+  }, ch ? 2000 : 0);
+})();
+</script>
+</body>
+</html>

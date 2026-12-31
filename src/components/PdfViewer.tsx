@@ -1,10 +1,12 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import { READER_TURN_EVENT } from "@/lib/voiceNav";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { useApp } from "@/context/AppContext";
 import { renderCover } from "@/lib/bookIntake";
 import { Chapter } from "@/types/library";
+import ReaderWorm from "@/components/wormholes/ReaderWorm";
 import ReaderContents from "@/components/ReaderContents";
 import CaptureQuoteDialog from "@/components/CaptureQuoteDialog";
 import HighlightActions, { type ReaderAction } from "@/components/HighlightActions";
@@ -33,8 +35,13 @@ import { usePinchZoom } from "@/hooks/usePinchZoom";
 import { useReaderFocus } from "@/hooks/useReaderFocus";
 import { loadLastPage, saveLastPage, useReaderPrefs } from "@/hooks/useReaderPrefs";
 import { READER_GO_TO_PAGE } from "@/lib/openPassage";
+import { locateQuote, pageSearchOrder, pdfItemsText, takePendingLocate } from "@/lib/locatePassage";
+import { HighlightOverlay } from "@/lib/highlightOverlay";
+import { buildTextMap, paintHighlight } from "@/lib/readAlongDom";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { useReadingTimer } from "@/hooks/useReadingTimer";
 import { useReaderHighlights, type HighlightHit } from "@/hooks/useReaderHighlights";
+import { pdfPageSource, type PageSource } from "@/lib/bookPages";
 
 // The worker built with the app. This line used to name a copy on unpkg, which
 // never took effect: bookStructure.ts set the local one after it at startup
@@ -151,6 +158,14 @@ const PdfViewer: React.FC = () => {
   const phone = useMediaQuery(PHONE_QUERY);
   const { focused, enter: enterFocus, exit: exitFocus, toggle: toggleFocus } = useReaderFocus();
   useWakeLock(focused || readStatus === "playing");
+  useReadingTimer({
+    bookId: activeBookId,
+    ready: isHtmlBook ? !!htmlContent : numPages > 0,
+    page: isHtmlBook ? null : currentPage,
+    listening: readStatus === "playing",
+    frame: iframeRef,
+    frameVersion: textVersion,
+  });
 
   // ── Highlights: saved marks with their own glow, made from selections ───
   const [highlightHit, setHighlightHit] = useState<HighlightHit | null>(null);
@@ -180,7 +195,9 @@ const PdfViewer: React.FC = () => {
     if (!book) return;
     const quote = quoteText.length > 1200 ? `${quoteText.slice(0, 1200)}…` : quoteText;
     const source = `— from “${book.title || "Untitled"}”${page ? `, p. ${page}` : ""}`;
-    const text = `${quote.split("\n").map((line) => `> ${line}`).join("\n")}\n${source}\n\n`;
+    sendToComposer(`${quote.split("\n").map((line) => `> ${line}`).join("\n")}\n${source}\n\n`);
+  };
+  const sendToComposer = (text: string) => {
     // The composer picks this up whether or not it's mounted right now.
     try {
       const draft = sessionStorage.getItem("counsel_draft") || "";
@@ -240,6 +257,11 @@ const PdfViewer: React.FC = () => {
     setChapterRange({ from: null, to: null });
     setSelectedChapterId(null);
     setContentsOpen(false);
+    setLocateTarget(null);
+    setGlow(null);
+    setPassageZoom(null);
+    setFoundPill(null);
+    pageNamesRef.current = null;
     setFileUrl("");
     setHtmlContent("");
   }, [activeBookId]);
@@ -298,7 +320,79 @@ const PdfViewer: React.FC = () => {
     const b = getActiveBook();
     coverBackfillRef.current = b ? { id: b.id, hasCover: !!b.coverImageUrl } : null;
   }
+  // ── Opened from a note: find the saved words, go there, make them glow ──
+  /** The loaded document and the book it belongs to (fileUrl lags a book switch). */
+  const pdfRef = useRef<{ pdf: PDFDocumentProxy; bookId: string | null } | null>(null);
+  const activeBookIdRef = useRef(activeBookId);
+  activeBookIdRef.current = activeBookId;
+  /** The passage to light once its page's text is on screen. */
+  const [locateTarget, setLocateTarget] = useState<{ page: number | null; quote: string; key: number } | null>(null);
+  /** The passage lit now: repainted whenever the page re-renders (a zoom
+   *  change redraws the text layer), until the reader turns the page. */
+  const [glow, setGlow] = useState<{ page: number; quote: string; key: number; at: number } | null>(null);
+  /** A phone's fitted page makes book text ~8px. Opening a passage zooms in
+   *  to reading size for that visit only — the saved zoom is untouched. */
+  const [passageZoom, setPassageZoom] = useState<number | null>(null);
+  /** "Found on p. 23" — the beat that says the app went straight to it. */
+  const [foundPill, setFoundPill] = useState<{ label: string; key: number } | null>(null);
+  /** Page names (printed numbers / PDF labels) for the open document. */
+  const pageNamesRef = useRef<PageSource | null>(null);
+  const [pageName, setPageName] = useState<string | null>(null);
+  const readableZoomRef = useRef<(fontPt: number, columnPt: number) => number | null>(() => null);
+  /** The text column's left edge (PDF points) on the page being visited. */
+  const columnLeftRef = useRef(0);
+
+  /** Bumped per jump: a newer tap cancels an older one still searching. */
+  const locateGenRef = useRef(0);
+  const startLocate = useCallback(async (page: number, quote: string) => {
+    const key = Date.now();
+    const gen = ++locateGenRef.current;
+    if (isHtmlBook) { setLocateTarget({ page: null, quote, key }); return; }
+    const doc = pdfRef.current?.pdf;
+    if (!doc) return;
+    setCurrentPage(Math.min(Math.max(1, page), doc.numPages));
+    // The note's page is estimated from the chapter's page range: read the
+    // nearby pages' text (no rendering) and go to the one that has the words.
+    // Nearest pages first, then outward through the whole book: a page
+    // number from Chat or a printed index can be well off the file's page
+    // (front matter, a converted EPUB), and the words are what count.
+    let found: number | null = null;
+    let looked = 0;
+    let slowToast: string | number | null = null;
+    for (const n of pageSearchOrder(page, doc.numPages, Math.min(doc.numPages, 3000))) {
+      if (++looked === 18) slowToast = toast.loading("Looking through the book for those words…");
+      try {
+        const p = await doc.getPage(n);
+        const tc = await p.getTextContent();
+        if (locateQuote(pdfItemsText(tc.items), quote)) { found = n; break; }
+      } catch { /* a page that won't read is skipped */ }
+      // the book changed under us, or a newer jump took over
+      if (pdfRef.current?.pdf !== doc || gen !== locateGenRef.current) { if (slowToast != null) toast.dismiss(slowToast); return; }
+    }
+    if (slowToast != null) toast.dismiss(slowToast);
+    if (found != null) {
+      // Reading size for this passage (phones): from the page's own type size.
+      let zoomTo: number | null = null;
+      try {
+        const pg = await doc.getPage(found);
+        const tc = await pg.getTextContent();
+        const col = textColumn(tc.items, pg.view?.[0] ?? 0);
+        columnLeftRef.current = col ? col.left : 0;
+        zoomTo = col ? readableZoomRef.current(bodyFontSize(tc.items), col.right - col.left) : null;
+      } catch { /* keep the current zoom */ }
+      if (pdfRef.current?.pdf !== doc || gen !== locateGenRef.current) return;
+      setPassageZoom(zoomTo);
+      setCurrentPage(found);
+    }
+    else toast.message(`Opened page ${page}. Couldn't find those exact words in this book.`);
+    setLocateTarget(found != null ? { page: found, quote, key } : null);
+  }, [isHtmlBook]);
+
   const onDocumentLoadSuccess = useCallback((pdf: PDFDocumentProxy) => {
+    pdfRef.current = { pdf, bookId: activeBookIdRef.current ?? null };
+    pageNamesRef.current = pdfPageSource(pdf as any).source;
+    const waiting = takePendingLocate(activeBookIdRef.current);
+    if (waiting) void startLocate(waiting.page, waiting.quote);
     setNumPages(pdf.numPages);
     setCurrentPage((p) => Math.min(Math.max(1, p), pdf.numPages));
     // Measure a page up front so the first render is already fitted.
@@ -311,13 +405,24 @@ const PdfViewer: React.FC = () => {
       coverBackfilled.add(open.id);
       void renderCover(pdf as any).then((blob) => { if (blob) void setBookCover(open.id, blob); });
     }
-  }, [setBookCover]);
+  }, [setBookCover, startLocate]);
 
   const gutter = containerWidth < 640 ? 8 : 32;
   const fitScale = pageWidth > 0 && containerWidth > 0
     ? Math.max(MIN_ZOOM, Math.min(MAX_FIT_ZOOM, (containerWidth - gutter * 2) / pageWidth))
     : 0;
-  const scale = zoom === "fit" ? fitScale : zoom;
+  const scale = passageZoom ?? (zoom === "fit" ? fitScale : zoom);
+  // Body text at ~17 CSS px, never smaller than fitted, only on a narrow
+  // screen and only when it's a real step up (a tablet already reads fine).
+  // The page's margins are cropped first (the text column fills the
+  // screen, so every word of a line stays in view), up to reading size.
+  readableZoomRef.current = (fontPt: number, columnPt: number) => {
+    if (!(fontPt > 0) || !(columnPt > 0) || !(fitScale > 0) || containerWidth >= 640) return null;
+    const fitColumn = (containerWidth - 16) / columnPt;
+    // At least ~14px type; up to 17px while whole lines still fit.
+    const want = Math.min(MAX_ZOOM, Math.max(14 / fontPt, Math.min(17 / fontPt, fitColumn)));
+    return want > fitScale * 1.08 ? Math.floor(want * 100) / 100 : null;
+  };
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
 
@@ -325,21 +430,178 @@ const PdfViewer: React.FC = () => {
     setCurrentPage((p) => (page >= 1 && page <= numPages ? page : p));
   }, [numPages]);
 
+  // "Next page", said to hands-free (lib/voiceNav.ts).
+  useEffect(() => {
+    const onTurn = (e: Event) => {
+      const d = (e as CustomEvent<{ delta?: number; page?: number }>).detail;
+      setCurrentPage((p) => {
+        const to = d?.page ?? p + (d?.delta ?? 0);
+        return to >= 1 && to <= numPages ? to : p;
+      });
+    };
+    window.addEventListener(READER_TURN_EVENT, onTurn);
+    return () => window.removeEventListener(READER_TURN_EVENT, onTurn);
+  }, [numPages]);
+
   // A note's "open page" link (lib/openPassage.ts) for the book already open.
   useEffect(() => {
     const onGo = (e: Event) => {
-      const d = (e as CustomEvent<{ bookId: string; page: number }>).detail;
+      const d = (e as CustomEvent<{ bookId: string; page: number; quote?: string | null }>).detail;
       if (!d || d.bookId !== activeBookId) return;
+      // With words to find: once this book's document is in hand (otherwise
+      // onDocumentLoadSuccess / the HTML load picks the passage up).
+      if (d.quote) {
+        const ready = isHtmlBook ? !!htmlContent : pdfRef.current?.bookId === d.bookId;
+        if (ready) {
+          const waiting = takePendingLocate(d.bookId);
+          if (waiting) { void startLocate(waiting.page, waiting.quote); return; }
+        }
+      }
       // Before the document loads numPages is 0; onDocumentLoadSuccess clamps.
       setCurrentPage((p) => (d.page >= 1 && (numPages === 0 || d.page <= numPages) ? d.page : p));
     };
     window.addEventListener(READER_GO_TO_PAGE, onGo);
     return () => window.removeEventListener(READER_GO_TO_PAGE, onGo);
-  }, [activeBookId, numPages]);
+  }, [activeBookId, numPages, isHtmlBook, htmlContent, startLocate]);
+
+  // HTML books: the passage waits for the book's document to load.
+  useEffect(() => {
+    if (!isHtmlBook || !htmlContent) return;
+    const waiting = takePendingLocate(activeBookId);
+    if (waiting) void startLocate(waiting.page, waiting.quote);
+  }, [isHtmlBook, htmlContent, activeBookId, startLocate]);
+
+  // Paint the passage once its text is on screen, scroll to it, let it fade.
+  const locateOverlayRef = useRef<HighlightOverlay | null>(null);
+  const locateTriesRef = useRef<{ key: number; versions: Set<number> }>({ key: 0, versions: new Set() });
+  useEffect(() => {
+    if (!locateTarget) return;
+    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduced ? "auto" : "smooth";
+    if (locateTarget.page == null) {
+      const doc = iframeRef.current?.contentDocument;
+      if (!doc?.body || !doc.body.textContent) return; // wait for the iframe (textVersion)
+      const map = buildTextMap(doc.body);
+      const at = locateQuote(map.text, locateTarget.quote);
+      const range = at ? map.rangeFor(at.start, at.end) : null;
+      setLocateTarget(null);
+      if (!range) { toast.message("Couldn't spot the exact words in this book."); return; }
+      const css = "background-color:hsl(var(--primary, 45 100% 60%) / 0.35);text-decoration:underline 2px currentColor;";
+      paintHighlight(doc, "locate-passage", range, css, 1);
+      (range.startContainer.parentElement)?.scrollIntoView({ block: "center", behavior });
+      const t = window.setTimeout(() => paintHighlight(doc, "locate-passage", null, css, 1), 6000);
+      return () => window.clearTimeout(t);
+    }
+    if (currentPage !== locateTarget.page) return;
+    const host = pageHostRef.current;
+    const root = host?.querySelector(".textLayer, .react-pdf__Page__textContent");
+    if (!host || !root || !root.textContent) return; // wait for the text layer (textVersion)
+    const map = buildTextMap(root);
+    const at = locateQuote(map.text, locateTarget.quote);
+    const range = at ? map.rangeFor(at.start, at.end) : null;
+    if (!range) {
+      // Right after a page turn the old page's text layer is still up: wait
+      // for the next one to render, and give up after two that miss.
+      const tried = locateTriesRef.current;
+      if (tried.key !== locateTarget.key) { tried.key = locateTarget.key; tried.versions.clear(); }
+      tried.versions.add(textVersion);
+      if (tried.versions.size >= 2) setLocateTarget(null);
+      return;
+    }
+    setLocateTarget(null);
+    setGlow({ page: locateTarget.page, quote: locateTarget.quote, key: locateTarget.key, at: Date.now() });
+    const names = pageNamesRef.current;
+    const pillKey = locateTarget.key;
+    const showPill = (label: string) => setFoundPill({ label, key: pillKey });
+    if (names) void names.label(locateTarget.page).then((l) => showPill(l || String(locateTarget.page))).catch(() => showPill(String(locateTarget.page)));
+    else showPill(String(locateTarget.page));
+  }, [locateTarget, currentPage, textVersion]);
+
+  // The lit passage: drawn as highlighter strokes over the canvas, redrawn
+  // after every text-layer render (so a zoom change keeps it in place), and
+  // brought to the middle of the screen while the jump is fresh.
+  useEffect(() => {
+    if (!glow || currentPage !== glow.page) return;
+    const host = pageHostRef.current;
+    const root = host?.querySelector(".textLayer, .react-pdf__Page__textContent");
+    if (!host || !root || !root.textContent) return;
+    const map = buildTextMap(root);
+    const at = locateQuote(map.text, glow.quote);
+    const range = at ? map.rangeFor(at.start, at.end) : null;
+    if (!range) return; // the previous page's (or scale's) text layer is still up
+    locateOverlayRef.current?.destroy();
+    const overlay = new HighlightOverlay(host, "locate-hl");
+    locateOverlayRef.current = overlay;
+    overlay.render([{ id: "locate", range }]);
+    host.querySelectorAll<HTMLElement>(".locate-hl").forEach((el, i) => el.style.setProperty("--i", String(i)));
+    if (Date.now() - glow.at < 2500) {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const box = overlay.firstBox();
+      const scroller = containerRef.current;
+      if (box && scroller) {
+        // Middle of the screen vertically; across, the column's left edge
+        // (zoomed) or centred on the words (fitted).
+        const sr = scroller.getBoundingClientRect();
+        const br = box.getBoundingClientRect();
+        const hr = host.getBoundingClientRect();
+        const top = scroller.scrollTop + (br.top - sr.top) - (scroller.clientHeight - br.height) / 2;
+        const boxLeft = scroller.scrollLeft + (br.left - sr.left);
+        const colLeft = scroller.scrollLeft + (hr.left - sr.left) + columnLeftRef.current * scale - 8;
+        // Zoomed: the column's edge when the highlighted line fits from
+        // there, else the first highlighted word at the left edge.
+        const left = passageZoom
+          ? (boxLeft + br.width - colLeft <= scroller.clientWidth ? colLeft : boxLeft - 12)
+          : boxLeft - (scroller.clientWidth - br.width) / 2;
+        scroller.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior: reduced ? "auto" : "smooth" });
+      }
+    }
+  }, [glow, currentPage, textVersion, scale, passageZoom]);
+  // The marks belong to the page they were found on; turning the page ends
+  // the visit (and its reading zoom).
+  useEffect(() => {
+    if (glow && currentPage !== glow.page) { setGlow(null); setPassageZoom(null); }
+  }, [currentPage, glow]);
+  useEffect(() => () => { locateOverlayRef.current?.destroy(); locateOverlayRef.current = null; }, [currentPage, activeBookId]);
+  useEffect(() => {
+    if (!foundPill) return;
+    const t = window.setTimeout(() => setFoundPill((p) => (p?.key === foundPill.key ? null : p)), 2800);
+    return () => window.clearTimeout(t);
+  }, [foundPill]);
+  // The page's own name, when the book prints one that differs.
+  useEffect(() => {
+    setPageName(null);
+    const names = pageNamesRef.current;
+    if (!names || !numPages) return;
+    let live = true;
+    void names.label(currentPage).then((l) => { if (live) setPageName(l && l !== String(currentPage) ? l : null); }).catch(() => {});
+    return () => { live = false; };
+  }, [currentPage, numPages]);
+
+  /** For the worm: the open page's words, once the document is in hand. */
+  const wormPageText = useMemo(() => {
+    if (!isPdfBook || !numPages) return null;
+    return async (n: number) => {
+      const doc = pdfRef.current?.pdf;
+      if (!doc) return "";
+      return pdfItemsText((await (await doc.getPage(n)).getTextContent()).items);
+    };
+  }, [isPdfBook, numPages, activeBookId]);
+  /** The words a wormhole starts from, lit without moving the page. */
+  const showWormWords = useCallback((quote: string | null) => {
+    setGlow((g) => {
+      if (quote) return { page: currentPage, quote, key: Date.now(), at: 0 };
+      if (g?.at !== 0) return g;
+      locateOverlayRef.current?.destroy();
+      locateOverlayRef.current = null;
+      return null;
+    });
+  }, [currentPage]);
+
   const goToNextPage = useCallback(() => setCurrentPage((p) => (p < numPages ? p + 1 : p)), [numPages]);
   const goToPrevPage = useCallback(() => setCurrentPage((p) => (p > 1 ? p - 1 : p)), []);
   const changeZoom = (delta: number) => {
     const base = scale || 1;
+    setPassageZoom(null);
     setZoom(Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base + delta)) * 100) / 100);
   };
 
@@ -362,7 +624,7 @@ const PdfViewer: React.FC = () => {
     getScale: () => scaleRef.current,
     min: MIN_ZOOM,
     max: MAX_ZOOM,
-    onZoom: setZoom,
+    onZoom: (z) => { setPassageZoom(null); setZoom(z); },
   });
 
   // ── Keyboard: ←/→ turn pages, Space/PageDown read on, F full screen ─────
@@ -607,7 +869,7 @@ const PdfViewer: React.FC = () => {
       </button>
       <button
         type="button"
-        onClick={() => setZoom("fit")}
+        onClick={() => { setPassageZoom(null); setZoom("fit"); }}
         className={`min-w-[3.5rem] h-11 px-1 rounded-full font-label text-sm font-bold ${focusRing} ${zoom === "fit" ? "text-primary" : "text-foreground"}`}
         title="Fit the page to the width"
         aria-label={zoom === "fit" ? "Fitted to width" : `Zoom ${Math.round(scale * 100)}%. Press to fit the page to the width.`}
@@ -629,12 +891,12 @@ const PdfViewer: React.FC = () => {
       <DropdownMenuTrigger asChild>
         {compact ? (
           <button type="button" className={slot} disabled={!numPages} aria-label={`Page ${currentPage} of ${numPages}. Go to a page.`}>
-            <span className="font-headline font-bold text-sm leading-[22px] text-primary tabular-nums whitespace-nowrap">{currentPage} / {numPages || "…"}</span>
+            <span className="font-headline font-bold text-sm leading-[22px] text-primary tabular-nums whitespace-nowrap">{pageName ? `p. ${pageName}` : `${currentPage} / ${numPages || "…"}`}</span>
             <span className={slotLabel}>Page</span>
           </button>
         ) : (
           <button type="button" className={`${slotWide} px-2`} disabled={!numPages} title="Go to a page" aria-label={`Page ${currentPage} of ${numPages}. Go to a page.`}>
-            <span className="font-headline font-bold text-base text-primary italic tabular-nums whitespace-nowrap">Page {currentPage} of {numPages || "…"}</span>
+            <span className="font-headline font-bold text-base text-primary italic tabular-nums whitespace-nowrap">{pageName ? `Page ${pageName} (${currentPage} of ${numPages || "…"})` : `Page ${currentPage} of ${numPages || "…"}`}</span>
           </button>
         )}
       </DropdownMenuTrigger>
@@ -749,6 +1011,7 @@ const PdfViewer: React.FC = () => {
       mode={isHtmlBook ? "html" : "pdf"}
       bookId={book.id}
       bookTitle={book.title}
+      chapters={book.chapters}
       pageHostRef={pageHostRef}
       scrollRef={containerRef}
       iframeRef={iframeRef}
@@ -895,7 +1158,7 @@ const PdfViewer: React.FC = () => {
     <div
       ref={setRootEl}
       className={overlay ? "fixed inset-0 z-40 flex flex-col bg-background" : "relative flex flex-col h-full animate-fade-in"}
-      style={overlay ? { height: "100dvh" } : undefined}
+      style={overlay ? { top: "var(--cc-hf-h)", height: "calc(100dvh - var(--cc-hf-h))" } : undefined}
       data-reader-focus={focused || undefined}
     >
       {/* The bar with a mouse: one row above the page. */}
@@ -952,6 +1215,12 @@ const PdfViewer: React.FC = () => {
         </div>
       ) : (
         <div className="relative flex-1 min-h-0 flex">
+          {foundPill && (
+            <div key={foundPill.key} role="status" className="found-pill pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground shadow-lg">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden>my_location</span>
+              Found on p. {foundPill.label}
+            </div>
+          )}
           <div
             ref={setContainer}
             className={`flex-1 flex overflow-auto overscroll-contain bg-background scrollbar-thin ${phone ? "py-2" : "py-4 sm:py-6"}`}
@@ -1028,6 +1297,18 @@ const PdfViewer: React.FC = () => {
         </div>
       )}
 
+      {isPdfBook && !hinting && (
+        <ReaderWorm
+          book={book}
+          page={currentPage}
+          pageText={wormPageText}
+          raised={phone && barShown}
+          shy={phone && !barShown}
+          onShowWords={showWormWords}
+          onAsk={sendToComposer}
+        />
+      )}
+
       {/* First time on a phone: where to tap. Shown once. */}
       {hinting && (
         <div
@@ -1092,5 +1373,37 @@ const PdfViewer: React.FC = () => {
     </div>
   );
 };
+
+/** Left and right edges of a page's text (PDF points from the page's left),
+ *  ignoring the odd stray item in the margin. */
+function textColumn(items: ReadonlyArray<object>, x0: number): { left: number; right: number } | null {
+  const lefts: number[] = [], rights: number[] = [];
+  for (const it of items as ReadonlyArray<{ str?: string; transform?: number[]; width?: number }>) {
+    if (!it.str || it.str.trim().length < 2 || !Array.isArray(it.transform)) continue;
+    const x = it.transform[4] - x0;
+    lefts.push(x);
+    rights.push(x + (it.width || 0));
+  }
+  if (lefts.length < 3) return null;
+  lefts.sort((a, b) => a - b);
+  rights.sort((a, b) => a - b);
+  const left = lefts[Math.floor(lefts.length * 0.03)];
+  const right = rights[Math.min(rights.length - 1, Math.ceil(rights.length * 0.97) - 1)];
+  return right - left > 40 ? { left: Math.max(0, left - 4), right: right + 4 } : null;
+}
+
+/** The body text size of a PDF page, in points: the most common glyph
+ *  height among items long enough to be running text. */
+function bodyFontSize(items: ReadonlyArray<object>): number {
+  const sizes = new Map<number, number>();
+  for (const it of items as ReadonlyArray<{ str?: string; transform?: number[] }>) {
+    if (!it.str || it.str.trim().length < 4 || !Array.isArray(it.transform)) continue;
+    const h = Math.round(Math.hypot(it.transform[2], it.transform[3]) * 2) / 2;
+    if (h > 0) sizes.set(h, (sizes.get(h) || 0) + it.str.length);
+  }
+  let best = 0, weight = 0;
+  for (const [h, w] of sizes) if (w > weight) { best = h; weight = w; }
+  return best;
+}
 
 export default PdfViewer;

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { usePlan, type PlanTier } from "@/hooks/usePlan";
 import { OPEN_ACCESS } from "@/lib/openAccess";
+import { nativeInfo } from "@/lib/nativeShell";
 
 // Module-level open/close store so any component (a locked neuron card, the
 // deep-research toggle, an ad) can summon the pricing dialog without prop
@@ -39,7 +40,8 @@ export function openExternal(url: string) {
 }
 
 export function openPricing(reason?: string) {
-  if (OPEN_ACCESS) return;
+  // Google Play does not allow this way of paying inside its version of the app.
+  if (OPEN_ACCESS || nativeInfo().store) return;
   setDialogState({ open: true, reason: reason ?? null });
 }
 
@@ -48,7 +50,7 @@ const REASON_COPY: Record<string, string> = {
   "neuron-locked": "This notebook is locked on the free plan. Upgrade to regain access to all of them.",
   "deep-research": "Deep Research is a Pro feature. Upgrade to unlock it.",
   "auto-structure": "Auto-chapterize is a Pro feature. Upgrade and Bookworm will detect chapters in your books automatically.",
-  "figure-extraction": "Extracting figures with the built-in AI is a Pro feature. Upgrade, or add your own OpenRouter key in Settings → AI Models & Keys to use it free.",
+  "figure-extraction": "Extracting figures with the built-in AI is a Pro feature. Upgrade, or add your own OpenRouter key in Settings → API keys to use it free.",
   "all-neurons": "Letting Chat read all your notebooks at once is a Pro feature. Upgrade to unlock it.",
   "neuron-chains": "Loading several notebooks together and saving saved sets is a Pro feature. Upgrade to unlock it.",
   ad: "Tired of ads? Upgrade and they're gone forever.",

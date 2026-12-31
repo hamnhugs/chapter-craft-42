@@ -16,6 +16,8 @@ import { ChatProviderAdapter, ProviderId } from "./types";
 import { openrouterAdapter } from "./openrouterAdapter";
 import { nvidiaAdapter } from "./nvidiaAdapter";
 import { geminiAdapter } from "./geminiAdapter";
+import { starterAdapter } from "./starterAdapter";
+import { starterUsable } from "@/lib/starter";
 
 interface ProviderRecord {
   id: ProviderId;
@@ -35,10 +37,19 @@ interface ProviderRecord {
   /** True when the provider has a genuinely free tier for chat — used to
    *  suggest an escape when a paid provider refuses. */
   freeChatTier: boolean;
+  /** For a provider with no key of its own: is it ready to answer? */
+  ready?: (keys: { nvidiaKeyLast4?: string }) => boolean;
 }
 
 export const NVIDIA_PREFIX = "nvidia:";
 export const GEMINI_PREFIX = "gemini:";
+/** The free first questions (lib/starter.ts). The part after the colon is a
+ *  name for people: the function alone decides which model answers. */
+export const STARTER_PREFIX = "starter:";
+export const STARTER_MODEL_ID = `${STARTER_PREFIX}Bookworm`;
+
+/** Said wherever a job needs the chat model and none has been picked. */
+export const NO_MODEL_MESSAGE = "Choose a model for Chat first.";
 
 /** Order matters for display only. OpenRouter is last because it is the
  *  bare-id fallback and must be matched by elimination, not by prefix. */
@@ -51,6 +62,17 @@ const PROVIDERS: ProviderRecord[] = [
     keyField: null, // write-only; the relay reads it under RLS
     keyUrl: "https://build.nvidia.com/settings/api-keys",
     freeChatTier: true,
+    ready: (keys) => !!keys.nvidiaKeyLast4,
+  },
+  {
+    id: "starter",
+    prefix: STARTER_PREFIX,
+    label: "Free questions",
+    adapter: starterAdapter,
+    keyField: null,
+    keyUrl: "",
+    freeChatTier: false, // it ends, so it is never offered as the way out
+    ready: () => starterUsable(),
   },
   {
     id: "gemini",
@@ -68,7 +90,9 @@ const PROVIDERS: ProviderRecord[] = [
     adapter: openrouterAdapter,
     keyField: "apiKey",
     keyUrl: "https://openrouter.ai/keys",
-    freeChatTier: false, // needs a ~$10 lifetime top-up before ANY model runs
+    // Free models answer 50 requests a day, or 1,000 once $10 has been added.
+    // Not offered as an escape: it is the one being escaped from.
+    freeChatTier: false,
   },
 ];
 
@@ -118,8 +142,16 @@ export function providerConfigured(
   keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string },
 ): boolean {
   const field = recordById(p).keyField;
-  if (field === null) return !!keys.nvidiaKeyLast4;
+  if (field === null) return recordById(p).ready?.(keys) ?? false;
   return !!keys[field];
+}
+
+/** Is there anything at all that could answer? True with any key saved, or with
+ *  the free questions chosen. */
+export function canAnswer(
+  s: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string; selectedModel?: string },
+): boolean {
+  return !!(s.apiKey || s.geminiApiKey || s.nvidiaKeyLast4) || modelProvider(s.selectedModel || "") === "starter";
 }
 
 /** The key string to send for this provider ("" when the browser holds none). */
@@ -136,8 +168,9 @@ export function freeChatProviders(): ProviderId[] {
   return PROVIDERS.filter((p) => p.freeChatTier).map((p) => p.id);
 }
 
+/** The ones a person can add a model from. */
 export function allProviders(): ProviderId[] {
-  return PROVIDERS.map((p) => p.id);
+  return PROVIDERS.filter((p) => p.id !== "starter").map((p) => p.id);
 }
 
 /** "NVIDIA · deepseek-ai/deepseek-v4-flash" — for <option> labels and any

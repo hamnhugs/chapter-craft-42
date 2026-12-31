@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
-import { CX, poseWorm, REST_PARAMS, VIEW_H, VIEW_W, type Ink, type Shape } from "@/lib/sprite/wormGeometry";
-import { WormAnimator, type Mood } from "@/lib/sprite/wormAnimator";
+import { CX, poseWorm, REST_PARAMS, VIEW_H, VIEW_W, type Ink, type Shape, type WormParams, type WormPose } from "@/lib/sprite/wormGeometry";
+import { WormAnimator, type Mood, type WormSignals } from "@/lib/sprite/wormAnimator";
 import { FX_H, FX_PAD, FX_W, type WormFx, type WormFxEvent, type WormFxFactory } from "@/lib/sprite/wormFx";
 
 /**
@@ -136,6 +136,10 @@ export interface BookWormProps {
   fx?: WormFxFactory | null;
   /** Injected dice for the effect, so the lab can replay a scene. */
   fxRng?: () => number;
+  /** What it stands on can feel it: the live pose each frame, and each beat
+   *  (lib/bar/barFx.ts). Read through a ref; may change freely. */
+  onFrame?: (p: WormParams, pose: WormPose, sig: WormSignals, mood: Mood) => void;
+  onBeat?: (e: WormFxEvent, strength: number) => void;
 }
 
 const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
@@ -150,7 +154,7 @@ function readReduced(): boolean {
 }
 
 const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWorm(
-  { mood, health, voiceSource, onPet, calm = false, size = 64, className, fx, fxRng },
+  { mood, health, voiceSource, onPet, calm = false, size = 64, className, fx, fxRng, onFrame, onBeat },
   ref,
 ) {
   const nodes = useRef<(SVGElement | null)[]>([]);
@@ -162,6 +166,8 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
   const moodRef = useRef(mood);
   const voiceRef = useRef(voiceSource);
   voiceRef.current = voiceSource;
+  const feltRef = useRef({ onFrame, onBeat });
+  feltRef.current = { onFrame, onBeat };
 
   const calmRef = useRef(calm);
   calmRef.current = calm;
@@ -183,6 +189,7 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
     const p = a.step(dt);
     const pose = poseWorm(p);
     paintRef.current(pose.shapes);
+    feltRef.current.onFrame?.(p, pose, a.signals, moodRef.current);
     const e = fxRef.current;
     const c = ctxs.current;
     if (e && c) {
@@ -271,6 +278,7 @@ const BookWorm = React.forwardRef<BookWormHandle, BookWormProps>(function BookWo
   const tell = useCallback((e: WormFxEvent, strength = 1) => {
     if (calmRef.current || readReduced()) return;
     fxRef.current?.event?.(e, strength);
+    feltRef.current.onBeat?.(e, strength);
   }, []);
 
   useImperativeHandle(

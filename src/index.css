@@ -92,6 +92,12 @@
   @media (pointer: fine) {
     html { font-size: 85%; }
   }
+  /* Big monitors: grow back to 100% between 1600 and 2560 wide, so the app
+     isn't small print in the middle of a large screen. The % part keeps the
+     reader's own browser text size in charge. */
+  @media (pointer: fine) and (min-width: 1600px) and (min-height: 800px) {
+    html { font-size: clamp(85%, 60% + 0.25vw, 100%); }
+  }
 
   body {
     @apply bg-background text-foreground font-body antialiased;
@@ -3205,6 +3211,8 @@ html[data-ra-handsfree] [data-mobile-nav] {
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  /* The group blends with the page (see .locate-hl-layer): ink stays black. */
+  mix-blend-mode: multiply;
 }
 .user-hl {
   position: absolute;
@@ -3221,6 +3229,78 @@ html[data-ra-handsfree] [data-mobile-nav] {
 }
 @media (prefers-reduced-motion: reduce) {
   .user-hl-fresh { animation: none; }
+}
+/* ── Opened from a note (lib/locatePassage.ts) ─────────────────────────────
+   The passage a note's location link points to: a theme-coloured glow that
+   pulses twice and fades, so the eye lands on it and it then gets out of the
+   way. Same box-over-canvas method as saved highlights. */
+.locate-hl-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  /* z-index makes the layer its own group, so a blend on the boxes alone
+     only mixes inside it and the yellow covers the ink. Blending the whole
+     layer with the page keeps the print black under the marker. */
+  mix-blend-mode: multiply;
+}
+.locate-hl {
+  position: absolute;
+  border-radius: 3px;
+  /* A real highlighter: warm yellow under the ink (multiply keeps the print
+     black), drawn left to right line by line, then left on — the passage
+     stays marked until the page is turned (docs/found-in-a-book). */
+  mix-blend-mode: multiply;
+  background: hsl(48 100% 55% / 0.85);
+  transform-origin: left center;
+  animation:
+    locate-sweep 420ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(120ms + var(--i, 0) * 110ms) both,
+    locate-ring 1.4s ease-out calc(120ms + var(--i, 0) * 110ms) 1 both;
+}
+@keyframes locate-sweep {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes locate-ring {
+  0% { box-shadow: 0 0 0 0 hsl(48 100% 50% / 0.9); }
+  60% { box-shadow: 0 0 0 7px hsl(48 100% 50% / 0); }
+  100% { box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .locate-hl { animation: none; }
+}
+.found-pill {
+  animation: found-pill 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes found-pill {
+  0% { opacity: 0; transform: translate(-50%, -10px) scale(0.9); }
+  10% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+  16% { transform: translate(-50%, 0) scale(1); }
+  85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px) scale(0.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .found-pill { animation: found-pill-calm 2.8s linear both; }
+  @keyframes found-pill-calm { 0%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+}
+.saved-note-check {
+  animation: saved-note-pop 520ms cubic-bezier(0.3, 1.5, 0.5, 1) 180ms both;
+}
+@keyframes saved-note-pop {
+  from { transform: scale(0.3); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .saved-note-check { animation: none; }
+}
+@media (forced-colors: active) {
+  .locate-hl {
+    forced-color-adjust: none;
+    mix-blend-mode: normal;
+    background: transparent;
+    box-shadow: none;
+    outline: 3px solid Highlight;
+  }
 }
 @media (forced-colors: active) {
   .user-hl {
@@ -3319,4 +3399,423 @@ html[data-ra-handsfree] [data-mobile-nav] {
 }
 @media (max-width: 339.98px) {
   .cc-counsel-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ───────── Chat tables that fit any width (src/lib/responsiveTable.tsx) ─────────
+   .cc-table-wrap measures itself (a container query), not the screen, so a
+   phone, a half-screen tile and a side panel all get the right layout.
+   Wide: a normal table that scrolls sideways inside its own box. Narrow with 3+
+   columns ([data-stack]): one card per row of "Column  value" lines, so nothing
+   sits hidden off-screen. inline-size containment also stops a wide table from
+   widening the chat bubble, and the page, on a phone. */
+.cc-table-wrap {
+  container-type: inline-size;
+  /* containment makes the box report no width of its own, so inside a chat
+     bubble that shrinks to fit its text the table collapsed to a sliver. A
+     definite width asks the bubble for room; max-width keeps it inside. */
+  width: 48rem;
+  max-width: 100%;
+  margin: 0.5rem 0;
+}
+.cc-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  border-radius: 0.75rem;
+}
+.cc-table-scroll:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.cc-table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: hsl(var(--foreground));
+}
+.cc-table th, .cc-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  min-width: 5.5rem;
+}
+.cc-table th {
+  font-weight: 600;
+  white-space: nowrap;
+  color: hsl(var(--on-surface-variant));
+  background: hsl(var(--surface-container-high) / 0.6);
+}
+.cc-table tbody tr { border-top: 1px solid hsl(var(--outline-variant) / 0.25); }
+.cc-table td > :first-child { margin-top: 0; }
+.cc-table td > :last-child { margin-bottom: 0; }
+
+@container (max-width: 34rem) {
+  .cc-table-scroll[data-stack] { border: 0; border-radius: 0; overflow: visible; }
+  .cc-table-scroll[data-stack] > .cc-table, .cc-table-scroll[data-stack] > .cc-table > tbody, .cc-table-scroll[data-stack] > .cc-table > tbody > tr, .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td { display: block; width: auto; min-width: 0; }
+  /* the header row moves into each card's labels; kept for screen readers */
+  .cc-table-scroll[data-stack] > .cc-table > thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr {
+    border: 1px solid hsl(var(--outline-variant) / 0.35);
+    border-radius: 0.75rem;
+    padding: 0.35rem 0;
+    margin-bottom: 0.5rem;
+    background: hsl(var(--surface-container-high) / 0.4);
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr:last-child { margin-bottom: 0; }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 38%) minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 0.3rem 0.85rem;
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: hsl(var(--on-surface-variant));
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:not([data-label]) { display: block; }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:not([data-label])::before { content: none; }
+  /* the first column names the row: the card's title */
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:first-child {
+    display: block;
+    font-weight: 600;
+    font-size: 0.95rem;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.15rem;
+    border-bottom: 1px solid hsl(var(--outline-variant) / 0.25);
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:first-child::before {
+    display: block;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 0.1rem;
+  }
+  .cc-table-scroll[data-stack] > .cc-table > tbody > tr > td:empty::after { content: "—"; opacity: 0.5; }
+}
+
+/* ───────── Rich notes (src/components/rich/RichMarkdown.tsx) ─────────
+   One size container per note: tables, code, formulas and diagrams fit the
+   space the note has (phone, 476px half-tile, side panel, desktop). Prose
+   colours come from the theme tokens, so every theme — light or dark — reads
+   right without prose-invert. docs/rich-notes/README.md. */
+.cc-rich {
+  container-type: inline-size;
+  container-name: note;
+  width: 100%;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: hsl(var(--foreground) / 0.92);
+  overflow-wrap: anywhere;
+}
+/* Tailwind's preflight zeroes margins, list markers and heading sizes and the
+   typography plugin is not registered (see workspace-typography.css), so the
+   structure is restored here, scoped to notes. */
+.cc-rich > * + *, .cc-callout-body > * + *, .cc-rich li > * + * { margin-top: 0.85em; }
+.cc-rich > :first-child { margin-top: 0; }
+.cc-rich :where(h1, h2, h3, h4, h5, h6) {
+  color: hsl(var(--foreground));
+  font-weight: 700; line-height: 1.25;
+  margin-top: 1.5em; margin-bottom: 0.45em;
+  text-wrap: balance; overflow-wrap: break-word; scroll-margin-top: 4rem;
+}
+.cc-rich > :where(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.cc-rich h1 { font-size: 1.45em; }
+.cc-rich h2 { font-size: 1.25em; }
+.cc-rich h3 { font-size: 1.1em; }
+.cc-rich :where(h4, h5, h6) { font-size: 1em; }
+.cc-rich :where(h1, h2, h3, h4, h5, h6) + * { margin-top: 0; }
+.cc-rich strong { color: hsl(var(--foreground)); font-weight: 700; }
+.cc-rich em { font-style: italic; }
+.cc-rich del { opacity: 0.7; }
+.cc-rich a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
+/* "p. 29" that opens the book there (lib/pageLinks.ts). Inline, wraps with
+   the text, and its tap area reaches past the glyphs (WCAG 2.5.8 target
+   spacing) without pushing the lines apart. */
+.cc-page-link {
+  display: inline; position: relative; padding: 0 0.15em; margin: 0 -0.05em;
+  font: inherit; color: hsl(var(--primary)); background: hsl(var(--primary) / 0.1);
+  border-radius: 0.3em; text-decoration: underline dotted 1px; text-underline-offset: 3px;
+  cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+.cc-page-link::after { content: ""; position: absolute; inset: -0.45em -0.2em; }
+.cc-page-link:hover { background: hsl(var(--primary) / 0.18); text-decoration-style: solid; }
+.cc-page-link:active { background: hsl(var(--primary) / 0.26); }
+/* The block spacing rule (.cc-rich li > * + *) must not reach an inline link. */
+.cc-rich .cc-page-link.cc-page-link { margin-block: 0; }
+.cc-page-link:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; }
+.cc-page-link-icon { display: inline-block; width: 1em; font-size: 0.95em; line-height: 1; vertical-align: -0.14em; margin-inline-end: 0.15em; }
+.cc-rich :where(ul) { list-style: disc; padding-inline-start: 1.35em; }
+.cc-rich :where(ol) { list-style: decimal; padding-inline-start: 1.35em; }
+.cc-rich :where(ul ul) { list-style: circle; }
+.cc-rich li::marker { color: hsl(var(--on-surface-variant) / 0.75); }
+.cc-rich li + li { margin-top: 0.3em; }
+.cc-rich :where(li > ul, li > ol) { margin-top: 0.3em; }
+.cc-rich blockquote {
+  border-left: 3px solid hsl(var(--outline-variant) / 0.7);
+  padding-left: 0.9em;
+  color: hsl(var(--foreground) / 0.85);
+  font-style: italic;
+}
+.cc-rich hr { border: 0; border-top: 1px solid hsl(var(--outline-variant) / 0.4); margin: 1.5em 0; }
+.cc-rich :where(pre):not(.cc-code pre):not(.cc-math-src) {
+  overflow-x: auto; padding: 0.75rem; border-radius: 0.6rem;
+  background: hsl(var(--surface-container-high) / 0.5);
+}
+.cc-rich > :last-child { margin-bottom: 0; }
+.cc-rich :where(code):not(pre code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+  padding: 0.1em 0.35em;
+  border-radius: 0.35rem;
+  background: hsl(var(--surface-container-high) / 0.7);
+  font-weight: 500;
+}
+.cc-rich img { max-width: 100%; height: auto; }
+
+/* shared header row for code + diagrams: label left, buttons right — the
+   buttons sit OUTSIDE the scroller so they never cover the text */
+.cc-block-bar {
+  display: flex; align-items: center; gap: 0.25rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  font-size: 0.75rem; line-height: 1.2;
+  color: hsl(var(--on-surface-variant));
+  background: hsl(var(--surface-container-high) / 0.8);
+  border-bottom: 1px solid hsl(var(--outline-variant) / 0.3);
+}
+.cc-block-bar > span:first-child { flex: 1; min-width: 0; text-transform: lowercase; font-family: ui-monospace, monospace; }
+.cc-block-bar button {
+  min-height: 2rem; padding: 0 0.6rem; border-radius: 0.4rem;
+  font-weight: 600; color: hsl(var(--foreground) / 0.85);
+}
+.cc-block-bar button:hover { background: hsl(var(--surface-container-highest, var(--surface-container-high))); }
+.cc-block-bar button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+
+.cc-code {
+  margin: 1em 0;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.cc-code pre {
+  margin: 0; padding: 0.75rem 0.9rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-x: auto; overscroll-behavior-x: contain;
+  background: hsl(var(--surface-container-high) / 0.45);
+  color: hsl(var(--foreground));
+  font-size: 0.8125rem; line-height: 1.55;
+  white-space: pre; overflow-wrap: normal; tab-size: 2;
+  border-radius: 0;
+}
+.cc-code pre.cc-code-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-code pre:focus-visible, .cc-math-display:focus-visible, .cc-diagram-full:focus-visible {
+  outline: 2px solid hsl(var(--ring)); outline-offset: -2px;
+}
+
+/* display math scrolls sideways inside its own box (KaTeX's own advice:
+   overflow auto/hidden, no stray vertical bar) */
+.cc-math-display { overflow: auto hidden; padding: 0.25rem 0; margin: 1em 0; overscroll-behavior-x: contain; }
+.cc-math-display .katex-display { margin: 0; }
+.cc-math-src { white-space: pre-wrap; font-size: 0.85rem; }
+.cc-rich .katex { font-size: 1.08em; }
+
+/* callouts: GitHub's five kinds. Title colour leans toward the text colour
+   so it keeps contrast on light and dark themes alike. */
+.cc-callout {
+  --k: #4493f8;
+  margin: 1em 0; padding: 0.6rem 0.9rem;
+  border-left: 0.25rem solid var(--k);
+  border-radius: 0 0.6rem 0.6rem 0;
+  background: color-mix(in srgb, var(--k) 9%, transparent);
+}
+.cc-callout[data-callout="tip"] { --k: #3fb950; }
+.cc-callout[data-callout="important"] { --k: #ab7df8; }
+.cc-callout[data-callout="warning"] { --k: #d29922; }
+.cc-callout[data-callout="caution"] { --k: #f85149; }
+.cc-rich .cc-callout-title {
+  display: flex; align-items: center; gap: 0.4rem;
+  margin: 0 0 0.25rem; font-weight: 700; font-size: 0.875em;
+  color: color-mix(in srgb, var(--k) 65%, hsl(var(--foreground)));
+}
+.cc-callout-title .material-symbols-outlined { font-size: 1.15em; }
+.cc-callout-body > :first-child { margin-top: 0; }
+.cc-callout-body > :last-child { margin-bottom: 0; }
+
+/* task lists */
+.cc-rich ul.contains-task-list { padding-inline-start: 0.1rem; list-style: none; }
+.cc-rich li.task-list-item { padding-left: 0; display: block; }
+.cc-rich li.task-list-item > p { display: inline; }
+/* drawn by hand: native boxes followed the theme's colour-scheme and came
+   out as dark squares on the light Scriptorium page */
+.cc-task-box {
+  appearance: none; -webkit-appearance: none;
+  display: inline-grid; place-content: center;
+  width: 1.15rem; height: 1.15rem; margin: 0 0.55rem 0 0 !important;
+  vertical-align: -0.2em; cursor: pointer;
+  /* !important: themes force every input's background/border (bookworm-studio) */
+  border: 2px solid hsl(var(--foreground) / 0.55) !important;
+  border-radius: 0.3rem !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.cc-task-box::after {
+  content: ""; width: 0.6rem; height: 0.6rem;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  background: hsl(var(--primary-foreground, var(--background)));
+  transform: scale(0); transition: transform 120ms ease-out;
+}
+.cc-task-box.cc-task-box:checked { background: hsl(var(--primary)) !important; border-color: hsl(var(--primary)) !important; }
+.cc-task-box:checked::after { transform: scale(1); }
+.cc-task-box:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.cc-task-box:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .cc-task-box::after { transition: none; } }
+.cc-rich li.task-list-item:has(> .cc-task-box:checked) { color: hsl(var(--on-surface-variant)); text-decoration: line-through; text-decoration-color: hsl(var(--on-surface-variant) / 0.5); }
+
+/* diagrams: fit the width; Expand opens a zoomable full-screen view */
+.cc-diagram {
+  margin: 1em 0;
+  border: 1px solid hsl(var(--outline-variant) / 0.35);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  display: flex; flex-direction: column-reverse;
+}
+.cc-diagram-art { padding: 0.75rem; display: flex; justify-content: center; background: hsl(var(--background) / 0.4); }
+.cc-diagram-art svg { max-width: 100%; height: auto; }
+.cc-diagram-loading { padding: 1.5rem; text-align: center; font-size: 0.8rem; color: hsl(var(--on-surface-variant)); display: block; }
+.cc-diagram-failed { display: block; padding: 0.5rem 0.75rem; }
+.cc-diagram-note { font-size: 0.8rem; color: hsl(var(--on-surface-variant)); margin: 0 0 0.4rem !important; }
+.cc-diagram-failed pre { margin: 0; overflow-x: auto; font-size: 0.8rem; }
+.cc-diagram-full {
+  flex: 1; min-height: 0; overflow: auto;
+  touch-action: pan-x pan-y pinch-zoom;
+  background: hsl(var(--background));
+  border-radius: 0.5rem;
+}
+.cc-diagram-full svg { width: 100% !important; max-width: none !important; height: auto; }
+.cc-zoom-btn {
+  width: 2.5rem; height: 2.5rem; border-radius: 0.5rem; font-size: 1.2rem; font-weight: 700;
+  background: hsl(var(--surface-container-high)); color: hsl(var(--foreground));
+}
+
+/* footnotes */
+.cc-rich section[data-footnotes] {
+  margin-top: 2em; padding-top: 0.75em;
+  border-top: 1px solid hsl(var(--outline-variant) / 0.35);
+  font-size: 0.875em; color: hsl(var(--on-surface-variant));
+}
+.cc-rich section[data-footnotes] > h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 0.5em; }
+.cc-rich sup a[data-footnote-ref] { padding: 0 0.15em; text-decoration: none; font-weight: 700; }
+.cc-flash { animation: cc-flash 1.2s ease-out; border-radius: 0.3rem; }
+@keyframes cc-flash { from { background: hsl(var(--primary) / 0.3); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .cc-flash { animation: none; } }
+
+/* narrow note: a little tighter, so a 360px phone keeps a readable line */
+@container note (max-width: 30rem) {
+  .cc-rich :where(ul, ol) { padding-inline-start: 1.15em; }
+  .cc-callout { padding: 0.5rem 0.7rem; }
+  .cc-code pre { font-size: 0.78rem; padding: 0.6rem 0.7rem; }
+}
+/* tables in a note fill the note (the chat bubble's 48rem ask is not needed) */
+.cc-rich .cc-table-wrap { width: 100%; }
+
+@media print {
+  .cc-block-bar button { display: none; }
+  .cc-code pre, .cc-math-display { overflow: visible; white-space: pre-wrap; }
+  .cc-code, .cc-callout, .cc-diagram, .cc-table-wrap tr { break-inside: avoid; }
+}
+
+/* Chat bubbles: same blocks as notes, sized to the bubble's own text */
+.cc-rich.cc-rich-chat {
+  container-type: normal;
+  width: auto;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+.cc-rich-chat > * + *, .cc-rich-chat .cc-callout-body > * + * { margin-top: 0.6em; }
+.cc-rich-chat :where(h1, h2, h3, h4, h5, h6) { margin-top: 1.1em; margin-bottom: 0.35em; }
+.cc-rich-chat h1 { font-size: 1.2em; }
+.cc-rich-chat h2 { font-size: 1.12em; }
+.cc-rich-chat h3 { font-size: 1.05em; }
+.cc-rich-chat .cc-code, .cc-rich-chat .cc-callout, .cc-rich-chat .cc-diagram { margin: 0.75em 0; }
+/* a bubble shrinks to its text: the table asks for room (docs/chat-tables.md) */
+.cc-rich.cc-rich-chat .cc-table-wrap { width: 48rem; }
+
+/* Code colours (src/components/rich/highlight.ts, Shiki's CSS-variables
+   theme): drawn from each theme's own palette and pulled toward the text
+   colour, so they keep contrast on light and dark themes alike. */
+.cc-code {
+  --shiki-foreground: hsl(var(--foreground));
+  --shiki-background: transparent;
+  --shiki-token-keyword: color-mix(in srgb, hsl(var(--primary)) 78%, hsl(var(--foreground)));
+  --shiki-token-string: color-mix(in srgb, #3fb950 62%, hsl(var(--foreground)));
+  --shiki-token-string-expression: var(--shiki-token-string);
+  --shiki-token-constant: color-mix(in srgb, #d29922 66%, hsl(var(--foreground)));
+  --shiki-token-function: color-mix(in srgb, #4493f8 66%, hsl(var(--foreground)));
+  --shiki-token-parameter: color-mix(in srgb, #f0883e 55%, hsl(var(--foreground)));
+  --shiki-token-comment: hsl(var(--on-surface-variant) / 0.85);
+  --shiki-token-punctuation: hsl(var(--foreground) / 0.75);
+  --shiki-token-link: hsl(var(--primary));
+}
+
+
+/* ── Screen fit (docs/screen-fit/README.md) ────────────────────────────────
+   Icons are words until the icon font arrives ("psychology"), wide enough to
+   run over their labels and push a phone screen sideways. Until main.tsx says
+   the font is in, each one is an empty box of its final size. */
+:root:not(.cc-icons-ready) .material-symbols-outlined:not(button) {
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Popups: an unbroken link or name wraps rather than widening its box. */
+.cc-dialog, .cc-sheet, .cc-menu { overflow-wrap: break-word; }
+
+/* Very short windows (a phone sideways with its keyboard up, 400% zoom): a
+   pinned header and footer leave a slot too thin to use between them, so the
+   popup scrolls as one piece instead. */
+@media (max-height: 359.98px) {
+  .cc-dialog.cc-dialog, .cc-sheet.cc-sheet { overflow-y: auto; }
+  .cc-dialog > *, .cc-sheet > * { flex-shrink: 0; }
+  :is(.cc-dialog, .cc-sheet) > .overflow-y-auto { flex: none; overflow: visible; max-height: none; }
+}
+@media (max-height: 479.98px) {
+  .cc-card-menu.cc-card-menu { max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
+}
+
+/* A settings row lays itself out by its own width, not the window's: beside
+   the section list it has far less room than the window suggests. */
+.cc-set-row { container: setrow / inline-size; }
+.cc-set-line { display: flex; flex-direction: column; gap: 0.5rem; }
+.cc-set-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; }
+.cc-set-controls > select { max-width: 100%; }
+@container setrow (min-width: 30rem) {
+  .cc-set-line { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; }
+  .cc-set-controls { flex: none; justify-content: flex-end; max-width: 60%; }
+}
+
+/* YouTube importer (VideoTranscript): sized by the dialog it sits in. */
+.cc-yt { container: yt / inline-size; }
+.cc-yt-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
+.cc-yt-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+/* Status colours lean on the theme's own ink, so they read on light and dark. */
+.cc-yt-done { color: color-mix(in oklab, #22c55e 55%, hsl(var(--foreground))); }
+.cc-yt-failed { color: color-mix(in oklab, #ef4444 60%, hsl(var(--foreground))); }
+.cc-yt-wait { color: color-mix(in oklab, #eab308 50%, hsl(var(--foreground))); }
+@container yt (min-width: 26rem) {
+  .cc-yt-form { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* Touch: no button smaller than 24x24 (WCAG 2.2, 2.5.8), whatever its icon or
+   text measures. Links inside a sentence are exempt and stay on the line.
+   :where() so any size a component sets itself still wins. */
+@media (hover: none) {
+  :where(button:not(.underline), [role="button"]) { min-width: 24px; min-height: 24px; }
 }

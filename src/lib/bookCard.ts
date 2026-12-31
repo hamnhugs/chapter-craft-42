@@ -13,6 +13,8 @@
  */
 
 import type { BookDocument } from "@/types/library";
+import type { BookActivity } from "@/lib/readingLog";
+import { bookUse, type BookUse } from "@/lib/bookUse";
 
 export type TierId = "leaflet" | "volume" | "tome" | "opus";
 
@@ -89,16 +91,24 @@ export function readTimeLabel(pageCount: number): string | null {
   return `${Math.round(minutes / 60)}h`;
 }
 
-export type CardSort = "recent" | "name" | "tier" | "level";
+export type CardSort = "recent" | "name" | "tier" | "level" | "used";
 
 export interface CardEntry {
   book: BookDocument;
   tier: Tier;
   level: CardLevel;
+  /** From the reading log; absent where a card is drawn without one. */
+  activity?: BookActivity;
+  use?: BookUse;
 }
 
-export function toCard(book: BookDocument, lastPage: number): CardEntry {
-  return { book, tier: tierOf(book.pageCount), level: levelOf(book.pageCount, lastPage) };
+/** `lastPage` is what this device remembers; the log may know of a page
+ *  reached on another one. */
+export function toCard(book: BookDocument, lastPage: number, log?: { activity: BookActivity; since: number }): CardEntry {
+  const page = lastPage > 1 ? lastPage : Math.max(lastPage, log?.activity.lastPage ?? 0);
+  const card: CardEntry = { book, tier: tierOf(book.pageCount), level: levelOf(book.pageCount, page) };
+  if (!log) return card;
+  return { ...card, activity: log.activity, use: bookUse(log.activity, { addedAt: book.addedAt, since: log.since, lastPage: page }) };
 }
 
 export function sortCards(cards: CardEntry[], by: CardSort): CardEntry[] {
@@ -109,6 +119,8 @@ export function sortCards(cards: CardEntry[], by: CardSort): CardEntry[] {
       return out.sort(byName);
     case "tier":
       return out.sort((a, b) => b.tier.rank - a.tier.rank || b.book.pageCount - a.book.pageCount || byName(a, b));
+    case "used":
+      return out.sort((a, b) => (b.use?.lastUsedAt ?? 0) - (a.use?.lastUsedAt ?? 0) || b.book.addedAt - a.book.addedAt);
     case "level":
       return out.sort((a, b) => b.level.level - a.level.level || b.level.pct - a.level.pct || byName(a, b));
     default:

@@ -2,6 +2,9 @@ import { lazyFresh, lazyFreshPreload, refreshOnReturn, whenIdle } from "@/lib/la
 import React, { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
 import ChatPanel from "@/components/ChatPanel";
+import HandsFreeStrip from "@/components/HandsFreeStrip";
+import { VoiceProvider } from "@/context/VoiceContext";
+import ModesBridge from "@/components/ModesBridge";
 import WikiQuickSwitcher from "@/components/WikiQuickSwitcher";
 import WorkspaceFilingPrompt from "@/components/WorkspaceFilingPrompt";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
@@ -10,16 +13,19 @@ import StripeBar from "@/components/fruit-stripe/StripeBar";
 import HeaderArt from "@/components/themes/HeaderArt";
 import PricingDialog, { PlanBadgeButton } from "@/components/PricingDialog";
 import SetupWizard from "@/components/SetupWizard";
+import { useModelPicker } from "@/lib/modelPickerNav";
 import AdBanner from "@/components/ads/AdBanner";
 import AdInterstitial from "@/components/ads/AdInterstitial";
 import WelcomeGate from "@/components/WelcomeGate";
 import WormCoach from "@/components/onboarding/WormCoach";
 import GettingStarted from "@/components/onboarding/GettingStarted";
 import LoadNeuronDialog from "@/components/LoadNeuronDialog";
+import ChapterQuiz from "@/components/ChapterQuiz";
 import ChainDialog from "@/components/ChainDialog";
 import { useTheme } from "@/context/ThemeContext";
 import { useVisitTracker } from "@/hooks/useVisitTracker";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import LibraryReader from "@/components/wormholes/LibraryReader";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
 import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
 import { isNativeShell, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
@@ -64,6 +70,7 @@ const AdminPanel = lazyFresh(() => import("@/components/AdminPanel"));
 // Settings: visited rarely (a small minority of users ever change settings —
 // Nielsen's "power of defaults"), so its chunk shouldn't weigh down startup.
 const SettingsPanel = lazyFresh(() => import("@/components/SettingsPanel"));
+const ModelPicker = lazyFresh(() => import("@/components/model-picker/ModelPicker"));
 
 // Navigation — the arena shell.
 //
@@ -150,8 +157,9 @@ const ArenaDock: React.FC<{
   );
 };
 
-const Index: React.FC = () => {
+const Shell: React.FC = () => {
   const { activeTab, setActiveTab, activeWiki, activeWikis } = useApp();
+  const modelPicker = useModelPicker();
   const { isAdmin } = useIsAdmin();
   useAutoSleepCycle();
   // One "Notebooks" destination: it lights up for the list and for an open
@@ -160,8 +168,8 @@ const Index: React.FC = () => {
   const { themeId } = useTheme();
   const isFruitStripe = themeId === "fruit-stripe";
   useVisitTracker();
-  // "Activate hands free mode", heard on any tab (Android app only): hands-free
-  // lives in Chat, so go there — Chat starts the session when it mounts.
+  // "Activate hands free mode", heard on any tab (Android app only): go to
+  // Chat, where the conversation is. VoiceProvider starts the session.
   useEffect(() => {
     if (!isNativeShell) return;
     const onWake = () => setActiveTab("chat");
@@ -249,6 +257,7 @@ const Index: React.FC = () => {
       </header>
       {isFruitStripe && <StripeBar thickness={4} />}
       <AdBanner />
+      <HandsFreeStrip />
 
       {/* The page. `cc-dock-clearance` pads it by the dock's real height plus
           the home-indicator inset (styles/arena.css) — a flat padding once
@@ -293,16 +302,29 @@ const Index: React.FC = () => {
       <ArenaDock activeTab={dockActiveTab} onSelect={setActiveTab} />
       <WikiQuickSwitcher />
       <WorkspaceFilingPrompt />
+      <ChapterQuiz />
       <LoadNeuronDialog />
       <ChainDialog />
       <PricingDialog />
       <WelcomeGate />
       <SetupWizard />
+      {modelPicker.open && (
+        <React.Suspense fallback={null}><ModelPicker onOpenSettings={() => setActiveTab("settings")} /></React.Suspense>
+      )}
       {/* Bookworm explains each tab the first time it is opened. */}
       <WormCoach />
+      <LibraryReader />
       <AdInterstitial />
     </div>
   );
 };
+
+/** Voice wraps the whole shell, so hands-free outlives any one tab. */
+const Index: React.FC = () => (
+  <VoiceProvider>
+    <ModesBridge />
+    <Shell />
+  </VoiceProvider>
+);
 
 export default Index;

@@ -175,6 +175,9 @@ export const openrouterAdapter: ChatProviderAdapter = {
       if (typeof delta?.reasoning === "string" && delta.reasoning) {
         yield { type: "reasoning", delta: delta.reasoning };
       }
+      if (Array.isArray(delta?.reasoning_details) && delta.reasoning_details.length > 0) {
+        yield { type: "reasoning_details", details: delta.reasoning_details };
+      }
       if (delta?.content) {
         yield { type: "text", delta: delta.content };
       }

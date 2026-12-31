@@ -1,0 +1,39 @@
+/* The model chip in Chat's top corner. Its own file: the chip ships with Chat,
+   the picker (model-picker.css) only when it is opened. When the model
+   changes, the new name arrives by the room's own law. */
+.cc-counsel-toprow .cc-counsel-px { padding-inline: 0; }
+
+.mp-chip {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  max-width: min(15rem, 46vw); min-height: 1.75rem;
+  padding: 0.125rem 0.375rem 0.125rem 0.625rem;
+  border: 1px solid hsl(var(--outline-variant)); border-radius: 999px;
+  background: hsl(var(--surface-container-high)); color: hsl(var(--foreground));
+  font: 600 0.75rem/1.2 var(--font-body);
+  touch-action: manipulation;
+  transition: border-color 0.18s, transform 0.12s;
+}
+/* 44px to a thumb, 28px to the eye. */
+.mp-chip::after { content: ""; position: absolute; inset: -8px 0; }
+.mp-chip:hover { border-color: hsl(var(--ring)); }
+.mp-chip:active { transform: scale(0.97); }
+.mp-chip:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.mp-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-chip-off { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 2px solid hsl(var(--destructive)); }
+
+[data-theme="desolate-lab"] .mp-chip, [data-theme="dexters-lab"] .mp-chip { border-radius: 2px; font-family: var(--font-label); }
+[data-theme="fruit-stripe"] .mp-chip { border-width: 1.5px; box-shadow: 1.5px 1.5px 0 hsl(var(--foreground)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="bookworm-studio"] .mp-chip-name { animation: mp-strike 0.6s linear both; }
+  [data-theme="aurora"] .mp-chip-name { animation: mp-condense 0.7s ease-out both; }
+  [data-theme="dexters-lab"] .mp-chip-name { animation: mp-scan 0.45s steps(14) both; }
+  [data-theme="fruit-stripe"] .mp-chip-name { animation: mp-slap 0.4s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+  [data-theme="desolate-lab"] .mp-chip-name { animation: mp-scan 0.6s steps(10) both; }
+  [data-theme="scriptorium"] .mp-chip-name { animation: mp-scan 0.8s ease-out both; }
+}
+@keyframes mp-strike { 0%, 12%, 26%, 48% { opacity: 0.15; } 8%, 18%, 42%, 60%, 100% { opacity: 1; } 60% { text-shadow: 0 0 10px #ff3d9a; } 100% { text-shadow: 0 0 0 transparent; } }
+@keyframes mp-condense { from { opacity: 0; filter: blur(6px); } }
+@keyframes mp-scan { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -1px 0 0); } }
+@keyframes mp-slap { from { opacity: 0; transform: scale(1.5) rotate(-6deg); } }

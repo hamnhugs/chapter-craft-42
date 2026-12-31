@@ -6,25 +6,28 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
-import { SafeMarkdown } from "@/lib/markdownSafety";
+import { getMemoryMode, MEMORY_MODE_EVENT, setMemoryMode } from "@/lib/knowledgeApi";
+import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
+import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
-import { resolvePocketCaption } from "@/lib/sprite/pocketCaption";
 import { LensImageFrame, MemoryChips } from "@/components/MemoryLensStrip";
 import ToolApprovalCard from "@/components/ToolApprovalCard";
 import ProgramApprovalCard from "@/components/ProgramApprovalCard";
 import { Loader2, BookmarkPlus } from "lucide-react";
+import { holdReloads } from "@/lib/lazyFresh";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { isToolBlocked } from "@/lib/leanMode";
 import { TOOL_PERMISSION } from "@/lib/toolPermissions";
 import { usePlan } from "@/hooks/usePlan";
+import ReportReply from "@/components/ReportReply";
 import { openPricing } from "@/components/PricingDialog";
-import { useReadAloud } from "@/hooks/useReadAloud";
-import { useHandsFree } from "@/hooks/useHandsFree";
-import { isNativeShell, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { isRepeatRequest, lastReply } from "@/lib/voiceNav";
+import { useVoice } from "@/context/VoiceContext";
+import { useVoicePrefs } from "@/lib/voicePrefs";
+import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
-import { describeModel } from "@/lib/providers/registry";
+import { canAnswer, describeModel } from "@/lib/providers/registry";
 import { useDictation } from "@/hooks/useDictation";
 import { requestSettingsSection } from "@/lib/settingsNav";
 import { WORKSPACE_OPEN_EVENT } from "@/lib/appNav";
@@ -37,6 +40,9 @@ import VideoBubble from "@/components/VideoBubble";
 import SplatBubble from "@/components/SplatBubble";
 import MediaReveal from "@/components/MediaReveal";
 import { openNote, openPassage } from "@/lib/openPassage";
+import { viewToolEvents } from "@/lib/toolEventView";
+import { FiledItemCard } from "@/components/FiledItemCard";
+import { SavedNoteCard, ReplyDetails, hasReplyDetails } from "@/components/SavedNoteCard";
 import BookFigureInline from "@/components/BookFigureInline";
 import { splitFigureMarkers, stripFigureMarkers } from "@/lib/bookFigures";
 import WorkspaceShell from "@/components/WorkspaceShell";
@@ -49,6 +55,8 @@ import { getWidgetPlugin } from "@/plugins/registry";
 import type { WidgetHost } from "@/plugins/types";
 import ToolStatusPanel from "@/components/ToolStatusPanel";
 import PromptSwitcher from "@/components/PromptSwitcher";
+import ModelChip from "@/components/model-picker/ModelChip";
+import { openModelPicker } from "@/lib/modelPickerNav";
 import { turnPromptStore } from "@/lib/promptRouting";
 import { markLastPromptRouteCorrected } from "@/lib/promptRoutingApi";
 import type { Artifact } from "@/lib/artifacts";
@@ -57,17 +65,22 @@ import { focusStatesForPinned } from "@/lib/chatFocus";
 import PaperScanChip from "@/components/PaperScanChip";
 import { isUnfinishedPaper } from "@/lib/paperBook";
 import { bookContextStore, selectContextBooks } from "@/lib/chatBooks";
+import { libraryArrival } from "@/lib/loadedBooks";
 import { focusBookId } from "@/lib/counselFocus";
 import BookContextPicker from "@/components/BookContextPicker";
 import CounselToolsSheet from "@/components/CounselToolsSheet";
 import CopyTextSheet from "@/components/CopyTextSheet";
 import ThemedWorm from "@/components/ThemedWorm";
+import ContextMeter from "@/components/ContextMeter";
+import { WormBridge } from "@/lib/bar/barFx";
 import { useWormHealth } from "@/lib/equilibriumLink";
 import { useBookWorm } from "@/hooks/useBookWorm";
 import { executeQuickSearch, BURPLEXITY_BOT_ASK_URL, pickCitations, isSearchRateLimited } from "@/lib/chatTools";
 import { useDownloadableTtsId, downloadTtsAudio } from "@/lib/ttsAudioCache";
 import { fileToDownscaledDataUrl, isAcceptedImage, uploadChatImage, registerUploadedImage, removeUploadedChatImage, type PendingChatImage } from "@/lib/imageUpload";
 import { extractMentions, resolveMentions, buildMentionNote, findActiveMention, mentionTokenEnd, getCachedMasters, refreshMastersCache, type ActiveMention } from "@/lib/mentions";
+import { NotSetUpError, openSetup, useStarters } from "@/lib/setupNav";
+import StarterQuestions from "@/components/onboarding/StarterQuestions";
 import type { MasterAssetRow } from "@/lib/masterAssets";
 import { formatUsage } from "@/lib/chatHistory";
 
@@ -77,60 +90,43 @@ const VOICE_QUICK_SEARCH_KEY = "voice_quick_search";
 const SEARCH_INTENT_RE =
   /\b(search|look up|look for|find|google|what is|what are|who is|who are|tell me about|research|check online|latest|current|news about)\b/i;
 
+/** One message, drawn again only when something in `deps` changes. Chat renders
+ *  on every spoken word, keystroke and streamed token, and used to redraw every
+ *  bubble each time: with 1,000 messages a phone-speed page was stuck two
+ *  thirds of the time someone was talking. Everything `draw` READS has to be in
+ *  `deps`; handlers go through `rowActs`, which is always current. */
+const MessageRow = React.memo(
+  function MessageRow({ draw }: { deps: unknown[]; draw: () => React.ReactElement }) { return draw(); },
+  (a, b) => a.deps.length === b.deps.length && a.deps.every((d, i) => Object.is(d, b.deps[i])),
+);
+
 const ChatPanel: React.FC = () => {
-  const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves } = useApp();
+  const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook } = useApp();
   const { user } = useAuth();
+  const starters = useStarters();
   const {
-    apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, voiceModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
-    chatToolPermissions,
-    handsFreeTtsRate,
+    apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
+    chatToolPermissions, voiceModel,
     setSelectedModel, setAutoReadReplies,
   } = useChatSettings();
   const { messages, isLoading, chatDeepResearch, setChatDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount } = useChat();
   const { isPaid } = usePlan();
+  // Both live above the tabs (context/VoiceContext.tsx), so hands-free carries
+  // on when this panel unmounts.
+  const { readAloud, handsFree, typedCommand } = useVoice();
   const {
-    speakingId, speak, stop: stopSpeaking, pause: pauseSpeaking, resume: resumeSpeaking, isAudioActive,
-    progress: speakProgress, isPaused: speakPaused, togglePause: toggleSpeakPause,
+    speakingId, speak, stop: stopSpeaking, progress: speakProgress, isPaused: speakPaused, togglePause: toggleSpeakPause,
     skipBack: speakSkipBack, skipForward: speakSkipForward,
-  } = useReadAloud();
-  // Configured in the Settings tab; re-read here on mount (tab switches remount this panel).
-  const [bargeInEnabled] = useState(() => localStorage.getItem("hands_free_barge_in") === "true");
+  } = readAloud;
   // Defaults ON: the pocket screen shipped before it was a setting, so an
   // absent key has to mean enabled or every existing user silently loses it.
-  const [pocketScreenEnabled] = useState(() => localStorage.getItem("hands_free_pocket_screen") !== "false");
-  const handsFree = useHandsFree({
-    // endSession lets Chat close hands-free when asked to (end_hands_free).
-    onUtterance: (text, ctl) => sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
-    // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
-    speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
-    stopSpeaking,
-    pauseSpeaking,
-    resumeSpeaking,
-    isAudioActive,
-    bargeIn: bargeInEnabled,
-  });
+  const pocketScreenEnabled = useVoicePrefs().pocket;
 
-  // Wake phrase (Android app): "activate hands free mode" was heard. Index
-  // has switched to this tab; the request waits in nativeShell until here.
-  // The confirmation is spoken BEFORE start() so the session's first listen
-  // waits behind it (the mic gate) instead of hearing it.
-  const handsFreeRef = useRef(handsFree);
-  handsFreeRef.current = handsFree;
-  const speakRef = useRef(speak);
-  speakRef.current = speak;
-  useEffect(() => {
-    if (!isNativeShell) return;
-    const startFromWake = () => {
-      if (!takePendingWake()) return;
-      const hf = handsFreeRef.current;
-      if (hf.active) return;
-      try { speakRef.current("Hands-free is on.", { rate: handsFreeTtsRate || undefined }); } catch { /* still start */ }
-      hf.start();
-    };
-    startFromWake(); // heard on another tab, before this panel mounted
-    window.addEventListener(WAKE_PHRASE_EVENT, startFromWake);
-    return () => window.removeEventListener(WAKE_PHRASE_EVENT, startFromWake);
-  }, [handsFreeTtsRate]);
+  // Leaving Chat stops a reply being read aloud, because its player is here.
+  // In hands-free the voice is the conversation, so it keeps going.
+  const leaveRef = useRef(() => {});
+  leaveRef.current = () => { if (!handsFree.active) stopSpeaking(); };
+  useEffect(() => () => leaveRef.current(), []);
 
   // Draft survives tab switches (e.g. a trip to Settings unmounts this panel —
   // the old in-place settings sheet never did, so losing the draft here would
@@ -151,6 +147,8 @@ const ChatPanel: React.FC = () => {
   }, []);
   // Pending image attachments for the next send (composer-local).
   const [pendingImages, setPendingImages] = useState<PendingChatImage[]>([]);
+  const picturesWaiting = pendingImages.length > 0;
+  useEffect(() => (picturesWaiting ? holdReloads() : undefined), [picturesWaiting]); // an update must not drop them
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Storage uploads start at ATTACH time (standard chat-app pattern) so the
   // file is usually already durable by the time the user hits send. Keyed by
@@ -258,8 +256,10 @@ const ChatPanel: React.FC = () => {
   const [offTheRecord, setOffTheRecord] = useState(false);
   useEffect(() => {
     let live = true;
-    getMemoryMode().then((m) => { if (live) setOffTheRecord(m === "retrieval"); }).catch(() => { /* default stands */ });
-    return () => { live = false; };
+    const read = () => { getMemoryMode().then((m) => { if (live) setOffTheRecord(m === "retrieval"); }).catch(() => { /* default stands */ }); };
+    read();
+    window.addEventListener(MEMORY_MODE_EVENT, read); // Chat changed it (change_modes)
+    return () => { live = false; window.removeEventListener(MEMORY_MODE_EVENT, read); };
   }, []);
   const toggleOffTheRecord = async () => {
     const next = !offTheRecord;
@@ -367,7 +367,6 @@ const ChatPanel: React.FC = () => {
     }
   };
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   // ── Plugin widgets (src/plugins): cards in the transcript, one live view ──
@@ -434,38 +433,7 @@ const ChatPanel: React.FC = () => {
   // screen owns the visible one for as long as it is armed.
   const [pocketArmed, setPocketArmed] = useState(false);
 
-  // What the pocket screen shows under the worm. The ordering lives in
-  // lib/sprite/pocketCaption.ts; this only gathers the signals. Note it is the
-  // whole assistant message, not `speakProgress.text` — the point of that
-  // screen is reading the answer AFTER the voice has finished, so a fragment
-  // that disappears with the audio was the wrong thing to show.
-  const pocketCaption = useMemo(() => {
-    let lastUserText: string | null = null;
-    let lastUserId: string | null = null;
-    let assistantText: string | null = null;
-    let assistantId: string | null = null;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (!assistantText && m.role === "assistant" && m.content?.trim()) {
-        assistantText = m.content;
-        assistantId = m.id ?? `a${i}`;
-      }
-      if (!lastUserText && m.role === "user" && m.content?.trim()) {
-        lastUserText = m.content;
-        lastUserId = m.id ?? `u${i}`;
-      }
-      if (assistantText && lastUserText) break;
-    }
-    return resolvePocketCaption({
-      handsFreeActive: handsFree.active,
-      state: handsFree.state,
-      interim: handsFree.interim,
-      assistantText,
-      assistantId,
-      lastUserText,
-      lastUserId,
-    });
-  }, [handsFree.active, handsFree.state, handsFree.interim, messages]);
+  const pocketCaption = usePocketCaption(handsFree);
   const lastMsg = messages[messages.length - 1];
   const wormHealth = useWormHealth();
   const worm = useBookWorm({
@@ -479,6 +447,8 @@ const ChatPanel: React.FC = () => {
     listening: handsFree.state === "listening" || dictation.isListening,
     working: deepSearching || pendingSearchCount > 0,
   });
+  // What the worm does, felt by the bar it stands on.
+  const [bridge] = useState(() => new WormBridge());
   const handleMicToggle = () => {
     if (!dictation.supported) { toast.error("Voice input not supported in this browser."); return; }
     if (dictation.isListening) { dictation.stop(); return; }
@@ -562,7 +532,10 @@ const ChatPanel: React.FC = () => {
       // continuously — which would otherwise keep the "user was scrolling"
       // guard permanently hot and suppress the desktop refocus entirely.
       programmaticScrollUntilRef.current = Date.now() + 1200;
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      // This box and no other. scrollIntoView moves every box around it too,
+      // also ones a finger cannot move back (docs/hands-free-return/README.md).
+      const log = messagesContainerRef.current;
+      log?.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
     }
   }, [messages]);
 
@@ -851,7 +824,26 @@ const ChatPanel: React.FC = () => {
     setWorkspaceOpen(true);
   };
 
+  // A file card under a reply. It may be older than this device's list, or
+  // deleted since: say so instead of opening an empty panel.
+  const openFiledItem = (id: string) => {
+    if (!workspaceItems.some((w) => w.id === id)) { toast.error("That file is no longer in your Workspace."); return; }
+    setWorkspaceSelectedId(id);
+    setWorkspaceOpen(true);
+  };
+
   const bubbleId = (msg: { id?: string }, i: number) => `chat-${msg.id || i}`;
+  // Which book a "p. 29" in a reply opens (lib/pageLinks.ts): the books that
+  // rode with that reply; for history (no receipt), the books loaded now.
+  // Nothing hand-picked → Chat is discussing the open book ("Now discussing").
+  const contextBookIds = useMemo(
+    () => (contextBooks.length > 0 ? contextBooks.map((b) => b.id) : activeBookId ? [activeBookId] : []),
+    [contextBooks, activeBookId],
+  );
+  const replyBookIds = (msg: { usedBooks?: { id: string; state: string }[] }): string[] => {
+    const sent = (msg.usedBooks || []).filter((b) => b.state !== "omitted").map((b) => b.id);
+    return sent.length > 0 ? sent : contextBookIds;
+  };
   // Book figures placed in a reply: provenance + the jump to their page.
   const booksRefForFigures = useRef(books);
   booksRefForFigures.current = books;
@@ -874,10 +866,12 @@ const ChatPanel: React.FC = () => {
   const scrollToSpeakingBubble = useCallback(() => {
     const id = speakProgress?.id;
     if (!id) return;
-    const el = messagesContainerRef.current?.querySelector(`[data-bubble-id="${CSS.escape(id)}"]`);
-    if (!el) return;
+    const log = messagesContainerRef.current;
+    const el = log?.querySelector(`[data-bubble-id="${CSS.escape(id)}"]`);
+    if (!log || !el) return;
     programmaticScrollUntilRef.current = Date.now() + 1200;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const b = log.getBoundingClientRect(), r = el.getBoundingClientRect();
+    log.scrollTo({ top: log.scrollTop + r.top - b.top - (b.height - r.height) / 2, behavior: "smooth" });
   }, [speakProgress?.id]);
 
   // Hidden during hands-free: its FSM owns pause/resume (see the JSX note).
@@ -922,14 +916,20 @@ const ChatPanel: React.FC = () => {
   const readerBook = activeBookId ? books.find((b) => b.id === activeBookId) : undefined;
   const loadedLabel = bookSelection.shelfId
     ? (shelves.find((f) => f.id === bookSelection.shelfId)?.name ?? "the loaded shelf")
+    : contextBooks.length === 1 && bookSelection.bookIds.length === 1
+      ? contextBooks[0].title
     : bookSelection.bookIds.length > 0
       ? `${bookSelection.bookIds.length} hand-picked book${bookSelection.bookIds.length === 1 ? "" : "s"}`
       : null;
+
+  // Times cleared: a search that finishes after that stays in the Workspace.
+  const clearsRef = useRef(0);
 
   // Background Quick Search — runs a lightweight web search in the background
   // and injects the results into the transcript when ready.
   const runBackgroundSearch = useCallback(async (query: string) => {
     if (!burplexityApiToken) return;
+    const clears = clearsRef.current;
     setPendingSearchCount((c) => c + 1);
     try {
       const result = await executeQuickSearch(query, burplexityApiToken);
@@ -943,7 +943,7 @@ const ChatPanel: React.FC = () => {
       if (result.elapsed_ms) {
         md += `_Completed in ${result.elapsed_ms}ms${result.backend ? ` via ${result.backend}` : ""}_`;
       }
-      injectDisplayMessage(md);
+      if (clearsRef.current === clears) injectDisplayMessage(md);
       workspaceStore.add({
         userId: user?.id ?? null,
         kind: "research",
@@ -965,6 +965,7 @@ const ChatPanel: React.FC = () => {
     if (!query) { toast.error("Type a query first"); return; }
     if (!burplexityApiToken) { toast.error("Set your Burplexity token in Settings"); return; }
     setDeepSearching(true);
+    const clears = clearsRef.current;
     try {
       const r = await fetch(BURPLEXITY_BOT_ASK_URL, {
         method: "POST",
@@ -990,7 +991,7 @@ const ChatPanel: React.FC = () => {
           md += "\n";
         });
       }
-      injectDisplayMessage(md);
+      if (clearsRef.current === clears) injectDisplayMessage(md);
       // Persist to the durable Workspace so it survives tab switches / reloads.
       workspaceStore.add({
         userId: user?.id ?? null,
@@ -1006,7 +1007,10 @@ const ChatPanel: React.FC = () => {
   };
 
   /** Something to send: typed text, or an image waiting to go with it. */
-  const canSend = !!input.trim() || pendingImages.length > 0;
+  const typedSomething = !!input.trim() || pendingImages.length > 0;
+  // Hands-free has words and is waiting for a pause: Send skips the wait.
+  const canSendHeard = !typedSomething && handsFree.active && handsFree.state === "listening" && !!handsFree.interim && handsFree.interim !== "…";
+  const canSend = typedSomething || canSendHeard;
 
   /**
    * What is currently shaping the next reply, named rather than counted.
@@ -1073,6 +1077,28 @@ const ChatPanel: React.FC = () => {
     const text = input.trim();
     const imagesToSend = pendingImages;
     if (!text && imagesToSend.length === 0) return;
+    // "Go hands-free": no model, and the mic opens inside this very keypress.
+    if (imagesToSend.length === 0 && typedCommand(text)) {
+      suppressDictationRef.current = true;
+      dictation.stop();
+      setInput("");
+      setMention(null);
+      return;
+    }
+    // "Repeat the last message" is the speaker button, asked for in words:
+    // played again from what was already said, so no model and no tokens.
+    if (imagesToSend.length === 0 && isRepeatRequest(text)) {
+      const last = lastReply(messages);
+      if (last) {
+        suppressDictationRef.current = true;
+        dictation.stop();
+        setInput("");
+        setMention(null);
+        speak(last.text, { id: bubbleId(messages[last.index], last.index) });
+        toast("Playing the last reply again", { description: "No model was asked, so this used no tokens." });
+        return;
+      }
+    }
     sendingRef.current = true;
     // Desktop refocus eligibility: this send came from the composer area
     // (Enter or the send button). Touch devices never refocus.
@@ -1167,7 +1193,10 @@ const ChatPanel: React.FC = () => {
       const outgoing = mentionNote ? `${text}\n\n${mentionNote}` : text;
       try {
         await sendMessage(outgoing || "(see attached image)", { images: imagesForModel });
-      } catch { /* surfaced via toast */ }
+      } catch (e) {
+        // Everything else is surfaced as it happens. This one sent nothing.
+        if (e instanceof NotSetUpError) { setInput((now) => now || text); setPendingImages((now) => (now.length ? now : imagesToSend)); }
+      }
     } finally {
       sendingRef.current = false;
     }
@@ -1198,6 +1227,11 @@ const ChatPanel: React.FC = () => {
     if (files.length > 0) { e.preventDefault(); addImagesFromFiles(files); }
   };
 
+  const [reported, setReported] = useState<string | null>(null);
+  const rowNow = { setReported, handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
+  const rowActs = useRef(rowNow);
+  rowActs.current = rowNow;
+
   return (
     <div className="flex h-full overflow-hidden">
       <div className="flex flex-col h-full flex-1 min-w-0 relative">
@@ -1227,6 +1261,10 @@ const ChatPanel: React.FC = () => {
         </div>
       )}
 
+      {/* Notebooks on the left, the model that answers on the right: always
+          in sight, and no extra row off a 506px-tall screen. */}
+      <div className="cc-counsel-px cc-counsel-toprow flex items-end gap-2">
+      <div className="flex-1 min-w-0">
       {/* Loaded-neuron chips — the set Chat reads from. Secondary chips
           can be unloaded inline; "+" opens the ⌘K switcher; 2+ loaded shows
           a save-as-chain affordance (Linear-style: save at point of use).
@@ -1313,6 +1351,9 @@ const ChatPanel: React.FC = () => {
           )}
         </div>
       )}
+      </div>
+      <div className="cc-counsel-context pt-3 pb-1 shrink-0"><ModelChip /></div>
+      </div>
 
       {/* Selection → save to notes */}
       {selectionCapture && (
@@ -1334,17 +1375,19 @@ const ChatPanel: React.FC = () => {
       <div className="sr-only" aria-live="polite" aria-atomic="false">{srAnnounce}</div>
 
       {/* Messages */}
-      <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-hidden relative">
-        {/* The BookWorm sits on the floor of the transcript, above the
-            composer and below the text. `relative` on the parent is what it
+      {/* `clip`, not only `hidden`: a hidden box can still be scrolled by
+          code, and then the worm and the whole chat slide out of it. */}
+      <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-hidden overflow-clip relative">
+        {/* The BookWorm sits on the context bar just below, at the floor of
+            the transcript. `relative` on the parent is what it
             anchors to; pointer-events are off inside the component, so it can
             never eat a tap meant for a bubble behind it. */}
         {worm.enabled && !pocketArmed && (
-          <div className="absolute bottom-0 right-1 z-10 pointer-events-none select-none">
-            <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} size={64} className="w-[52px] sm:w-16 h-auto" />
+          <div data-worm-stand="" className="cc-counsel-mx absolute inset-x-0 bottom-0 z-10 flex justify-end pointer-events-none select-none">
+            <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} onFrame={bridge.frame} onBeat={bridge.beat} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
-        <div ref={messagesContainerRef} role="log" aria-label="Conversation with The Librarian" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
+        <div ref={messagesContainerRef} role="log" aria-label="Conversation with Bookworm" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px relative h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
 
         {messages.length > 0 && hasEarlier && (
           <div className="flex justify-center">
@@ -1359,19 +1402,17 @@ const ChatPanel: React.FC = () => {
           </div>
         )}
 
-        {messages.length === 0 && (
+        {messages.length === 0 && !starters && (
           <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-3">
             <span className="material-symbols-outlined text-5xl text-primary-container">auto_stories</span>
-            <p className="font-headline font-bold text-lg text-foreground">The Librarian</p>
+            <p className="font-headline font-bold text-lg text-foreground">Bookworm</p>
             <p className="text-sm text-center max-w-md">
               {selectedBook
                 ? `Ready to discuss "${selectedBook.title}". ${selectedBook.chapters.length > 0 ? `${selectedBook.chapters.length} chapter(s) loaded.` : "No chapters isolated yet."}`
                 : "Ask anything. Open a book from your Library and Chat will talk it through with you."}
             </p>
-            {!apiKey && !nvidiaKeyLast4 && !geminiApiKey && loaded && (
-              <button onClick={() => openSettings("models")} className="flex items-center gap-2 px-4 py-2 bg-surface-container-high rounded-lg text-primary text-sm border border-outline-variant/10 hover:bg-surface-container-highest transition-colors">
-                <span className="material-symbols-outlined text-sm">key</span> Set API Key
-              </button>
+            {loaded && (!selectedModel || !canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel })) && (
+              <Button size="lg" onClick={() => openSetup()}>Wake up Bookworm</Button>
             )}
           </div>
         )}
@@ -1384,126 +1425,40 @@ const ChatPanel: React.FC = () => {
             unbroken width (the whole transcript scrolled sideways on a tiled
             window); the <pre> scrolls inside the bubble instead. */}
         {messages.map((msg, i) => (
-          <div key={msg.id || i} data-bubble-id={bubbleId(msg, i)} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} max-w-[85%] min-w-0 ${msg.role === "user" ? "ml-auto" : ""} group`}>
+          <MessageRow
+            key={msg.id || i}
+            deps={[
+              msg, i, speakingId === bubbleId(msg, i), downloadableTtsId === bubbleId(msg, i), handsFree.active,
+              liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", contextBookIds, widgetHostFor, openFigurePage, setActiveTab,
+            ]}
+            draw={() => (
+          <div data-bubble-id={bubbleId(msg, i)} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} max-w-[85%] min-w-0 ${msg.role === "user" ? "ml-auto" : ""} group`}>
             <div className="flex items-center gap-2 mb-2 mx-4">
               {msg.role === "assistant" && <span className="material-symbols-outlined text-primary-container text-lg">auto_stories</span>}
               <span className={`font-headline font-bold text-sm tracking-wide ${msg.role === "user" ? "text-primary" : "text-secondary"}`}>
-                {msg.role === "user" ? "You" : "The Librarian"}
+                {msg.role === "user" ? "You" : "Bookworm"}
               </span>
               {msg.role === "user" && <span className="material-symbols-outlined text-primary text-lg">person</span>}
             </div>
-            {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-2 ml-4">
-                {msg.toolEvents.map((ev, idx) => ev.widget ? null : (
-                  <span key={idx} className={`text-[11px] px-2 py-1 rounded-md ${ev.ok ? "bg-secondary-container/40 text-on-secondary-container" : "bg-destructive/15 text-destructive"}`}>
-                    <span className="material-symbols-outlined text-xs align-middle mr-1">{ev.ok ? "build" : "error"}</span>{ev.summary}
-                  </span>
-                ))}
-              </div>
-            )}
-            {msg.role === "assistant" && msg.usedMemories && msg.usedMemories.length > 0 && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">menu_book</span>
-                  Used {msg.usedMemories.length} {msg.usedMemories.length === 1 ? "note" : "notes"}
-                </summary>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {msg.usedMemories.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => openNote({ setActiveTab }, m.id)}
-                      title="Open this note"
-                      className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20 hover:text-primary hover:border-primary/40 transition-colors"
-                    >
-                      {m.title}
-                    </button>
+            {msg.role === "assistant" && (() => {
+              const v = viewToolEvents(msg.toolEvents);
+              return v.failures.length > 0 ? (
+                <div role="status" className="mb-2 ml-4 flex flex-col gap-1">
+                  {v.failures.map((f) => (
+                    <p key={f} className="flex items-start gap-1.5 text-sm text-on-surface-variant">
+                      <span className="material-symbols-outlined text-base text-tertiary" aria-hidden>info</span>
+                      <span>{f}</span>
+                    </p>
                   ))}
                 </div>
-              </details>
-            )}
-            {msg.role === "assistant" && msg.usedFocus && msg.usedFocus.some((f) => f.state !== "omitted") && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">push_pin</span>
-                  {(() => { const n = msg.usedFocus.filter((f) => f.state !== "omitted").length; return `Focused on ${n} ${n === 1 ? "file" : "files"}`; })()}
-                </summary>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {msg.usedFocus.map((f) => (
-                    <span key={f.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
-                      {f.title}
-                      {f.state === "excerpt" ? " · excerpt" : f.state === "omitted" ? " · not sent (budget full)" : ""}
-                    </span>
-                  ))}
-                </div>
-              </details>
-            )}
-            {/* Prompt receipt. Only rendered when a saved prompt was in play at
-                all, so ordinary turns stay uncluttered — but when one WAS in
-                play it always shows, including the cases where it did not
-                apply. "Editor is on" while the request carried nothing is the
-                exact failure this row exists to make visible. */}
-            {msg.role === "assistant" && msg.usedPrompt && (msg.usedPrompt.id || msg.usedPrompt.source === "manual") && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">psychology</span>
-                  {msg.usedPrompt.name
-                    ? `Prompt: ${msg.usedPrompt.name}${msg.usedPrompt.source === "manual" ? "" : " · default"}`
-                    : "Prompt: none"}
-                </summary>
-                <p className="mt-1.5 text-[11px] text-on-surface-variant px-2">{msg.usedPrompt.why}</p>
-                {/* An automatic switch must always be one tap away from being
-                    undone, and the undo must also TELL the router it was
-                    wrong — otherwise it makes the same call tomorrow. */}
-                {msg.usedPrompt.source === "auto" && (
-                  <button
-                    onClick={() => {
-                      const back = msg.usedPrompt?.replacedId;
-                      turnPromptStore.set(back ? { mode: "pinned", presetId: back } : { mode: "plain" });
-                      void markLastPromptRouteCorrected();
-                      toast.success(back ? "Switched back — the AI won't change it again this conversation." : "Prompt turned off for this conversation.");
-                    }}
-                    className="mt-1 ml-2 text-[11px] text-primary hover:underline"
-                  >
-                    Not this one — put it back
-                  </button>
-                )}
-              </details>
-            )}
-            {msg.role === "assistant" && msg.usedBooks && msg.usedBooks.length > 0 && (
-              <details className="mb-2 ml-4">
-                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
-                  <span className="material-symbols-outlined text-xs">auto_stories</span>
-                  {(() => {
-                    const n = msg.usedBooks.filter((b) => b.state !== "omitted").length;
-                    // All-omitted is a receipt too — an invisible omission
-                    // would let the chips claim books the model never saw.
-                    return n > 0 ? `${n} book${n === 1 ? "" : "s"} in context` : "Books not sent";
-                  })()}
-                </summary>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {msg.usedBooks.map((b) => (
-                    <span key={b.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
-                      {b.title}
-                      {b.state === "full"
-                        ? " · full text"
-                        : b.state === "catalog"
-                          ? ` · catalog · ${b.chaptersSent}/${b.chaptersTotal} chapters mapped`
-                          : b.state === "excerpt"
-                            ? ` · ${b.chaptersSent}/${b.chaptersTotal} chapters`
-                            : b.state === "outline"
-                              ? " · chapter map only"
-                              : b.note
-                                ? ` · not sent (${b.note})`
-                                : " · not sent"}
-                    </span>
-                  ))}
-                </div>
-              </details>
-            )}
+              ) : null;
+            })()}
             <div
-              className={`relative group max-w-full min-w-0 [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto ${msg.role === "user" ? "message-bubble-user bg-primary-container text-on-primary-container" : "message-bubble-ai bg-surface-container-high text-foreground border-l-2 border-primary-container/20"} p-5 shadow-sm leading-relaxed select-text`}
+              // A phone command done without the model has a card and no words.
+              hidden={!!msg.displayOnly && !msg.content && !!msg.toolEvents?.length}
+              className={`relative group max-w-full min-w-0 [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto ${msg.role === "user" ? "message-bubble-user bg-primary-container text-on-primary-container" : "message-bubble-ai bg-surface-container-high text-foreground border-l-2 border-primary-container/20"} p-5 shadow-sm leading-relaxed select-text`}
               style={{ WebkitTouchCallout: "none" } as React.CSSProperties}
-              onTouchStart={(e) => startLongPress(stripFigureMarkers(msg.content), e)}
+              onTouchStart={(e) => rowActs.current.startLongPress(stripFigureMarkers(msg.content), e)}
               // The fired flag must be CONSUMED here, not just read: media frames
               // stop touchstart propagation (so startLongPress never re-arms and
               // resets it), and a stale true would preventDefault — i.e. kill —
@@ -1512,7 +1467,7 @@ const ChatPanel: React.FC = () => {
               onTouchMove={trackLongPress}
               onTouchCancel={cancelLongPress}
               onContextMenu={(e) => { if (longPressFiredRef.current) e.preventDefault(); }}
-              onClick={(e) => countBubbleTap(bubbleId(msg, i), stripFigureMarkers(msg.content), e)}
+              onClick={(e) => rowActs.current.countBubbleTap(bubbleId(msg, i), stripFigureMarkers(msg.content), e)}
             >
               {msg.role === "assistant" ? (
                 <>
@@ -1584,6 +1539,7 @@ const ChatPanel: React.FC = () => {
                       <div className="mt-1 text-xs text-on-surface-variant/80 whitespace-pre-wrap max-h-56 overflow-y-auto">{msg.reasoning}</div>
                     </details>
                   )}
+                  <PageLinkScope bookIds={replyBookIds(msg)}>
                   {msg.content && (
                     <div className="prose prose-sm prose-invert max-w-none">
                       {/* Book figures sit where the reply placed them — next
@@ -1604,9 +1560,10 @@ const ChatPanel: React.FC = () => {
                       <ResponseBlocks blocks={msg.blocks} />
                     </React.Suspense>
                   )}
+                  </PageLinkScope>
                   {msg.artifact && (
                     <button
-                      onClick={() => openArtifactInWorkspace(msg)}
+                      onClick={() => rowActs.current.openArtifactInWorkspace(msg)}
                       className="flex items-center gap-3 w-full text-left rounded-xl bg-surface-container-high/60 border border-outline-variant/20 p-3 hover:border-primary-container/50 transition-colors mt-1"
                     >
                       <span className="material-symbols-outlined text-primary-container text-2xl">deployed_code</span>
@@ -1639,7 +1596,7 @@ const ChatPanel: React.FC = () => {
               )}
               {msg.content && (
                 <button
-                  onClick={() => handleSpeak(msg, i)}
+                  onClick={() => rowActs.current.handleSpeak(msg, i)}
                   title={speakingId === bubbleId(msg, i) ? "Stop reading" : "Read aloud"}
                   className={`absolute top-1/2 -translate-y-1/2 ${msg.role === "user" ? "-left-3" : "-right-3"} w-7 h-7 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-all opacity-70 hover:opacity-100`}
                 >
@@ -1650,7 +1607,7 @@ const ChatPanel: React.FC = () => {
               )}
               {msg.content && (
                 <button
-                  onClick={() => openCopyPanel(stripFigureMarkers(msg.content))}
+                  onClick={() => rowActs.current.openCopyPanel(stripFigureMarkers(msg.content))}
                   title="Copy text"
                   aria-label="Copy text"
                   // On the bottom edge, not beside the speaker: that one sits
@@ -1662,9 +1619,19 @@ const ChatPanel: React.FC = () => {
                   Copy
                 </button>
               )}
+              {msg.content && msg.role === "assistant" && (
+                <button
+                  onClick={() => rowActs.current.setReported(stripFigureMarkers(msg.content))}
+                  title="Report this reply"
+                  aria-label="Report this reply"
+                  className="absolute -bottom-3.5 right-[5.75rem] h-7 w-7 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">flag</span>
+                </button>
+              )}
               {msg.content && downloadableTtsId === bubbleId(msg, i) && (
                 <button
-                  onClick={() => handleDownloadAudio(msg, i)}
+                  onClick={() => rowActs.current.handleDownloadAudio(msg, i)}
                   title="Download audio"
                   aria-label="Download audio"
                   className={`absolute top-1/2 -translate-y-[calc(50%+2.25rem)] ${msg.role === "user" ? "-left-3" : "-right-3"} w-7 h-7 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-all opacity-70 hover:opacity-100`}
@@ -1673,7 +1640,7 @@ const ChatPanel: React.FC = () => {
                 </button>
               )}
               <button
-                onClick={() => saveBubbleToNotes(stripFigureMarkers(msg.content))}
+                onClick={() => rowActs.current.saveBubbleToNotes(stripFigureMarkers(msg.content))}
                 className="hidden md:flex absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center w-7 h-7 rounded-full bg-surface-container-highest text-on-surface-variant hover:text-primary shadow-md"
                 title="Save to notes"
                 aria-label="Save to notes"
@@ -1686,14 +1653,135 @@ const ChatPanel: React.FC = () => {
             {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (
               <WidgetCard key={`w${idx}`} record={ev.widget} live={liveWidgetKey === `${i}:${idx}`} hostFor={widgetHostFor} />
             ) : null)}
+            {msg.role === "assistant" && (() => {
+              const saved = viewToolEvents(msg.toolEvents).saved;
+              return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => rowActs.current.openNotebook(id)} /> : null;
+            })()}
+            {msg.role === "assistant" && viewToolEvents(msg.toolEvents).filed.map((f) => (
+              <FiledItemCard key={f.itemId} file={f} onOpen={(id) => rowActs.current.openFiledItem(id)} />
+            ))}
+            {msg.role === "assistant" && hasReplyDetails(msg) && (
+              <ReplyDetails>
+            {msg.role === "assistant" && msg.toolEvents && msg.toolEvents.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {viewToolEvents(msg.toolEvents).details.map((ev, idx) => (
+                  <span key={idx} className={`text-[11px] px-2 py-1 rounded-md ${ev.ok || ev.recovered || ev.hidden ? "bg-secondary-container/40 text-on-secondary-container" : "bg-destructive/15 text-destructive"}`}>
+                    <span className="material-symbols-outlined text-xs align-middle mr-1">{ev.ok ? "build" : ev.recovered ? "replay" : ev.hidden ? "block" : "error"}</span>{ev.summary}{ev.recovered ? " · retried" : ""}
+                  </span>
+                ))}
+              </div>
+            )}
+            {msg.role === "assistant" && msg.usedMemories && msg.usedMemories.length > 0 && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">menu_book</span>
+                  Used {msg.usedMemories.length} {msg.usedMemories.length === 1 ? "note" : "notes"}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {msg.usedMemories.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => openNote({ setActiveTab }, m.id)}
+                      title="Open this note"
+                      className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20 hover:text-primary hover:border-primary/40 transition-colors"
+                    >
+                      {m.title}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
+            {msg.role === "assistant" && msg.usedFocus && msg.usedFocus.some((f) => f.state !== "omitted") && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">push_pin</span>
+                  {(() => { const n = msg.usedFocus.filter((f) => f.state !== "omitted").length; return `Focused on ${n} ${n === 1 ? "file" : "files"}`; })()}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {msg.usedFocus.map((f) => (
+                    <span key={f.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
+                      {f.title}
+                      {f.state === "excerpt" ? " · excerpt" : f.state === "omitted" ? " · not sent (budget full)" : ""}
+                    </span>
+                  ))}
+                </div>
+              </details>
+            )}
+            {/* Prompt receipt. Only rendered when a saved prompt was in play at
+                all, so ordinary turns stay uncluttered — but when one WAS in
+                play it always shows, including the cases where it did not
+                apply. "Editor is on" while the request carried nothing is the
+                exact failure this row exists to make visible. */}
+            {msg.role === "assistant" && msg.usedPrompt && (msg.usedPrompt.id || msg.usedPrompt.source === "manual") && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">psychology</span>
+                  {msg.usedPrompt.name
+                    ? `Prompt: ${msg.usedPrompt.name}${msg.usedPrompt.source === "manual" ? "" : " · default"}`
+                    : "Prompt: none"}
+                </summary>
+                <p className="mt-1.5 text-[11px] text-on-surface-variant px-2">{msg.usedPrompt.why}</p>
+                {/* An automatic switch must always be one tap away from being
+                    undone, and the undo must also TELL the router it was
+                    wrong — otherwise it makes the same call tomorrow. */}
+                {msg.usedPrompt.source === "auto" && (
+                  <button
+                    onClick={() => {
+                      const back = msg.usedPrompt?.replacedId;
+                      turnPromptStore.set(back ? { mode: "pinned", presetId: back } : { mode: "plain" });
+                      void markLastPromptRouteCorrected();
+                      toast.success(back ? "Switched back — the AI won't change it again this conversation." : "Prompt turned off for this conversation.");
+                    }}
+                    className="mt-1 ml-2 text-[11px] text-primary hover:underline"
+                  >
+                    Not this one — put it back
+                  </button>
+                )}
+              </details>
+            )}
+            {msg.role === "assistant" && msg.usedBooks && msg.usedBooks.length > 0 && (
+              <details className="mb-2">
+                <summary className="cursor-pointer list-none inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-primary-container/20 text-on-surface-variant hover:bg-primary-container/30 transition-colors">
+                  <span className="material-symbols-outlined text-xs">auto_stories</span>
+                  {(() => {
+                    const n = msg.usedBooks.filter((b) => b.state !== "omitted").length;
+                    // All-omitted is a receipt too — an invisible omission
+                    // would let the chips claim books the model never saw.
+                    return n > 0 ? `${n} book${n === 1 ? "" : "s"} in context` : "Books not sent";
+                  })()}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {msg.usedBooks.map((b) => (
+                    <span key={b.id} className="text-[11px] px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant/20">
+                      {b.title}
+                      {b.state === "full"
+                        ? " · full text"
+                        : b.state === "catalog"
+                          ? ` · catalog · ${b.chaptersSent}/${b.chaptersTotal} chapters mapped`
+                          : b.state === "excerpt"
+                            ? ` · ${b.chaptersSent}/${b.chaptersTotal} chapters`
+                            : b.state === "outline"
+                              ? " · chapter map only"
+                              : b.note
+                                ? ` · not sent (${b.note})`
+                                : " · not sent"}
+                    </span>
+                  ))}
+                </div>
+              </details>
+            )}
+              </ReplyDetails>
+            )}
           </div>
+            )}
+          />
         ))}
 
         {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
           <div className="flex flex-col items-start max-w-[85%]">
             <div className="flex items-center gap-2 mb-2 ml-4">
               <span className="material-symbols-outlined text-primary-container text-lg">auto_stories</span>
-              <span className="font-headline font-bold text-sm text-secondary">The Librarian</span>
+              <span className="font-headline font-bold text-sm text-secondary">Bookworm</span>
             </div>
             <div className="message-bubble-ai bg-surface-container-high p-5 shadow-sm flex items-center gap-2 italic text-on-surface-variant">
               <div className="flex gap-1">
@@ -1705,9 +1793,12 @@ const ChatPanel: React.FC = () => {
             </div>
           </div>
         )}
-        <div ref={messagesEndRef} />
+        <StarterQuestions />
+        {/* Room under the last bubble for its Copy button and the worm. */}
+        <div />
         </div>
       </div>
+      {loaded && selectedModel && <ContextMeter model={(handsFree.active && voiceModel) || selectedModel} bridge={bridge} worm={worm.ref} calm={worm.calm} />}
 
       {/* TTS mini-player: docked above the composer so the seek controls stay
           one thumb-reach away however long the bubble is — the bubble's side
@@ -1898,6 +1989,14 @@ const ChatPanel: React.FC = () => {
                   </span>
                 )}
               </button>
+              {(() => {
+                const bare = libraryArrival.get("chapters") === "here" ? contextBooks.filter((b) => b.chapters.length === 0) : [];
+                return bare.length > 0 && (
+                  <button type="button" onClick={() => setActiveTab("library")} className="hover:underline" title="Open the Library and press Detect on the book">
+                    {bare.length === contextBooks.length && bare.length === 1 ? "No chapters yet, so Chat can't read it" : `${bare.length} with no chapters yet, so Chat can't read ${bare.length === 1 ? "it" : "them"}`}
+                  </button>
+                );
+              })()}
               {!contextBooksCollapsed && contextBooks.map((b) => (
                 <span
                   key={b.id}
@@ -2031,7 +2130,7 @@ const ChatPanel: React.FC = () => {
                 ref={inputRef} value={input} onChange={(e) => { setInput(e.target.value); syncMention(); }} onKeyDown={handleKeyDown} onPaste={handlePaste}
                 onKeyUp={syncMention} onClick={syncMention} onBlur={() => setMention(null)}
                 inputMode={handsFree.active ? "none" : undefined}
-                aria-label="Message The Librarian"
+                aria-label="Message Bookworm"
                 data-tour="composer"
                 placeholder={composerPlaceholder}
                 rows={1} className={`bg-surface-container-high border-none rounded-xl text-foreground py-3 pl-4 ${composerPadRight} focus:ring-1 focus:ring-primary/40 resize-none min-h-[50px] max-h-[max(50px,min(220px,30svh))] overflow-y-auto`}
@@ -2112,9 +2211,9 @@ const ChatPanel: React.FC = () => {
                   </button>
                 ) : canSend ? (
                   <button
-                    onClick={handleSend}
-                    title="Send"
-                    aria-label="Send"
+                    onClick={canSendHeard ? handsFree.sendNow : handleSend}
+                    title={canSendHeard ? "Send now, without waiting for a pause" : "Send"}
+                    aria-label={canSendHeard ? "Send now" : "Send"}
                     className="relative h-9 w-9 flex items-center justify-center bg-primary-container text-on-primary-container rounded-lg hover:brightness-110 active:scale-90 transition-all after:content-[''] after:absolute after:-inset-[4px]"
                   >
                     <span className="material-symbols-outlined text-lg">send</span>
@@ -2206,6 +2305,7 @@ const ChatPanel: React.FC = () => {
 
       {/* Everything the composer's chip row used to carry. Mounted here, beside
           the other panels, so the composer itself stays a composer. */}
+      <ReportReply reply={reported} model={selectedModel} onClose={() => setReported(null)} />
       <CopyTextSheet text={copyTextFor} onClose={() => setCopyTextFor(null)} />
       <CounselToolsSheet
         open={toolsOpen}
@@ -2240,13 +2340,15 @@ const ChatPanel: React.FC = () => {
         webSearchBusy={deepSearching}
         webSearchDisabled={deepSearching || !input.trim() || isLoading}
         onWebSearch={handleDeepWebSearch}
+        modelLabel={describeModel(selectedModel)}
+        onChooseModel={() => openModelPicker()}
         onManagePrompts={() => openSettings("prompts")}
         onOpenSettings={() => openSettings()}
         canClear={messages.length > 0}
         wormEnabled={worm.enabled}
         wormLevel={worm.level}
         onToggleWorm={worm.cycleLevel}
-        onClear={() => { stopSpeaking(); clearChat(); }}
+        onClear={() => { stopSpeaking(); clearsRef.current++; clearChat(); }}
       />
     </div>
   );

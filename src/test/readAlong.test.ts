@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   tokenizeWords,
+  speakableText,
   buildReadChunks,
   alignTimings,
   estimateTimings,
@@ -192,5 +193,36 @@ describe("sentence navigation", () => {
     expect(prevSentenceStart(words, idx("down!"))).toBe(idx("He"));
     expect(prevSentenceStart(words, idx("He"))).toBe(0);
     expect(prevSentenceStart(words, 0)).toBe(0);
+  });
+});
+
+describe("speakableText", () => {
+  const cases: Array<[string, string]> = [
+    ["words ending in -es and -is", "words ending in  es and  is"],
+    ["the suffix (-ing) here", "the suffix ( ing) here"],
+    ["pre- and post-war", "pre  and post-war"],
+    ["well-known and x-ray", "well-known and x-ray"],
+    ["it was -5 degrees", "it was -5 degrees"],
+    ["1990-2000", "1990-2000"],
+    ["wait - no", "wait , no"],
+    ["wait -- no", "wait ,  no"],
+    ["wait--no", "wait, no"],
+    ["she said — softly", "she said , softly"],
+    ["- first item", ", first item"],
+    ["some-\nthing", "some \nthing"],
+  ];
+  it.each(cases)("%j", (input, want) => {
+    const got = speakableText(input);
+    expect(got).toBe(want);
+    expect(got.length).toBe(input.length);
+  });
+
+  it("is what buildReadChunks hands the voice, offsets unchanged", () => {
+    const src = "Plurals end in -es and -is here.";
+    const words = tokenizeWords(src);
+    const [c] = buildReadChunks(src, words);
+    expect(c.text).not.toMatch(/-/);
+    const i = words.findIndex((w) => w.text === "es");
+    expect(c.text.slice(words[i].start - c.offset, words[i].end - c.offset)).toBe("es");
   });
 });

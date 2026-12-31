@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import AdminDoor from "@/components/AdminDoor";
 import { fetchAdminUsers, adminGrantLifetime, adminRevokeLifetime, AdminUserRow } from "@/lib/adminApi";
 import {
   Announcement,
@@ -39,11 +40,12 @@ import { AnnouncementGif } from "@/components/WelcomeGate";
 // table for the user list, verb-labeled destructive confirmations, and a
 // visible audit trail of admin access to user content.
 
-type Section = "overview" | "users" | "neurons" | "welcome" | "announcements" | "audit";
+type Section = "overview" | "users" | "neurons" | "welcome" | "announcements" | "audit" | "door";
 
 const SECTIONS: { id: Section; icon: string; label: string }[] = [
   { id: "overview", icon: "monitoring", label: "Overview" },
   { id: "users", icon: "group", label: "Users" },
+  { id: "door", icon: "mail", label: "Messages & free questions" },
   { id: "neurons", icon: "neurology", label: "Notebooks" },
   { id: "welcome", icon: "waving_hand", label: "Welcome dialog" },
   { id: "announcements", icon: "campaign", label: "Announcements" },
@@ -137,6 +139,7 @@ const AdminPanel: React.FC = () => {
           <OverviewSection users={users} wikis={wikis} announcements={announcements} audit={audit} />
         )}
         {section === "users" && <UsersSection users={users} />}
+        {section === "door" && <AdminDoor />}
         {section === "neurons" && <NeuronsSection wikis={wikis} />}
         {section === "welcome" && (
           <WelcomeEditor announcements={announcements} onSaved={reloadAnnouncements} />
@@ -155,7 +158,7 @@ const AdminPanel: React.FC = () => {
 const StatCard: React.FC<{ icon: string; label: string; value: string }> = ({ icon, label, value }) => (
   <div className="bg-surface-container-high rounded-2xl border border-outline-variant/10 p-5 flex items-center gap-4">
     <span className="material-symbols-outlined text-3xl text-primary" aria-hidden>{icon}</span>
-    <div>
+    <div className="min-w-0 [overflow-wrap:anywhere]">
       <div className="font-headline text-3xl text-foreground leading-none">{value}</div>
       <div className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mt-1.5">{label}</div>
     </div>

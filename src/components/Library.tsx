@@ -1,4 +1,7 @@
+import { firstBook, useFirstBook } from "@/lib/setupNav";
 import { holdReloads, lazyFresh } from "@/lib/lazyFresh";
+import SimpleShelf from "@/components/SimpleShelf";
+import { setSimpleLibrary, simpleLibrary, SIMPLE_UP_TO } from "@/lib/simpleLibrary";
 import { paperSession } from "@/lib/paperSession";
 import VaultDropzone, { VaultDropOverlay, dragCarriesBooks } from "@/components/VaultDropzone";
 import React, { useRef, useState, useMemo, useEffect, useCallback, Suspense } from "react";
@@ -138,7 +141,7 @@ const OTHER_VIEWS: { id: ViewMode; icon: string; label: string; hint: string }[]
 
 const Library: React.FC = () => {
   const { books, addBook, setBookCover, removeBook, trashAvailable, trashedBooks, trashLoading, refreshTrash, restoreBook, purgeBook, emptyTrash, updateBookTitle, updateBookTags, addChapter, removeChapter, loadBookFile, applyChapterGists, applyBookSummary, loadChapterText,
-    shelves, toggleBookShelf, booksLoading, booksError, retryLoadBooks, loadFocus, setActiveTab } = useApp();
+    shelves, shelvesLoading, toggleBookShelf, booksLoading, booksError, retryLoadBooks, loadFocus, setActiveTab, addChapters } = useApp();
   // Reading is not a question about notebooks. Opening a book from here opens
   // the reader and leaves what Chat has loaded alone; taking something to
   // Chat is its own button ("Ask Chat") on a book and on a shelf.
@@ -330,6 +333,10 @@ const Library: React.FC = () => {
   // had.
   const softDelete = trashAvailable !== false;
   const [dragOver, setDragOver] = useState(false);
+  // New people see their books and two things to do with them (SimpleShelf).
+  const [, redraw] = useState(0);
+  const simple = simpleLibrary({ books: books.length, shelves: shelves.length, loading: shelvesLoading || booksLoading });
+  const showSimple = (on: boolean) => { setSimpleLibrary(on); setView("cards"); redraw((n) => n + 1); };
   const closeDragOver = useCallback(() => setDragOver(false), []);
   /** The line under the title: what is here, at a glance. */
   const librarySummary = booksLoading && books.length === 0
@@ -612,7 +619,31 @@ const Library: React.FC = () => {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (files) await takeFiles(files);
+  };
+
+  /** A book the walkthrough handed over is ready once Chat can read it. */
+  const readyForSetup = async (bookId: string | undefined, sentFile: File | undefined, chaptersComing: boolean) => {
+    if (!bookId) { firstBook.set({ phase: "failed", why: "upload" }); return; }
+    const find = () => booksRef.current.find((b) => b.id === bookId);
+    // Chapter detection writes the text Chat reads. It is not worth more than
+    // a minute of anyone's first visit; a slow one finishes behind Chat.
+    for (let i = 0; chaptersComing && i < 120 && !find()?.chapters.length; i++) {
+      const job = structureJobs.get(bookId);
+      if (job?.status === "error" || job?.status === "done") break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const job = structureJobs.get(bookId)?.status;
+    if (sentFile && !find()?.chapters.length && job !== "running" && job !== "queued") {
+      try {
+        const { plainChapters } = await import("@/lib/plainChapters");
+        await addChapters(bookId, await plainChapters(sentFile));
+      } catch (e) { console.warn("The first book's text could not be read:", e); }
+    }
+    firstBook.set({ phase: "ready", bookId, title: find()?.title ?? sentFile?.name ?? "" });
+  };
+
+  const takeFiles = async (files: FileList | File[], forSetup = false) => {
 
     const selectedFiles = Array.from(files);
     const supportedFiles = selectedFiles.filter(isSupportedDocument);
@@ -630,6 +661,7 @@ const Library: React.FC = () => {
     }
 
     if (supportedFiles.length === 0) {
+      if (forSetup) firstBook.set({ phase: "failed", why: "type" });
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -654,6 +686,8 @@ const Library: React.FC = () => {
 
     /** Books handed to chapter detection; these are tagged when it finishes. */
     const structuring = new Set<string>();
+    /** Each book's file as it went up (an EPUB goes up as a PDF). */
+    const sent = new Map<string, File>();
     const processQueueItem = async (item: { id: string; file: File }) => {
       const isEpub = item.file.name.toLowerCase().endsWith(".epub");
       let fileToUpload = item.file;
@@ -721,6 +755,7 @@ const Library: React.FC = () => {
           const finalBookId = await addBook(newBook, fileToUpload);
           updateUploadState(item.id, { status: "success", attempts: attempt, error: undefined });
           addedIds.push(finalBookId);
+          sent.set(finalBookId, fileToUpload);
           uploaded = true;
           // Cover: page one, stored beside the book. Not awaited — a cover
           // arriving a second late must not hold up the next file.
@@ -734,7 +769,8 @@ const Library: React.FC = () => {
           const isPdfUpload = fileToUpload.name.toLowerCase().endsWith(".pdf");
           // Auto-chapterize is a Pro feature (also enforced in the edge function).
           if (planLoaded && !isPaid) {
-            if (isPdfUpload) {
+            // Not in the middle of someone's first minute here.
+            if (isPdfUpload && !forSetup) {
               toast("Auto-chapterize is a Pro feature — upgrade to detect chapters automatically.", { id: "auto-structure-pro" });
             }
           } else if (isPdfUpload && (!priorBook || priorBook.chapters.length === 0)) {
@@ -791,10 +827,21 @@ const Library: React.FC = () => {
 
     setIsUploading(false);
     setJustAdded(addedIds);
+    if (forSetup) void readyForSetup(addedIds[0], sent.get(addedIds[0]), structuring.has(addedIds[0]));
     // Books with no chapter run ahead of them are tagged now, from the title.
     void autoTagArrivals(addedIds.filter((id) => !structuring.has(id)));
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
+
+  const handed = useFirstBook();
+  const takeRef = useRef(takeFiles);
+  takeRef.current = takeFiles;
+  useEffect(() => {
+    if (handed.phase !== "handed") return;
+    const { files } = handed;
+    firstBook.set({ phase: "reading", name: files[0]?.name ?? "" });
+    void takeRef.current(files, true);
+  }, [handed]);
 
   /**
    * File the batch that just landed.
@@ -878,7 +925,7 @@ const Library: React.FC = () => {
     // scan. Say what actually unblocks it, before any scanning; the retired
     // paywall (openPricing no-ops under OPEN_ACCESS) is not the answer.
     if (!apiKey && adminLoaded && !isAdmin) {
-      toast("Figure extraction needs your OpenRouter API key — add one in Settings → AI Models & Keys.");
+      toast("Figure extraction needs your OpenRouter API key — add one in Settings → API keys.");
       return;
     }
     figureJobs.enqueue({
@@ -971,7 +1018,7 @@ const Library: React.FC = () => {
             into two ragged rows. */}
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            {view !== "cards" && (
+            {view !== "cards" && !simple && (
               <button
                 onClick={() => setView("cards")}
                 className="cc-tap-44 shrink-0 flex items-center gap-1.5 px-3 py-3 bg-surface-container-high rounded-xl text-foreground text-sm font-bold border border-outline-variant/10 hover:bg-surface-container-highest transition-all"
@@ -981,7 +1028,7 @@ const Library: React.FC = () => {
                 <span className="sr-only sm:hidden">Back to cards</span>
               </button>
             )}
-            {books.length > 0 ? (
+            {books.length > (simple ? SIMPLE_UP_TO / 2 : 0) || query ? (
               <div className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 min-w-0">
                 <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl pointer-events-none">
                   search
@@ -1062,7 +1109,7 @@ const Library: React.FC = () => {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <DropdownMenu>
+            {!simple && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   aria-label="More library actions"
@@ -1089,6 +1136,13 @@ const Library: React.FC = () => {
                     </span>
                   </DropdownMenuItem>
                 ))}
+                <DropdownMenuItem onSelect={() => showSimple(true)}>
+                  <span className="material-symbols-outlined text-base mr-2" aria-hidden>grid_view</span>
+                  <span className="flex flex-col">
+                    <span>Simple library</span>
+                    <span className="text-[11px] text-on-surface-variant">Only your books. Shelves are kept.</span>
+                  </span>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={handleAutoTag} disabled={!!tagProgress || books.length === 0}>
                   <span className="material-symbols-outlined text-base mr-2" aria-hidden>sell</span>
@@ -1107,7 +1161,7 @@ const Library: React.FC = () => {
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </div>
             {query && (
               <div className=" flex items-center gap-3 flex-wrap">
@@ -1130,7 +1184,7 @@ const Library: React.FC = () => {
         </div>
 
         {/* File-on-arrival. An offer, never a gate — see fileJustAdded. */}
-        {justAdded.length > 0 && !isUploading && (
+        {justAdded.length > 0 && !isUploading && !simple && (
           <div className="flex items-center gap-3 flex-wrap bg-surface-container-low rounded-xl px-5 py-4 border border-outline-variant/10">
             <span className="material-symbols-outlined text-primary" aria-hidden>inbox</span>
             <p className="flex-1 min-w-[12rem] text-sm text-foreground">
@@ -1149,7 +1203,7 @@ const Library: React.FC = () => {
                     {filing ? "Filing…" : "Choose a shelf"}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-44 max-h-72 overflow-y-auto">
+                <DropdownMenuContent align="end" className="min-w-44 max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))]">
                   {shelves.map((f) => (
                     <DropdownMenuItem key={f.id} onSelect={() => fileJustAdded(f.id)}>
                       <span className="material-symbols-outlined text-base mr-2 shrink-0" aria-hidden>shelves</span>
@@ -1352,6 +1406,15 @@ const Library: React.FC = () => {
               Clear search
             </button>
           </div>
+        ) : simple ? (
+          <SimpleShelf
+            books={query ? filteredBooks : sortedBooks}
+            searching={query.trim().length > 0}
+            onOpen={(b) => requestBookLoad(b.id)}
+            onAsk={(b) => { void loadFocus({ kind: "books", bookIds: [b.id], neurons: { kind: "keep" } }); }}
+            onRemove={(b) => { void handleRemove(b); }}
+            onMore={() => showSimple(false)}
+          />
         ) : view === "cards" ? (
           <LibraryDeck
             books={filteredBooks}
@@ -1369,6 +1432,7 @@ const Library: React.FC = () => {
             sortBy={sortBy}
             onSortBy={setSortBy}
             onOpenBook={(id) => requestBookLoad(id)}
+            onAskChat={(id) => { void loadFocus({ kind: "books", bookIds: [id], neurons: { kind: "keep" } }); }}
             softDelete={softDelete}
             onRemove={(id) => {
               const b = books.find((x) => x.id === id);
@@ -1503,10 +1567,11 @@ const Library: React.FC = () => {
 
         {/* YouTube import (the former Reel tab) */}
         <Dialog open={youtubeOpen} onOpenChange={setYoutubeOpen}>
-          <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="font-headline text-2xl text-primary">Import from YouTube</DialogTitle>
-              <DialogDescription>
+          {/* Title and ✕ stay put; the rest scrolls. */}
+          <DialogContent className="flex max-w-2xl max-h-[min(calc(100dvh-1.5rem),46rem)] flex-col gap-0 overflow-hidden p-0">
+            <DialogHeader className="shrink-0 px-4 pb-3 pr-14 pt-4 text-left sm:px-6 sm:pt-5 [@media(max-height:479.98px)]:pb-2 [@media(max-height:479.98px)]:pt-3">
+              <DialogTitle className="font-headline text-xl sm:text-2xl text-primary">Import from YouTube</DialogTitle>
+              <DialogDescription className="text-pretty [@media(max-height:479.98px)]:sr-only">
                 Paste a YouTube URL to extract the full transcript as a readable book — it lands in your Library automatically.
               </DialogDescription>
             </DialogHeader>
@@ -1518,7 +1583,9 @@ const Library: React.FC = () => {
                   </div>
                 }
               >
-                <VideoTranscript initialUrl={youtubeInitialUrl} />
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 sm:pb-6">
+                  <VideoTranscript initialUrl={youtubeInitialUrl} />
+                </div>
               </Suspense>
             </LazyErrorBoundary>
           </DialogContent>

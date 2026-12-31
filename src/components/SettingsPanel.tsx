@@ -1,5 +1,10 @@
+import { trackAudio } from "@/lib/appAudio";
+import type { Patience } from "@/lib/turnEnd";
+import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
+import { playSendSound } from "@/lib/sendSound";
+import { readVoiceLog } from "@/lib/voiceLog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isNativeShell, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
+import { APP_DOWNLOAD_URL, checkForAppUpdate, isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,7 +18,8 @@ import { usePlan } from "@/hooks/usePlan";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { useTheme } from "@/context/ThemeContext";
 import { openPricing } from "@/components/PricingDialog";
-import { openSetupWizard } from "@/components/SetupWizard";
+import { OPEN_ACCESS } from "@/lib/openAccess";
+import { openSetup } from "@/lib/setupNav";
 import { replayOnboarding } from "@/lib/onboarding";
 import PromptLibrary from "@/components/PromptLibrary";
 import ApiKeyManager from "@/components/ApiKeyManager";
@@ -27,18 +33,22 @@ import AiPermissionsSettings from "@/components/AiPermissionsSettings";
 import MemoryLensSettings from "@/components/MemoryLensSettings";
 import ToolFoundrySettings from "@/components/ToolFoundrySettings";
 import ProgramRunnerSettings from "@/components/ProgramRunnerSettings";
+import PhoneScreenSettings from "@/components/PhoneScreenSettings";
+import PhoneProgramsSettings from "@/components/PhoneProgramsSettings";
 import { Choice, Disclosure, Group, Pill, Row, selectCls } from "@/components/settings/SettingsUI";
 import { getMemoryMode, setMemoryMode, MemoryMode } from "@/lib/knowledgeApi";
 import { consumeSettingsSection } from "@/lib/settingsNav";
+import { openModelPicker } from "@/lib/modelPickerNav";
 import {
   AUTO_DIRECTION, DEFAULT_INWORLD_MODEL, DIRECTION_PRESETS, INWORLD_MODELS,
-  synthesizeSpeech, fetchInworldVoices, type InworldDelivery, type InworldVoice,
+  synthesizeSpeech, fetchInworldVoices, equilibriumVoiceCode, type InworldDelivery, type InworldVoice,
 } from "@/lib/inworldTts";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { allProviders, describeModel, freeChatProviders, isNvidiaModel, localModelId, modelProvider, namespacedId, providerConfigured, providerLabel } from "@/lib/providers/registry";
 import type { ProviderId } from "@/lib/providers/types";
 import { namespacedNvidiaId, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { LEAN_MODES, LEAN_MODE_INFO } from "@/lib/leanMode";
+import DeleteAccount from "@/components/DeleteAccount";
 import { validateNvidiaKey } from "@/lib/providers/nvidiaAdapter";
 import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/lib/figureModels";
 
@@ -71,10 +81,6 @@ import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/
 
 const VOICE_QUICK_SEARCH_KEY = "voice_quick_search";
 const VOICE_QUICK_SEARCH_MODEL_KEY = "voice_quick_search_model";
-const BARGE_IN_KEY = "hands_free_barge_in";
-/** The pocket screen defaults ON — it is a battery and phantom-tap guard, and
- *  it existed before it was a setting, so absence must read as enabled. */
-const POCKET_SCREEN_KEY = "hands_free_pocket_screen";
 const LAST_SECTION_KEY = "cc-settings-section";
 
 type SectionId =
@@ -126,8 +132,12 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Voice expressiveness", anchor: "voice-delivery", k: "tts steady expressive stable creative delivery" },
   { s: "voice", label: "Voice engine", anchor: "voice-engine", k: "tts model flash fast cheap inworld" },
   { s: "voice", label: "Hands-free speech speed", anchor: "hf-rate", k: "rate" },
+  { s: "voice", label: "When I pause", anchor: "patience", k: "hands-free wait silence breath cut off send too soon patience" },
+  { s: "voice", label: "App updates", anchor: "app-update", k: "android app version update download apk install" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
+  { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
+  { s: "voice", label: "Sound when sent", anchor: "send-sound", k: "message sent noise chime beep mute earphones" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
   { s: "research", label: "Web search", anchor: "web-search", k: "tavily burplexity internet" },
   { s: "research", label: "Background quick search", anchor: "quick-search" },
@@ -154,6 +164,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
 
 const PROVIDER_GROUP_LABEL: Record<ProviderId, string> = {
   nvidia: "NVIDIA — free, no balance needed",
+  starter: "Free questions",
   gemini: "Gemini — free tier, billed to Google beyond it",
   openrouter: "OpenRouter — billed to your OpenRouter balance",
 };
@@ -326,7 +337,7 @@ const SettingsPanel: React.FC = () => {
     const starter = namespacedNvidiaId(NVIDIA_STARTER_MODEL);
     const existing = savedModels.find((m) => isNvidiaModel(m)) || starter;
     toast.success("NVIDIA key saved", {
-      description: `Chat is still set to ${describeModel(selectedModel)}. Switch it to NVIDIA?`,
+      description: selectedModel ? `Chat is still set to ${describeModel(selectedModel)}. Switch it to NVIDIA?` : "Use it for Chat?",
       duration: 12000,
       action: {
         label: "Switch",
@@ -362,7 +373,7 @@ const SettingsPanel: React.FC = () => {
   const roleUsable = (id: string) => (modelProvider(id) === "nvidia" ? !!nvidiaKeyLast4 : !!apiKey);
   const roleRows = [
     { label: "Chat", id: selectedModel },
-    { label: "Deep Research", id: deepResearchModel },
+    { label: "Deep Research", id: deepResearchModel || selectedModel },
     { label: "Voice", id: voiceModel || selectedModel },
     { label: "Vision (image attached)", id: visionModel || selectedModel },
   ].map((r) => ({ ...r, usable: roleUsable(r.id) }));
@@ -400,7 +411,7 @@ const SettingsPanel: React.FC = () => {
       setOrFreeTier(free);
       const remaining = typeof limit === "number" ? ` · $${Math.max(0, limit - usage).toFixed(2)} left` : " · no spend cap set";
       setOrStatus(free
-        ? `⚠️ Free tier${remaining}. OpenRouter needs a lifetime top-up of about $10 before ANY of its models run — including the ones marked ":free". NVIDIA has no such requirement.`
+        ? `Key valid, no money added${remaining}. Models marked ":free" answer up to 50 questions a day; the others need credit. Adding $10 once raises that to 1,000 a day.`
         : `Key valid${remaining}.`);
     } catch {
       setOrStatus("Couldn't reach OpenRouter to check the key.");
@@ -420,13 +431,12 @@ const SettingsPanel: React.FC = () => {
   // localStorage-backed toggles shared with Chat (it re-reads them when shown).
   const [voiceQuickSearch, setVoiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
-  const [bargeInEnabled, setBargeInEnabled] = useState(() => localStorage.getItem(BARGE_IN_KEY) === "true");
-  const [pocketScreen, setPocketScreen] = useState(() => localStorage.getItem(POCKET_SCREEN_KEY) !== "false");
+  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen, sendSound } = useVoicePrefs();
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
+  const [wakeBackground, setWakeBackground] = useState(() => wakeBackgroundEnabled());
+  const wakeAnywhere = nativeInfo().background; // the installed app may be older
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_KEY, String(voiceQuickSearch)); }, [voiceQuickSearch]);
   useEffect(() => { localStorage.setItem(VOICE_QUICK_SEARCH_MODEL_KEY, voiceQuickSearchModel); }, [voiceQuickSearchModel]);
-  useEffect(() => { localStorage.setItem(BARGE_IN_KEY, String(bargeInEnabled)); }, [bargeInEnabled]);
-  useEffect(() => { localStorage.setItem(POCKET_SCREEN_KEY, String(pocketScreen)); }, [pocketScreen]);
 
   // Off the record (user_settings.is_recording_mode, inverted). The notebook
   // view and Chat re-read it on mount.
@@ -524,7 +534,7 @@ const SettingsPanel: React.FC = () => {
         { style: { model: inworldModel, delivery: inworldDelivery, direction: inworldDirection, scene: "A friendly reading companion greets the reader." } },
       );
       const url = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
-      const audio = new Audio(url);
+      const audio = trackAudio(new Audio(url));
       audio.onended = audio.onerror = () => { try { URL.revokeObjectURL(url); } catch { /* no-op */ } };
       await audio.play();
       toast.success("Voice working");
@@ -533,6 +543,13 @@ const SettingsPanel: React.FC = () => {
     } finally {
       setTestingVoice(false);
     }
+  };
+
+  /** The saved list for one job's menu. The model the job runs on now is
+   *  always there, even once it has been taken off the list. */
+  const jobModels = (now: string) => {
+    const list = savedModels.filter((m) => !isBatchOnlyModel(m) || m === now);
+    return now && !list.includes(now) ? [now, ...list] : list;
   };
 
   const handleAddModel = () => {
@@ -737,10 +754,18 @@ const SettingsPanel: React.FC = () => {
                   id="chat-model"
                   label="Chat model"
                   description={
-                    activeProviderUsable ? (
+                    !selectedModel ? (
+                      <span className="text-destructive">None chosen yet, so Chat can't answer.{" "}
+                        <button data-no-sticker className="underline" onClick={() => openSetup()}>Choose one</button>
+                      </span>
+                    ) : activeProviderUsable ? (
                       <span className="inline-flex items-center gap-1">
                         <span className="material-symbols-outlined text-sm text-primary" aria-hidden>check_circle</span>
                         Answering on {providerLabel(modelProvider(selectedModel))}
+                      </span>
+                    ) : modelProvider(selectedModel) === "starter" ? (
+                      <span>Your free questions are used up.{" "}
+                        <button data-no-sticker className="underline" onClick={() => openSetup("connect")}>Keep asking</button>
                       </span>
                     ) : (
                       <span className="text-destructive">
@@ -751,8 +776,10 @@ const SettingsPanel: React.FC = () => {
                   }
                 >
                   <select value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className={selectCls} aria-label="Chat model">
-                    <ModelOptions models={savedModels.filter((m) => (!isEmbeddingModel(m) && !isBatchOnlyModel(m)) || m === selectedModel)} />
+                    {!selectedModel && <option value="" disabled>None yet</option>}
+                    <ModelOptions models={savedModels.filter((m) => (!isEmbeddingModel(m) && !isBatchOnlyModel(m)) || (m && m === selectedModel))} />
                   </select>
+                  <Button size="sm" variant="outline" onClick={() => openModelPicker()}>Compare models and prices</Button>
                 </Row>
               </Group>
 
@@ -763,28 +790,30 @@ const SettingsPanel: React.FC = () => {
                 <Row id="role-voice" label="Voice replies" description={!roleUsable(voiceModel || selectedModel) ? <span className="text-destructive">No key for this provider — spoken turns will fail</span> : "Spoken replies and hands-free. A fast model feels snappier."}>
                   <select value={voiceModel || ""} onChange={(e) => setVoiceModel(e.target.value)} className={selectCls} aria-label="Voice replies model">
                     <option value="">Same as chat</option>
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === voiceModel)} />
+                    <ModelOptions models={jobModels(voiceModel)} />
                   </select>
                 </Row>
                 <Row
                   id="role-vision"
                   label="Pictures you attach"
                   description={!roleUsable(visionModel || selectedModel) ? <span className="text-destructive">No key for this provider — image turns will fail</span> : "Reads images you add to a message."}
-                  more={<>For best image understanding pick a vision-strong model like <code>google/gemini-2.5-flash</code> (cheap, great at docs/OCR) or <code>google/gemini-2.5-pro</code> (best reasoning).</>}
+                  more={<>For best image understanding pick a vision-strong model like <code>google/gemini-3-flash-preview</code> (cheap, great at docs/OCR) or <code>google/gemini-3.5-flash</code> (better reasoning).</>}
                 >
                   <select value={visionModel || ""} onChange={(e) => setVisionModel(e.target.value)} className={selectCls} aria-label="Vision model">
                     <option value="">Same as chat</option>
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === visionModel)} />
+                    <ModelOptions models={jobModels(visionModel)} />
                   </select>
                 </Row>
-                <Row id="role-deep" label="Deep Research" description={!roleUsable(deepResearchModel) ? <span className="text-destructive">No key for this provider — research turns will fail</span> : "Used when Deep Research is on. Pick a strong reasoner."}>
+                <Row id="role-deep" label="Deep Research" description={!roleUsable(deepResearchModel || selectedModel) ? <span className="text-destructive">No key for this provider — research turns will fail</span> : "Used when Deep Research is on. Pick a strong reasoner."}>
                   <select value={deepResearchModel} onChange={(e) => setDeepResearchModel(e.target.value)} className={selectCls} aria-label="Deep Research model">
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === deepResearchModel)} />
+                    <option value="">Same as chat</option>
+                    <ModelOptions models={jobModels(deepResearchModel)} />
                   </select>
                 </Row>
                 <Row id="role-quick" label="Quick search" description="Sums up background search results. Lightweight is best.">
                   <select value={voiceQuickSearchModel || selectedModel} onChange={(e) => setVoiceQuickSearchModel(e.target.value)} className={selectCls} aria-label="Quick search model">
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === voiceQuickSearchModel)} />
+                    {!voiceQuickSearchModel && !selectedModel && <option value="" disabled>None yet</option>}
+                    <ModelOptions models={jobModels(voiceQuickSearchModel)} />
                   </select>
                 </Row>
                 <Row
@@ -795,7 +824,7 @@ const SettingsPanel: React.FC = () => {
                 >
                   <select value={utilityModel || ""} onChange={(e) => setUtilityModel(e.target.value)} className={selectCls} aria-label="Background model">
                     <option value="">Automatic (low-cost)</option>
-                    <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m) || m === utilityModel)} />
+                    <ModelOptions models={jobModels(utilityModel)} />
                   </select>
                 </Row>
                 <Row
@@ -911,7 +940,7 @@ const SettingsPanel: React.FC = () => {
                       />
                       <Button size="sm" onClick={handleAddModel}>Add</Button>
                     </div>
-                    {(["nvidia", "openrouter"] as const).map((p) => {
+                    {allProviders().map((p) => {
                       const group = savedModels.filter((m) => modelProvider(m) === p);
                       if (group.length === 0) return null;
                       return (
@@ -959,7 +988,7 @@ const SettingsPanel: React.FC = () => {
                     })}
                     <button
                       data-no-sticker
-                      onClick={() => window.open("#/models", "_blank")}
+                      onClick={() => openModelPicker()}
                       className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
                       <span className="material-symbols-outlined text-sm" aria-hidden>leaderboard</span>
@@ -1006,12 +1035,12 @@ const SettingsPanel: React.FC = () => {
                   purpose="Hundreds of models, paid per use. Also runs images, video and book tools."
                   saved={!!apiKey}
                   status={apiKey && orStatus ? (
-                    <span className={orFreeTier ? "text-destructive" : ""}>
+                    <span>
                       {orStatus}
-                      {orFreeTier && !nvidiaKeyLast4 && " Add a free NVIDIA key below to keep chatting."}
+                      {orFreeTier && !nvidiaKeyLast4 && " A free NVIDIA key below works as well."}
                     </span>
                   ) : undefined}
-                  more={<>Pays per token, billed to your OpenRouter account. OpenRouter requires a lifetime top-up of about $10 before its models will run — <strong>including the ones labelled <code>:free</code></strong>. NVIDIA has no such requirement.</>}
+                  more={<>You pay OpenRouter for what you use. Models labelled <code>:free</code> cost nothing, up to 50 questions a day and 20 a minute; once you have added $10 in all, 1,000 a day.</>}
                   actions={orFreeTier && nvidiaKeyLast4 && modelProvider(selectedModel) === "openrouter" ? (
                     <Button
                       size="sm"
@@ -1148,6 +1177,31 @@ const SettingsPanel: React.FC = () => {
                     )}
                   </Row>
                 )}
+                {inworldApiKey && inworldVoiceId && (
+                  <Row label="Equilibrium" description="Copy a code that makes Equilibrium's coach read in this voice. Paste it in Equilibrium: Settings → The coach's voice. It holds your Inworld key, so keep it to yourself.">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        const code = equilibriumVoiceCode({
+                          key: inworldApiKey,
+                          voice: inworldVoiceId,
+                          model: inworldModel,
+                          delivery: inworldDelivery,
+                          direction: inworldDirection,
+                        });
+                        try {
+                          await navigator.clipboard.writeText(code);
+                          toast.success("Voice code copied", { description: "Paste it in Equilibrium: Settings → The coach's voice." });
+                        } catch {
+                          window.prompt("Copy this code, then paste it in Equilibrium:", code);
+                        }
+                      }}
+                    >
+                      Use in Equilibrium
+                    </Button>
+                  </Row>
+                )}
                 {inworldApiKey && (
                   <>
                     <Row
@@ -1230,12 +1284,55 @@ const SettingsPanel: React.FC = () => {
                   </div>
                 </Row>
                 <Row
+                  id="patience"
+                  label="When I pause"
+                  description={patience === "quick"
+                    ? "Sends after about a second of quiet."
+                    : patience === "patient"
+                      ? "Waits about 3 seconds, longer mid-sentence."
+                      : "Waits about 2 seconds, longer mid-sentence."}
+                  more="Hands-free looks at your words to tell a breath from the end. “What is this chapter about?” is sent sooner; stop on “and then the…” and it keeps waiting. Saying “hold on” or “let me think” buys more time."
+                >
+                  <Choice<Patience>
+                    ariaLabel="When I pause"
+                    value={patience}
+                    onChange={(v) => voicePrefs.set("patience", v)}
+                    options={[
+                      { value: "quick", label: "Quick" },
+                      { value: "normal", label: "Normal" },
+                      { value: "patient", label: "Patient" },
+                    ]}
+                  />
+                </Row>
+                <Row id="send-sound" label="Sound when sent" description="A soft pop when your message goes, typed or spoken.">
+                  <Switch
+                    checked={sendSound}
+                    // Turning it on plays it, so you know what you chose.
+                    onCheckedChange={(on) => { voicePrefs.set("sendSound", on); if (on) playSendSound(); }}
+                    aria-label="Sound when sent"
+                  />
+                </Row>
+                <Row
+                  id="hf-log"
+                  label="Hands-free log"
+                  description="If a message does not send, copy this and share it."
+                  more="The last things hands-free did on this device: when the microphone closed, stopped answering, or a reply failed. It holds no words you said, only how many, and is never sent anywhere by itself."
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigator.clipboard.writeText(readVoiceLog()).then(() => toast.success("Hands-free log copied"), () => toast.error("This browser would not copy it."))}
+                  >
+                    Copy
+                  </Button>
+                </Row>
+                <Row
                   id="barge-in"
                   label="Interrupt by talking"
-                  description={bargeInEnabled ? "Talk over a reply to stop it." : "Turn-based — no echo."}
+                  description={isNativeShell ? "Works in a browser, not in the app yet." : bargeInEnabled ? "Talk over a reply to stop it." : "Turn-based — no echo."}
                   more="When on, hands-free keeps listening while the assistant speaks and stops it the moment you start talking. Headphones give the most reliable results."
                 >
-                  <Switch checked={bargeInEnabled} onCheckedChange={setBargeInEnabled} aria-label="Interrupt by talking" />
+                  <Switch checked={bargeInEnabled && !isNativeShell} disabled={isNativeShell} onCheckedChange={(on) => voicePrefs.set("bargeIn", on)} aria-label="Interrupt by talking" />
                 </Row>
                 <Row
                   id="pocket"
@@ -1243,15 +1340,15 @@ const SettingsPanel: React.FC = () => {
                   description="On phones, dims after 12s untouched. Double-tap to wake."
                   more="Hands-free holds the screen awake for the mic, which leaves a bright, touch-live display in your pocket. After 12 seconds untouched this covers it with a near-black layer that swallows stray taps — the BookWorm keeps you company on it."
                 >
-                  <Switch checked={pocketScreen} onCheckedChange={setPocketScreen} aria-label="Pocket screen" />
+                  <Switch checked={pocketScreen} onCheckedChange={(on) => voicePrefs.set("pocket", on)} aria-label="Pocket screen" />
                 </Row>
                 <Row
                   id="wake-phrase"
                   label="Wake phrase"
                   description={isNativeShell
-                    ? (wakePhrase ? "Say “activate hands free mode” while the app is open." : "Off — start hands-free from the mic button.")
+                    ? (wakePhrase ? (wakeAnywhere && wakeBackground ? "Say “activate hands free mode” any time." : "Say “activate hands free mode” while the app is open.") : "Off — start hands-free from the mic button.")
                     : "Needs the BookWorm Android app."}
-                  more="While the app is on screen, the phone listens for “activate hands free mode” and starts hands-free from any tab. The phrase is recognised on the phone itself — no audio leaves it — but the microphone stays open whenever the app is showing, so Android shows its mic indicator. In the app, hands-free keeps going with the screen off."
+                  more="The phone listens for “activate hands free mode” and starts hands-free. The phrase is recognised on the phone itself, and no audio leaves it. The microphone stays open while it listens, so Android shows its mic indicator and a notification, which also has a Stop button."
                 >
                   <Switch
                     checked={isNativeShell && wakePhrase}
@@ -1260,7 +1357,55 @@ const SettingsPanel: React.FC = () => {
                     aria-label="Wake phrase"
                   />
                 </Row>
+                {isNativeShell && wakePhrase && (
+                  <Row
+                    id="wake-background"
+                    label="Hear it with the app closed"
+                    description={!wakeAnywhere
+                      ? "Needs the newest BookWorm app."
+                      : wakeBackground ? "Also with the screen off." : "Off: only while the app is on screen."}
+                    more="Listening all day uses some battery. After a phone restart, tap BookWorm's notification once so it can hear you again."
+                  >
+                    <Switch
+                      checked={wakeAnywhere && wakeBackground}
+                      disabled={!wakeAnywhere}
+                      onCheckedChange={(on) => { setWakeBackground(on); setWakeBackgroundEnabled(on); }}
+                      aria-label="Hear it with the app closed"
+                    />
+                  </Row>
+                )}
+                {wakePhrase && wakeAnywhere && wakeBackground && !nativeInfo().store && (
+                  <Row
+                    id="wake-assistant"
+                    label="Listen again after a restart"
+                    description={nativeInfo().assistant ? "On: BookWorm is this phone's assistant app." : "Optional: make BookWorm the phone's assistant app."}
+                    more="Android only lets the phone's assistant app start listening by itself after a restart. Choosing BookWorm replaces Gemini or whichever assistant you use now, and holding the power button then starts hands-free. You can change it back on the same screen."
+                  >
+                    <Button size="sm" variant="outline" onClick={openAssistantSettings}>
+                      {nativeInfo().assistant ? "Change" : "Choose"}
+                    </Button>
+                  </Row>
+                )}
               </Group>
+              {isNativeShell && (
+                <Group title="App">
+                  <Row
+                    id="app-update"
+                    label="App updates"
+                    description={nativeInfo().store
+                      ? `Version ${nativeInfo().version}. New versions come from the Play Store.`
+                      : nativeInfo().updates
+                      ? `Version ${nativeInfo().version}. New versions install by themselves on Wi-Fi.`
+                      : `Version ${nativeInfo().version || "unknown"} can't update itself. Get the newest app once and it will from then on.`}
+                  >
+                    {!nativeInfo().store && <Button size="sm" variant="outline" onClick={() => nativeInfo().updates ? checkForAppUpdate() : window.open(APP_DOWNLOAD_URL, "_blank")}>
+                      {nativeInfo().updates ? "Check now" : "Get it"}
+                    </Button>}
+                  </Row>
+                </Group>
+              )}
+              <PhoneScreenSettings />
+              <PhoneProgramsSettings />
             </>
           )}
 
@@ -1519,12 +1664,14 @@ const SettingsPanel: React.FC = () => {
           {active === "account" && (
             <Group>
               <Row id="plan" label={user?.email || "Signed in"} description={<span className="capitalize">{isPaid ? `${plan} plan` : "Free plan"}</span>}>
-                <Button size="sm" variant={isPaid ? "outline" : "default"} onClick={() => openPricing()}>
-                  {isPaid ? "Manage plan" : "Upgrade"}
-                </Button>
+                {!OPEN_ACCESS && !nativeInfo().store && (
+                  <Button size="sm" variant={isPaid ? "outline" : "default"} onClick={() => openPricing()}>
+                    {isPaid ? "Manage plan" : "Upgrade"}
+                  </Button>
+                )}
               </Row>
-              <Row id="setup" label="Setup helper" description="Bookworm walks you through connecting an AI and adding a first book.">
-                <Button size="sm" variant="outline" onClick={() => openSetupWizard(0)}>Run</Button>
+              <Row id="setup" label="Setup helper" description="Three quick steps: sign in, choose a model, add a book.">
+                <Button size="sm" variant="outline" onClick={() => openSetup()}>Run</Button>
               </Row>
               <Row id="tips" label="Bookworm's tips" description="Explains each tab the first time you open it, and brings back the getting-started list.">
                 <Button
@@ -1544,6 +1691,13 @@ const SettingsPanel: React.FC = () => {
               <Disclosure id="dev-keys" icon="code" label="Developer API keys" summary="Keys for the Bookworm API — separate from your AI provider keys">
                 <ApiKeyManager />
               </Disclosure>
+              <Row id="help" label="Help and privacy" description="Write to us, or read what is kept and who can see it.">
+                <Button size="sm" variant="outline" asChild><a href="contact.html">Contact</a></Button>
+                <Button size="sm" variant="outline" asChild><a href="privacy.html">Privacy</a></Button>
+              </Row>
+              <Row id="delete-account" label="Delete account" description="Removes your account, books, notes and chats for good.">
+                <DeleteAccount />
+              </Row>
             </Group>
           )}
 

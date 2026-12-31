@@ -3,6 +3,7 @@ import { Switch } from "@/components/ui/switch";
 import { Group, Row } from "@/components/settings/SettingsUI";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { AUTO_APPROVE } from "@/lib/foundryAuto";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import {
   analyzeToolCode,
@@ -638,7 +639,7 @@ const ToolFoundrySettings: React.FC<ToolFoundrySettingsProps> = ({ onCapability 
       )}
 
       <Group>
-        <Row label="Forge new tools" description="The AI may write tools for itself. Each waits for your approval.">
+        <Row label="Forge new tools" description="The AI may write tools for itself. Each waits for your approval, unless you switch that off below.">
           <Switch checked={forgeOn} onCheckedChange={(v) => setChatToolPermission("forge_tool", v)} aria-label="Allow forging tools" />
         </Row>
         <Row
@@ -647,6 +648,17 @@ const ToolFoundrySettings: React.FC<ToolFoundrySettingsProps> = ({ onCapability 
           more="This is the master switch, read at run time — flipping it off stops everything immediately."
         >
           <Switch checked={runOn} onCheckedChange={(v) => setChatToolPermission("run_tool", v)} aria-label="Allow running tools" />
+        </Row>
+        <Row
+          label="Save and approve automatically"
+          description="What the AI writes is ready to use at once, in both Foundries."
+          more="It still asks when a program has both a secret and internet access, when its checks fail, and when a new version would start without its saved data."
+        >
+          <Switch
+            checked={chatToolPermissions[AUTO_APPROVE] === true}
+            onCheckedChange={(v) => { setChatToolPermission(AUTO_APPROVE, v); if (v) setChatToolPermission("run_tool", true); }}
+            aria-label="Save and approve automatically"
+          />
         </Row>
         <Row
           label="Auto-approve safe updates"

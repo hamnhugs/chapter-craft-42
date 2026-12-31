@@ -481,8 +481,32 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Covered app is linked and that `covered` reads and changes it, at once and
   // with Covered's own numbers (+552). The default build carries every tool,
   // so it carries this line; a real turn carries it only while Covered is linked.
-  const BASELINE_LENGTH = 26090;
-  const BASELINE_DIGEST = "d221ff42";
+  // Re-captured 2026-12-10 (later the same day): the Covered line now also says a
+  // question about the user's own money is answered from `covered` first, not by
+  // searching notebooks, goals, files or books (+268). Measured live: "what do I
+  // pay a month" was researched through notebooks with the tool offered and unused.
+  // Re-captured 2026-12-21 (lists into a notebook): one gated line says a list
+  // from a book becomes a notebook in ONE `create_wiki` call, one anchored note
+  // per item, and open:true to show it (+588).
+  // Re-captured 2026-12-21 (found in a book): notes are saved only when the
+  // user asks, with plain titles and no ids; pages come from tool results,
+  // never the book's index or contents (+352).
+  // Re-captured 2026-12-25 (reading activity): one gated line says what the user
+  // opened and for how long is recorded per book, needs no notebook, and comes
+  // from `library_activity` (+256).
+  // Re-captured 2026-12-25 (saves that work, one answer): a standing instruction
+  // to save as you go counts as asking, and one line says to answer once (+446).
+  // Re-captured 2026-12-28 (modes by asking): one gated line says Chat switches
+  // hands-free and the other modes itself with `change_modes` (+304).
+  // Re-captured 2026-12-28 (the phone): one gated line, inside the Android app
+  // only, says what `phone` can do and that waiting is not done (+844).
+  // Re-captured 2026-12-28 (phone programs): one gated line, inside the Android
+  // app 4.4+ only, says Chat can write programs that run on the phone.
+  // Re-captured 2026-12-29 (the screen): one gated line, inside the Android app
+  // 4.5+ only, says Chat can hand a task in another app to `phone_screen` (+739).
+  // And 2026-12-29: phone_screen opens the app itself; no buttons read out.
+  const BASELINE_LENGTH = 30893;
+  const BASELINE_DIGEST = "6b3ea001";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

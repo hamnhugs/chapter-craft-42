@@ -1,3 +1,4 @@
+import { readingLog } from "@/lib/readingLog";
 import { cameraTrip, paperSession } from "@/lib/paperSession";
 import { recallTab, rememberTab } from "@/lib/tabMemory";
 import { RESUMABLE_MIN_BYTES, uploadResumable } from "@/lib/resumableUpload";
@@ -13,6 +14,7 @@ import { fetchShelfMembership, applyShelfDelta, type ShelfDelta } from "@/lib/sh
 import { listFolders, createFolder, renameFolder, deleteFolder, type BookFolder } from "@/lib/bookFolders";
 import { applyLoad, describeLoad, focusChanged, focusEpoch, type FocusState, type LoadAction, type NeuronChoice } from "@/lib/counselFocus";
 import { bookContextStore } from "@/lib/chatBooks";
+import { libraryArrival } from "@/lib/loadedBooks";
 import { ASSISTANT_TAG, mergeReservedTags } from "@/lib/bookProvenance";
 import { MAX_ACTIVE_NEURONS } from "@/lib/neuronAccess";
 import { workspaceStore } from "@/lib/workspaceStore";
@@ -645,12 +647,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveBookId(null);
       setMultiShelf(false);
       // Signed out is a settled state, not a pending one.
+      libraryArrival.settle();
       setBooksLoading(false);
       setBooksError(null);
       return;
     }
     setBooksLoading(true);
     setBooksError(null);
+    libraryArrival.begin();
 
     let cancelled = false;
 
@@ -711,6 +715,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (bookRows.error) {
         console.error("Failed to load books:", bookRows.error);
         setBooksError(bookRows.error.message || "Could not reach your library.");
+        libraryArrival.settle();
         setBooksLoading(false);
         return;
       }
@@ -742,6 +747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // The library (and the chat's view of it) is usable from here on, even
       // if chapters never arrive.
       setBooks(dbBooks);
+      libraryArrival.mark("books", "here");
       setBooksError(null);
       setBooksLoading(false);
       // Stored covers are private objects: sign the ones this device has no
@@ -783,6 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (chapterRows.error) {
           // Books stay. A chapter list is an enhancement, not a precondition.
           console.error("Failed to load chapters:", chapterRows.error);
+          libraryArrival.mark("chapters", "failed");
           return;
         }
 
@@ -800,6 +807,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }, {});
 
         setBooks((prev) => prev.map((b) => ({ ...b, chapters: chaptersByBookId[b.id] || b.chapters })));
+        libraryArrival.mark("chapters", "here");
       });
 
       // With the mirror gone there is no second store to fall back on, so
@@ -814,6 +822,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // Junction table missing: there genuinely are no memberships.
             // That is a settled answer, so the UI may stop counting.
             setMembershipLoaded(true);
+            libraryArrival.mark("shelves", "here");
             return;
           }
           setMultiShelf(true);
@@ -824,12 +833,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             initialIds.has(b.id) ? { ...b, folderIds: membership.get(b.id) || [] } : b
           ));
           setMembershipLoaded(true);
+          libraryArrival.mark("shelves", "here");
         })
         .catch((e) => {
           // Transient (network, auth). NOT the same claim as "no shelves":
           // membershipLoaded stays false so nothing downstream states a count
           // it never established.
           if (cancelled) return;
+          libraryArrival.mark("shelves", "failed");
           console.error("Failed to load shelf membership:", e);
         });
     };
@@ -947,6 +958,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       /* localStorage unavailable — skip restore */
     }
   }, [user, books, activeBookId]);
+
+  // The reading log follows the signed-in user and knows which books exist.
+  useEffect(() => {
+    if (!user) return;
+    readingLog.init(user.id);
+    window.addEventListener("storage", readingLog.onStorage);
+    const back = () => { if (document.visibilityState === "visible") void readingLog.sync(); };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("storage", readingLog.onStorage);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [user]);
+  useEffect(() => {
+    if (!user || books.length === 0) return;
+    readingLog.setBooks(books.map((b) => b.id));
+    void readingLog.sync();
+  }, [user, books]);
 
   // Persist the active book so it survives reloads (per-user key).
   useEffect(() => {

@@ -3,9 +3,12 @@ import { isNativeShell, nativeSignInWithGoogle } from "@/lib/nativeShell";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useToast } from "@/hooks/use-toast";
+import { passwordReset, sendPasswordReset } from "@/lib/account";
 
 const Auth: React.FC = () => {
-  const [isLogin, setIsLogin] = useState(true);
+  // The front page's "Start free" lands on making an account, not on signing in.
+  const [view, setView] = useState<"in" | "up" | "forgot">(() => (/[?&]new=1/.test(window.location.hash) ? "up" : "in"));
+  const isLogin = view === "in";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -13,6 +16,18 @@ const Auth: React.FC = () => {
   const { toast } = useToast();
 
   useEffect(() => {
+    // An old or used "forgot password" link: no session came with it.
+    if (passwordReset.due()) {
+      const t = setTimeout(async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) return;
+        passwordReset.done();
+        setView("forgot");
+        toast({ title: "That link no longer works", description: "Ask for a new one here.", variant: "destructive" });
+      }, 2500);
+      return () => clearTimeout(t);
+    }
+
     // OAuth failures come back as redirect params, never through the
     // signInWithOAuth() call — surface them, else "nothing happens".
     // (main.tsx rewrites bare #error=... fragments to #/auth?... so this
@@ -72,7 +87,13 @@ const Auth: React.FC = () => {
     e.preventDefault();
     setLoading(true);
 
-    if (isLogin) {
+    if (view === "forgot") {
+      const why = await sendPasswordReset(email);
+      if (why) toast({ title: "That did not send", description: why, variant: "destructive" });
+      // The same words whether or not there is an account: this page must not
+      // tell a stranger who has one.
+      else toast({ title: "Check your email", description: "If there is an account for that address, a link to choose a new password is on its way." });
+    } else if (isLogin) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         toast({ title: "Login failed", description: error.message, variant: "destructive" });
@@ -123,7 +144,7 @@ const Auth: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background p-6 relative overflow-hidden">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-6 relative overflow-hidden">
       {/* Background glow */}
       <div className="absolute inset-0 z-0 opacity-20 pointer-events-none" style={{ backgroundImage: "radial-gradient(circle at 50% 50%, hsl(43 100% 50%) 0%, transparent 70%)" }} />
 
@@ -135,7 +156,9 @@ const Auth: React.FC = () => {
           </div>
           <div className="flex flex-col gap-1">
             <h1 className="font-headline font-bold text-4xl tracking-tight text-primary">Bookworm Studio</h1>
-            <p className="text-secondary italic font-headline text-lg">{"\n"}</p>
+            <p className="text-on-surface-variant">
+              {view === "up" ? "Make your free account." : view === "forgot" ? "We will email you a link to choose a new password." : "Talk to your book, hands free."}
+            </p>
           </div>
         </header>
 
@@ -144,49 +167,52 @@ const Auth: React.FC = () => {
           {/* Toggle */}
           <div className="flex mb-8 bg-surface-container-lowest rounded-lg p-1">
             <button
-              onClick={() => setIsLogin(true)}
+              type="button" aria-pressed={isLogin} onClick={() => setView("in")}
               className={`flex-1 py-2 text-sm font-semibold rounded-md transition-all ${isLogin ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant hover:text-primary"}`}
             >
-              Sign In
+              Sign in
             </button>
             <button
-              onClick={() => setIsLogin(false)}
-              className={`flex-1 py-2 text-sm font-semibold rounded-md transition-all ${!isLogin ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant hover:text-primary"}`}
+              type="button" aria-pressed={view === "up"} onClick={() => setView("up")}
+              className={`flex-1 py-2 text-sm font-semibold rounded-md transition-all ${view === "up" ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant hover:text-primary"}`}
             >
-              Sign Up
+              New account
             </button>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-widest text-on-surface-variant ml-1">Email Address</label>
+              <label htmlFor="auth-email" className="text-sm font-semibold ml-1">Email</label>
               <div className="relative">
                 <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl">alternate_email</span>
                 <input
-                  type="email" value={email} onChange={(e) => setEmail(e.target.value)} required
+                  id="auth-email" autoComplete="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required
                   className="w-full bg-surface-container-low border-none rounded-xl py-4 pl-12 pr-4 text-foreground placeholder:text-on-surface-variant/50 focus:ring-1 focus:ring-primary/40 transition-all"
-                  placeholder="scholar@bookwormstudio.com"
+                  placeholder="you@example.com"
                 />
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-widest text-on-surface-variant ml-1">Password</label>
+            {view !== "forgot" && <div className="space-y-2">
+              <label htmlFor="auth-password" className="text-sm font-semibold ml-1">Password</label>
               <div className="relative">
                 <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl">lock</span>
                 <input
-                  type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6}
+                  id="auth-password" autoComplete={isLogin ? "current-password" : "new-password"} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6}
                   className="w-full bg-surface-container-low border-none rounded-xl py-4 pl-12 pr-4 text-foreground placeholder:text-on-surface-variant/50 focus:ring-1 focus:ring-primary/40 transition-all"
-                  placeholder="••••••••"
+                  aria-describedby={isLogin ? undefined : "auth-password-help"}
                 />
               </div>
-            </div>
+              {isLogin
+                ? <button type="button" onClick={() => setView("forgot")} className="min-h-11 px-1 text-sm text-on-surface-variant underline underline-offset-4 hover:text-foreground">Forgot your password?</button>
+                : <p id="auth-password-help" className="ml-1 text-sm text-on-surface-variant">At least 6 letters or numbers.</p>}
+            </div>}
 
             <button
               type="submit" disabled={loading}
               className="w-full py-4 bg-primary-container text-on-primary-container font-bold rounded-xl shadow-lg active:scale-95 transition-transform duration-150 disabled:opacity-50"
             >
-              {loading ? "Loading…" : isLogin ? "Sign In to Library" : "Create Account"}
+              {loading ? "One moment…" : isLogin ? "Sign in" : view === "up" ? "Create account" : "Send me the link"}
             </button>
 
             <div className="relative py-2">
@@ -215,7 +241,11 @@ const Auth: React.FC = () => {
             </button>
           </form>
         </section>
-
+        <nav aria-label="About" className="flex flex-wrap justify-center gap-x-6 text-sm text-on-surface-variant">
+          {[["privacy.html", "Privacy"], ["contact.html", "Contact"]].map(([href, label]) => (
+            <a key={href} href={href} className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-foreground">{label}</a>
+          ))}
+        </nav>
       </main>
 
       {/* Decorative */}

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { parseLocators, type CardLocator } from "@/lib/cardLocators";
+import { fetchRetiredRows, localDay, resolveNoteDates } from "@/lib/noteDates";
 
 /**
  * The notes index — the always-loaded half of the memory design.
@@ -38,6 +39,8 @@ export interface IndexNote {
   aliases: string[];
   wiki_id: string | null;
   created_at: string;
+  /** First entered, when a later correction rewrote the row. */
+  entered_at?: string | null;
 }
 
 /** Normalize a hook from any writer: one line, trimmed, bounded. */
@@ -51,8 +54,18 @@ export function cleanHook(raw: unknown): string | null {
  *  Sleep Cycle to write a real one: the first sentence, bounded. */
 export function fallbackHook(content: string, max = 140): string {
   const flat = String(content || "")
-    .replace(/[#>*_`]+/g, " ")
+    // rich notes: drop the structure, keep the words
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[^\n]*|(?![\s\S]))/gm, " ")
+    .replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/gm, " ")
+    .replace(/\[!\w+\][+-]?/g, " ")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s*/gm, " ")
+    .replace(/\$\$[\s\S]*?\$\$/g, " ")
+    .replace(/\[\^[^\]]+\](:)?/g, " ")
+    .replace(/\s*\|\s*/g, " · ")
+    .replace(/[#>*_`~]+/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/(?:\s*·\s*){2,}/g, " · ")
+    .replace(/^[\s·]+|[\s·]+$/g, "")
     .trim();
   if (!flat) return "";
   const sentence = flat.match(/^.{20,}?[.!?](?=\s|$)/)?.[0] ?? flat;
@@ -115,6 +128,7 @@ export async function fetchNotesIndex(wikiIds: string[] | null): Promise<IndexNo
       .in("id", needBody.slice(0, 200));
     for (const r of (b || []) as any[]) bodies.set(r.id, String(r.content || ""));
   }
+  const retired = await fetchRetiredRows();
   const notes: IndexNote[] = rows.map((r) => ({
     id: r.id,
     title: String(r.title || ""),
@@ -125,6 +139,7 @@ export async function fetchNotesIndex(wikiIds: string[] | null): Promise<IndexNo
     aliases: Array.isArray(r.aliases) ? r.aliases.filter((a: unknown): a is string => typeof a === "string") : [],
     wiki_id: r.wiki_id ?? null,
     created_at: String(r.created_at || ""),
+    entered_at: resolveNoteDates(r, retired).entered,
   }));
   for (const n of notes) refs.set(noteRef(n.id), n.id);
   cache = { key, at: Date.now(), notes };
@@ -153,7 +168,8 @@ export function renderIndexLines(
   for (const n of notes) {
     const hook = n.hook || fallbackHook(n.content);
     const anchor = noteAnchor(n);
-    const line = `- [${noteRef(n.id)}] ${clean(n.title, 90) || "(untitled)"}${hook ? ` — ${clean(hook, HOOK_MAX)}` : ""}${anchor ? ` (${clean(anchor, 80)})` : ""}`;
+    const day = localDay(n.entered_at || n.created_at);
+    const line = `- [${noteRef(n.id)}] ${clean(n.title, 90) || "(untitled)"}${hook ? ` — ${clean(hook, HOOK_MAX)}` : ""}${anchor ? ` (${clean(anchor, 80)})` : ""}${day ? ` · ${day}` : ""}`;
     if (used + line.length + 1 > budget) break;
     lines.push(line);
     used += line.length + 1;

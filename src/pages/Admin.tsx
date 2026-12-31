@@ -47,7 +47,7 @@ const fmtDateTime = (iso: string | null) => {
 };
 
 const CenterSpinner: React.FC<{ label?: string }> = ({ label }) => (
-  <div className="flex flex-col items-center justify-center h-screen text-muted-foreground gap-3">
+  <div className="flex flex-col items-center justify-center h-dvh text-muted-foreground gap-3">
     <Loader2 className="w-6 h-6 animate-spin" />
     {label && <span className="text-sm">{label}</span>}
   </div>
@@ -78,7 +78,7 @@ const AdminLogin: React.FC<{ onSuccess: () => void }> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="min-h-dvh flex items-center justify-center bg-background px-4">
       <form
         onSubmit={submit}
         className="w-full max-w-sm bg-surface-container-low border border-outline-variant/15 rounded-2xl p-8 shadow-xl"
@@ -174,14 +174,11 @@ const VisitChart: React.FC<{ userId: string }> = ({ userId }) => {
 /* ------------------------------------------------------------------ */
 /* edit-settings dialog                                               */
 /* ------------------------------------------------------------------ */
-const FIELD_DEFS: { key: keyof EditForm; label: string; secret?: boolean; placeholder?: string }[] = [
-  { key: "selectedModel", label: "Active chat model", placeholder: "e.g. google/gemini-2.5-flash" },
-  { key: "deepResearchModel", label: "Deep research model", placeholder: "e.g. google/gemini-2.5-pro" },
+const FIELD_DEFS: { key: keyof EditForm; label: string; placeholder?: string }[] = [
+  { key: "selectedModel", label: "Active chat model", placeholder: "e.g. google/gemini-3.5-flash" },
+  { key: "deepResearchModel", label: "Deep research model", placeholder: "e.g. google/gemini-3.5-flash" },
   { key: "voiceModel", label: "Voice model (blank = same as chat)", placeholder: "optional" },
   { key: "wikiModel", label: "Notes model — tidy-ups and health checks (blank = default)", placeholder: "optional" },
-  { key: "openrouterApiKey", label: "OpenRouter API key", secret: true, placeholder: "sk-or-..." },
-  { key: "inworldApiKey", label: "Inworld API key", secret: true, placeholder: "optional" },
-  { key: "burplexityApiToken", label: "Burplexity search token", secret: true, placeholder: "optional" },
 ];
 
 interface EditForm {
@@ -189,9 +186,6 @@ interface EditForm {
   deepResearchModel: string;
   voiceModel: string;
   wikiModel: string;
-  openrouterApiKey: string;
-  inworldApiKey: string;
-  burplexityApiToken: string;
 }
 
 const EditUserDialog: React.FC<{
@@ -201,9 +195,7 @@ const EditUserDialog: React.FC<{
 }> = ({ user, onClose, onSaved }) => {
   const [form, setForm] = useState<EditForm>({
     selectedModel: "", deepResearchModel: "", voiceModel: "", wikiModel: "",
-    openrouterApiKey: "", inworldApiKey: "", burplexityApiToken: "",
   });
-  const [reveal, setReveal] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -213,11 +205,7 @@ const EditUserDialog: React.FC<{
       deepResearchModel: user.deep_research_model || "",
       voiceModel: user.voice_model || "",
       wikiModel: user.wiki_model || "",
-      openrouterApiKey: user.openrouter_api_key || "",
-      inworldApiKey: user.inworld_api_key || "",
-      burplexityApiToken: user.burplexity_api_token || "",
     });
-    setReveal({});
   }, [user]);
 
   const save = async () => {
@@ -229,9 +217,6 @@ const EditUserDialog: React.FC<{
         deepResearchModel: form.deepResearchModel,
         voiceModel: form.voiceModel,
         wikiModel: form.wikiModel,
-        openrouterApiKey: form.openrouterApiKey,
-        inworldApiKey: form.inworldApiKey,
-        burplexityApiToken: form.burplexityApiToken,
       });
       toast.success("Settings updated");
       onSaved();
@@ -271,28 +256,23 @@ const EditUserDialog: React.FC<{
               {FIELD_DEFS.map((f) => (
                 <div key={f.key} className="space-y-1.5">
                   <Label htmlFor={`f-${f.key}`}>{f.label}</Label>
-                  <div className="relative">
-                    <Input
-                      id={`f-${f.key}`}
-                      type={f.secret && !reveal[f.key] ? "password" : "text"}
-                      value={form[f.key]}
-                      placeholder={f.placeholder}
-                      onChange={(e) => setForm((p) => ({ ...p, [f.key]: e.target.value }))}
-                      className={f.secret ? "pr-10 font-mono text-xs" : ""}
-                    />
-                    {f.secret && (
-                      <button
-                        type="button"
-                        onClick={() => setReveal((r) => ({ ...r, [f.key]: !r[f.key] }))}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                        aria-label={reveal[f.key] ? "Hide" : "Show"}
-                      >
-                        {reveal[f.key] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    )}
-                  </div>
+                  <Input
+                    id={`f-${f.key}`}
+                    value={form[f.key]}
+                    placeholder={f.placeholder}
+                    onChange={(e) => setForm((p) => ({ ...p, [f.key]: e.target.value }))}
+                  />
                 </div>
               ))}
+              <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-sm">
+                {([["OpenRouter key", user.has_openrouter_key], ["Inworld key", user.has_inworld_key], ["Burplexity token", user.has_burplexity_token]] as const).map(([label, saved]) => (
+                  <React.Fragment key={label}>
+                    <dt>{label}</dt>
+                    <dd className="text-muted-foreground">{saved ? "Saved" : "None"}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+              <p className="text-xs text-muted-foreground">Keys belong to the person. They can't be seen or changed here.</p>
             </div>
           </div>
         )}
@@ -372,7 +352,7 @@ const AdminDashboard: React.FC<{ onSignOut: () => void }> = ({ onSignOut }) => {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       {/* header */}
       <header className="sticky top-0 z-40 bg-background/85 backdrop-blur-xl border-b border-outline-variant/15">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
@@ -460,13 +440,13 @@ const AdminDashboard: React.FC<{ onSignOut: () => void }> = ({ onSignOut }) => {
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-1 flex-wrap">
-                          {u.openrouter_api_key ? (
+                          {u.has_openrouter_key ? (
                             <Badge variant="outline" className="gap-1"><KeyRound className="w-3 h-3" />OR</Badge>
                           ) : (
                             <span className="text-xs text-muted-foreground">none</span>
                           )}
-                          {u.inworld_api_key && <Badge variant="outline">IW</Badge>}
-                          {u.burplexity_api_token && <Badge variant="outline">BX</Badge>}
+                          {u.has_inworld_key && <Badge variant="outline">IW</Badge>}
+                          {u.has_burplexity_token && <Badge variant="outline">BX</Badge>}
                         </div>
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">

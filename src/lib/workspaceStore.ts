@@ -155,19 +155,20 @@ async function idbGetAll(): Promise<WorkspaceItem[]> {
   }
 }
 
-async function idbPut(item: WorkspaceItem): Promise<void> {
-  if (!hasIDB()) return;
+/** Best-effort: never throws. True when this device really kept the item. */
+async function idbPut(item: WorkspaceItem): Promise<boolean> {
+  if (!hasIDB()) return false;
   try {
     const idb = await openDb();
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = idb.transaction(STORE, "readwrite");
       tx.objectStore(STORE).put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
   } catch {
-    /* best-effort */
+    return false;
   }
 }
 
@@ -231,14 +232,37 @@ function itemToRow(item: WorkspaceItem): WorkspaceRow {
   };
 }
 
-async function serverUpsert(item: WorkspaceItem): Promise<void> {
-  if (!item.userId) return; // only sync signed-in items
+/** Never throws. True when the account really has the row. */
+async function serverUpsert(item: WorkspaceItem): Promise<boolean> {
+  if (!item.userId) return false; // only sync signed-in items
   try {
     const { error } = await db.from(TABLE).upsert(itemToRow(item), { onConflict: "id" });
-    if (error) console.debug("[workspace] upsert skipped:", error.message);
+    if (error) console.warn("[workspace] upsert failed:", error.message);
+    return !error;
   } catch (e: any) {
-    console.debug("[workspace] upsert failed:", e?.message);
+    console.warn("[workspace] upsert failed:", e?.message);
+    return false;
   }
+}
+
+/** Where a new item ended up. "account": on the server, so on every device.
+ *  "device": kept here only (offline, signed out); the next sync sends it.
+ *  "memory": neither store took it, so a reload loses it. */
+export type SaveOutcome = "account" | "device" | "memory";
+
+/** Saves still in flight or just settled, by item id (this session only). */
+const saves = new Map<string, Promise<SaveOutcome>>();
+/** A stalled network must not hold a reply hostage. */
+const SAVE_WAIT_MS = 8000;
+
+async function storeNewItem(item: WorkspaceItem): Promise<SaveOutcome> {
+  const onDevice = idbPut(item);
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<boolean>((resolve) => { wait = setTimeout(() => resolve(false), SAVE_WAIT_MS); });
+  const onServer = await Promise.race([serverUpsert(item), gaveUp]);
+  clearTimeout(wait);
+  if (onServer) return "account";
+  return (await onDevice) ? "device" : "memory";
 }
 
 async function serverDelete(id: string): Promise<void> {
@@ -357,11 +381,15 @@ function hydrate() {
     // The cache is written by whichever build was last installed, so it gets
     // the same unknown-kind treatment the server rows get — never trust a
     // stored kind string on the way in.
-    items = sortDesc(
-      loaded
-        .filter((i): i is WorkspaceItem => !!i && typeof i.id === "string")
-        .map((i) => (i.kind === normalizeKind(i.kind) ? i : { ...i, kind: normalizeKind(i.kind) }))
-    );
+    // Anything made while the cache was being read stays: replacing the list
+    // here dropped a file Chat had just reported as saved.
+    const already = new Set(items.map((i) => i.id));
+    items = sortDesc([
+      ...items,
+      ...loaded
+        .filter((i): i is WorkspaceItem => !!i && typeof i.id === "string" && !already.has(i.id))
+        .map((i) => (i.kind === normalizeKind(i.kind) ? i : { ...i, kind: normalizeKind(i.kind) })),
+    ]);
     emit();
     if (currentUserId) void syncFromServer(currentUserId);
   });
@@ -412,6 +440,13 @@ function setupRealtime(userId: string) {
           const row = payload.new as WorkspaceRow | undefined;
           if (!row) return;
           const item = rowToItem(row);
+          // Realtime leaves big columns out of a message over its size limit.
+          // Read as "", that emptied a large file seconds after it was saved.
+          if (typeof row.content !== "string") {
+            const mine = items.find((i) => i.id === item.id);
+            if (!mine) { void syncFromServer(userId); return; }
+            item.content = mine.content;
+          }
           upsertLocal(item);
           emit();
           void idbPut(item);
@@ -456,8 +491,7 @@ function addItem(input: NewWorkspaceItem): WorkspaceItem {
         : { mode: "new", ids: [item.id] };
   }
   emit();
-  void idbPut(item);
-  void serverUpsert(item);
+  saves.set(item.id, storeNewItem(item));
   return item;
 }
 
@@ -471,10 +505,19 @@ export const workspaceStore = {
     currentUserId = userId;
     teardownRealtime();
     if (userId) {
+      // Not only once a panel is on screen: Chat files and looks things up from
+      // any tab, and an unread store answers "no files".
       if (hydrated) void syncFromServer(userId);
+      else hydrate();
       setupRealtime(userId);
     }
     emit();
+  },
+
+  /** Where a new item really ended up. An item from an earlier session has
+   *  no save to wait for: it came out of storage, so it is stored. */
+  whenSaved(id: string): Promise<SaveOutcome> {
+    return saves.get(id) ?? Promise.resolve("account");
   },
 
   /** Capture a new item. Returns the created record. */

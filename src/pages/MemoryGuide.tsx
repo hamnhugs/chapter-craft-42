@@ -29,7 +29,7 @@ const Term: React.FC<{ word: string; children: React.ReactNode }> = ({ word, chi
 
 const MemoryGuide: React.FC = () => {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       {/* Sticky top bar */}
       <header className="sticky top-0 z-40 bg-background/85 backdrop-blur-xl border-b border-outline-variant/15">
         <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">

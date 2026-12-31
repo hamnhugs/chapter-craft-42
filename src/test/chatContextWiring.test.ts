@@ -34,7 +34,7 @@ const TEXT_CALL_NOTE: string = (NOTE_DECL.match(/"([^"]*)"/g) || []).map((s) => 
 /** Index of the send path's single roster computation. */
 const sendGatesAt = CTX.indexOf("const turnGates = computeToolGates({");
 /** Index of the prompt build. */
-const promptAt = CTX.indexOf("await buildChatSystemPrompt({");
+const promptAt = CTX.indexOf("await within(buildChatSystemPrompt({");
 /** Index of the salvage pass. Hoisted to module scope because two describe
  *  blocks below slice around it. */
 const scanAt = CTX.indexOf("scanTextForToolCalls(rawIterText, offeredNames, {");
@@ -126,7 +126,7 @@ describe("tool calls emitted as prose", () => {
   it("scans the accumulator the sentence cap never freezes", () => {
     // rawIterText is appended before any cap branch runs, so the string the
     // scanner sees is everything the provider sent this iteration.
-    expect(CTX).toMatch(/rawIterText \+= ev\.delta;\s*\r?\n\s*if \(iterCapped\)/);
+    expect(CTX).toMatch(/rawIterText \+= ev\.delta;\s*\r?\n(?:\s*\/\/[^\n]*\n\s*if \(claimFix\) continue;\s*\r?\n)?\s*if \(iterCapped\)/);
     // And the guard tests rawIterText, not the frozen visible copy — a capped
     // reply whose visible segment is empty must still be scanned.
     expect(guard).toContain("rawIterText");
@@ -570,7 +570,7 @@ describe("book context block: built from the frozen roster, first on the wire, h
     const call = CTX.slice(hydrateAt, CTX.indexOf(")", hydrateAt) + 1);
     expect(call).toContain("signal");
     // The controller must already exist at that point.
-    const controllerAt = CTX.indexOf("abortRef.current = new AbortController()");
+    const controllerAt = CTX.indexOf("abortRef.current = turnAbort");
     expect(controllerAt).toBeGreaterThan(-1);
     expect(controllerAt).toBeLessThan(hydrateAt);
   });
@@ -662,7 +662,7 @@ describe("forced answer round after the tool budget (live-line pins)", () => {
     expect(ctx).toMatch(/^\s*const toollessRound = iteration === MAX_TOOL_ITERATIONS \+ 1;$/m);
   });
   it("the final round pins tool_choice none; the toolless retry strips tools and is terminal", () => {
-    expect(ctx).toMatch(/^\s*toolChoice: finalRound \? "none" : undefined,$/m);
+    expect(ctx).toMatch(/^\s*toolChoice: finalRound \? "none" : claimFix\?\.force \? \{ type: "function", function: \{ name: claimFix\.tool \} \} : undefined,$/m);
     expect(ctx).toMatch(/^\s*tools: toollessRound \? undefined : toolDefs,$/m);
     expect(ctx).toMatch(/^\s*messages: toollessRound && toollessMessages \? toollessMessages : workingMessages,$/m);
     expect(ctx).toMatch(/^\s*if \(toollessRound\) \{\s*\n\s*break;/m);
@@ -680,7 +680,7 @@ describe("forced answer round after the tool budget (live-line pins)", () => {
     // turn-level catch that replaces the whole reply.
     expect(ctx).toContain("noteRecoveredCalls([], [...scan.calls, ...scan.refused]);");
     expect(ctx).toMatch(/if \(finalRound \|\| toollessRound\) \{/);
-    expect(ctx).toMatch(/if \(!\(finalRound \|\| toollessRound\)\) throw streamErr;/);
+    expect(ctx).toMatch(/if \(!\(finalRound \|\| toollessRound \|\| \(claimFix && !turnSignal\.aborted\)\)\) throw streamErr;/);
     expect(ctx).toMatch(/toollessRetry: true/);
   });
   it("the budget note names no tool", () => {

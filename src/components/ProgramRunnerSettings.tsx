@@ -3,6 +3,7 @@ import { Switch } from "@/components/ui/switch";
 import { Disclosure, Group, Pill, Row } from "@/components/settings/SettingsUI";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { AUTO_APPROVE } from "@/lib/foundryAuto";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import {
   programsAvailable, listPrograms, disableProgram, deleteProgramsByName,
@@ -301,11 +302,22 @@ const ProgramRunnerSettings: React.FC = () => {
 
       {/* ── Master switches ── */}
       <Group>
-        <Row label="Forge new programs" description="The AI may write bash, Python or Node programs. Each one needs your approval.">
+        <Row label="Forge new programs" description="The AI may write bash, Python or Node programs. Each one needs your approval, unless you switch that off below.">
           <Switch checked={forgeOn} onCheckedChange={(v) => setChatToolPermission("forge_program", v)} aria-label="Allow forging programs" />
         </Row>
         <Row label="Run approved programs" description="On your connected runner only.">
           <Switch checked={runOn} onCheckedChange={(v) => setChatToolPermission("run_program", v)} aria-label="Allow running programs" />
+        </Row>
+        <Row
+          label="Save and approve automatically"
+          description="What the AI writes is ready to use at once, in both Foundries."
+          more="It still asks when a program has both a secret and internet access, when its checks fail, and when a new version would start without its saved data."
+        >
+          <Switch
+            checked={chatToolPermissions[AUTO_APPROVE] === true}
+            onCheckedChange={(v) => { setChatToolPermission(AUTO_APPROVE, v); if (v) setChatToolPermission("run_program", true); }}
+            aria-label="Save and approve automatically"
+          />
         </Row>
 
       {/* ── Runner connection ── */}

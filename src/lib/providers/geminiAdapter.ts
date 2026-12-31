@@ -28,13 +28,13 @@ import {
   ProviderError,
   ProviderErrorCode,
 } from "./types";
-import { mapFinishReason, normalizeUsage, sseJson, ThoughtRouter, ToolCallIndexer } from "./sse";
+import { mapFinishReason, normalizeUsage, sseJson, toolCallExtras, ThoughtRouter, ToolCallIndexer } from "./sse";
 
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
 export const GEMINI_NATIVE_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 const FRIENDLY: Partial<Record<ProviderErrorCode, string>> = {
-  no_key: "Add your Google Gemini API key in Settings → AI Models & Keys (free at aistudio.google.com/apikey).",
+  no_key: "Add your Google Gemini API key in Settings → API keys (free at aistudio.google.com/apikey).",
   auth: "Google rejected your Gemini API key — check it in Settings.",
   rate_limit:
     "Gemini's free tier is rate-limited and you've hit it — wait a minute, or switch chat to another provider.",
@@ -163,6 +163,7 @@ export const geminiAdapter: ChatProviderAdapter = {
               : tc.function?.arguments != null
                 ? JSON.stringify(tc.function.arguments)
                 : undefined,
+            extra: toolCallExtras(tc),
           };
         }
       }

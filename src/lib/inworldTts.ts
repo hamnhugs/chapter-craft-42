@@ -49,6 +49,32 @@ export const DIRECTION_PRESETS: Array<{ label: string; value: string }> = [
   { label: "Whisper", value: "whisper quietly and close, as if trying not to wake anyone" },
 ];
 
+/**
+ * A code that carries this voice to Equilibrium (Tilting The Balance calendar), so its coach
+ * reads replies in the same voice. Pasted in Equilibrium: Settings → The coach's voice. It holds
+ * the Inworld key, so it is copied only when asked, and Equilibrium keeps it on that device only.
+ * Equilibrium reads it in src/coach/inworld.ts (`parseVoiceLink`); change both together.
+ */
+export function equilibriumVoiceCode(v: {
+  key: string;
+  voice: string;
+  model?: string;
+  delivery?: string;
+  direction?: string;
+}): string {
+  const json = JSON.stringify({
+    k: v.key.trim(),
+    v: v.voice,
+    ...(v.model ? { m: v.model } : {}),
+    ...(v.delivery ? { d: v.delivery } : {}),
+    ...(v.direction ? { r: v.direction } : {}),
+  });
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return "eqvoice1." + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /** How a line should be performed — everything beyond "which voice". */
 export interface VoiceStyle {
   /** "" / undefined = DEFAULT_INWORLD_MODEL. */

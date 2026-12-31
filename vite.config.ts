@@ -2,7 +2,9 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
+import { createHash } from "node:crypto";
 import { fontLinks } from "./scripts/fontLinks";
+import { frontDoor } from "./scripts/frontDoor";
 
 // Production Content-Security-Policy. Every origin here is load-bearing —
 // audit before removing: Supabase project (API/storage/functions + realtime
@@ -41,6 +43,10 @@ const CONNECT_ORIGINS = [
   "https://huggingface.co",
   "https://cdn-lfs.huggingface.co",
   "https://cdn-lfs-us-1.huggingface.co",
+  // Where huggingface.co redirects model files to since its move off
+  // cdn-lfs (seen 2026-12-21: us.aws.cdn.hf.co). Without it every download
+  // from the page was refused in production and worked in dev.
+  "https://*.hf.co",
   "https://api.open-meteo.com", // Bookworm Studio's live Vegas sky (optional weather)
   // Equilibrium, the linked calendar: the worm reads its health and Chat's
   // `calendar` tool manages it (lib/equilibriumLink.ts). Both addresses it is
@@ -98,6 +104,9 @@ for (const origin of PROVIDER_ORIGINS) {
   }
 }
 
+const inlineHashes = (html: string) =>
+  [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash("sha256").update(m[1]).digest("base64")}'`).join(" ");
+
 const cspPlugin = (): Plugin => ({
   name: "csp-meta",
   apply: "build",
@@ -105,10 +114,11 @@ const cspPlugin = (): Plugin => ({
     order: "post",
     handler: (html) => ({
       html,
+      // Inline scripts stay banned, except the ones this build wrote itself.
       tags: [
         {
           tag: "meta",
-          attrs: { "http-equiv": "Content-Security-Policy", content: PROD_CSP },
+          attrs: { "http-equiv": "Content-Security-Policy", content: PROD_CSP.replace("script-src 'self'", `script-src 'self' ${inlineHashes(html)}`) },
           injectTo: "head-prepend",
         },
       ],
@@ -126,6 +136,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     fontLinks(),
+    frontDoor(), // before the CSP, which has to know the gate's own hash
     cspPlugin(),
     mode === "development" && componentTagger(),
   ].filter(Boolean),
@@ -166,7 +177,11 @@ export default defineConfig(({ mode }) => ({
       {
         name: "sandbox-worker-drop-import-meta",
         enforce: "post",
-        renderChunk(code: string) {
+        renderChunk(code: string, chunk: { facadeModuleId?: string | null }) {
+          // Only the sandbox needs this. The Bookworm library worker
+          // (lib/wormholes/worker.ts) is an ordinary module worker, and the
+          // model runtime inside it uses import.meta.url for real.
+          if (!chunk.facadeModuleId?.includes("/src/sandbox/")) return null;
           const hits = code.split("import.meta.url").length - 1;
           if (hits === 0) return null;
           if (hits > 1) {

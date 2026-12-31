@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { starterUsable } from "@/lib/starter";
 import { toast } from "sonner";
-import { isEmbeddingModel } from "@/lib/utils";
+import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { INWORLD_DELIVERIES, type InworldDelivery } from "@/lib/inworldTts";
 import { modelProvider, providerConfigured, providerLabel } from "@/lib/providers/registry";
 
 export type LeanMode = "full" | "lean" | "chat_only";
 
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
-const DEFAULT_DEEP_RESEARCH_MODEL = "google/gemini-2.5-pro";
-
 // "coins:" ids belonged to a built-in provider that was removed. An account
 // that picked one would otherwise have it read as an OpenRouter id and fail
 // every turn, so they are dropped as settings load.
-const isRetiredModel = (id: unknown) => typeof id === "string" && id.startsWith("coins:");
-function liveModels(saved: string[]): string[] {
-  const live = saved.filter((m) => !isRetiredModel(m));
-  return live.length > 0 ? live : [DEFAULT_MODEL];
-}
+//
+// The two google ids were this app's built-in defaults, and still are the
+// database columns' (20260416024003). OpenRouter has switched both off, so an
+// account that carries one never chose a working model. There is no default
+// now: "" means nobody has picked yet, and the walkthrough asks.
+const RETIRED = new Set(["google/gemini-2.5-flash", "google/gemini-2.5-pro"]);
+export const isRetiredModel = (id: unknown) => typeof id === "string" && (id.startsWith("coins:") || RETIRED.has(id));
+/** A stored model id, or "" when none was chosen or it can't answer any more. */
+export const chosenModel = (id: unknown): string => (typeof id === "string" && !isRetiredModel(id) ? id : "");
 const DEFAULT_TTS_RATE = 1.05;
 const DEFAULT_HANDS_FREE_TTS_RATE = 1.0;
 
@@ -53,7 +55,9 @@ interface ChatSettings {
    *  cannot pretend to use) AND by a terminal refusal in the executor. */
   leanMode: LeanMode;
   savedModels: string[];
+  /** "" = nobody has chosen one yet. There is no built-in default. */
   selectedModel: string;
+  /** "" = same as selectedModel */
   deepResearchModel: string;
   voiceModel: string; // "" = same as selectedModel
   ttsRate: number;
@@ -143,9 +147,9 @@ const defaults: ChatSettings = {
   geminiApiKey: "",
   tavilyApiKey: "",
   leanMode: "full",
-  savedModels: [DEFAULT_MODEL],
-  selectedModel: DEFAULT_MODEL,
-  deepResearchModel: DEFAULT_DEEP_RESEARCH_MODEL,
+  savedModels: [],
+  selectedModel: "",
+  deepResearchModel: "",
   voiceModel: "",
   ttsRate: DEFAULT_TTS_RATE,
   handsFreeTtsRate: DEFAULT_HANDS_FREE_TTS_RATE,
@@ -287,11 +291,9 @@ function rowToSettings(data: any): ChatSettings {
     leanMode: (["full", "lean", "chat_only"] as const).includes(data.lean_mode)
       ? (data.lean_mode as LeanMode)
       : "full",
-    savedModels: liveModels((data.saved_models as string[]) || []),
-    selectedModel: isRetiredModel(data.selected_model)
-      ? liveModels((data.saved_models as string[]) || [])[0]
-      : data.selected_model || DEFAULT_MODEL,
-    deepResearchModel: data.deep_research_model || DEFAULT_DEEP_RESEARCH_MODEL,
+    savedModels: ((data.saved_models as string[]) || []).filter((m) => !isRetiredModel(m)),
+    selectedModel: chosenModel(data.selected_model),
+    deepResearchModel: chosenModel(data.deep_research_model),
     voiceModel: data.voice_model || "",
     ttsRate: typeof data.tts_rate === "number" && data.tts_rate > 0
       ? data.tts_rate
@@ -613,8 +615,9 @@ export function useChatSettings() {
     updateStore(user?.id, partial);
   }, [user]);
 
-  const saveApiKey = useCallback((key: string) => {
+  const saveApiKey = useCallback((key: string, quiet = false) => {
     update({ apiKey: key });
+    if (quiet) return; // the screen that asked says so itself
     if (key) toast.success("API key saved");
     else toast.success("API key removed");
   }, [update]);
@@ -782,13 +785,62 @@ export function useChatSettings() {
     }
   }, [update]);
 
-  const removeModel = useCallback((model: string) => {
+  /** Pick the model that answers in Chat, saving it to the list if it is new.
+   *  One write for both, so a failed save can never leave the active model
+   *  missing from the list every other picker chooses from. */
+  const chooseModel = useCallback((model: string) => {
+    const id = model.trim();
+    if (!id || isEmbeddingModel(id)) return;
     const cur = getSnapshot().settings;
-    if (cur.savedModels.length <= 1) { toast.error("You need at least one model"); return; }
-    const next = cur.savedModels.filter(m => m !== model);
-    const sel = cur.selectedModel === model ? next[0] : cur.selectedModel;
-    update({ savedModels: next, selectedModel: sel });
+    // The free questions leave the list once they are used up.
+    const kept = cur.savedModels.filter((m) => m === id || modelProvider(m) !== "starter" || starterUsable());
+    update({
+      selectedModel: id,
+      savedModels: kept.includes(id) ? kept : [...kept, id],
+    });
   }, [update]);
+
+  /** Keep a model on the list without changing which one answers. Quiet: the
+   *  screen that asked says so itself. */
+  const saveModel = useCallback((model: string) => {
+    const id = model.trim();
+    const cur = getSnapshot().settings;
+    if (!id || cur.savedModels.includes(id)) return;
+    update({ savedModels: [...cur.savedModels, id] });
+  }, [update]);
+
+  /** Take a model off the list. If it was answering in Chat, the next saved
+   *  one that can really chat takes over. Returns that model's id, "" when
+   *  nothing had to change, or null when it can't go (nothing would be left
+   *  to answer). `undo` puts the list and the choice back. */
+  const dropModel = useCallback((model: string): { nowUsing: string; undo: () => void } | null => {
+    const { savedModels, selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = getSnapshot().settings;
+    const at = savedModels.indexOf(model);
+    if (at < 0) return null;
+    const next = savedModels.filter((m) => m !== model);
+    let nowUsing = "";
+    if (selectedModel === model) {
+      const chat = next.filter((m) => !isEmbeddingModel(m) && !isBatchOnlyModel(m));
+      nowUsing = chat.find((m) => providerConfigured(modelProvider(m), { apiKey, geminiApiKey, nvidiaKeyLast4 })) ?? chat[0] ?? "";
+      if (!nowUsing) return null;
+    }
+    if (!next.length) return null;
+    update({ savedModels: next, ...(nowUsing ? { selectedModel: nowUsing } : {}) });
+    return {
+      nowUsing,
+      undo: () => {
+        const cur = getSnapshot().settings;
+        const list = cur.savedModels.filter((m) => m !== model);
+        list.splice(Math.min(at, list.length), 0, model);
+        // Only if they haven't picked another one since.
+        update({ savedModels: list, ...(nowUsing && cur.selectedModel === nowUsing ? { selectedModel: model } : {}) });
+      },
+    };
+  }, [update]);
+
+  const removeModel = useCallback((model: string) => {
+    if (!dropModel(model)) toast.error("Chat needs at least one model. Add another first.");
+  }, [dropModel]);
 
   return {
     ...settings,
@@ -882,6 +934,9 @@ export function useChatSettings() {
     },
     setChatToolPermissions: (perms: Record<string, boolean>) => update({ chatToolPermissions: perms }),
     addModel,
+    chooseModel,
+    saveModel,
+    dropModel,
     removeModel,
     setNewModelInput: undefined, // handled in component
   };

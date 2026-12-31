@@ -1,0 +1,112 @@
+// starter-chat: a new person's first questions, paid by the house.
+//
+// Why it can't run up a bill:
+//   1. The model, its price and every limit live in public.starter_settings.
+//      Nothing the caller sends can change them.
+//   2. Before each request the MOST it could cost is set aside in the database,
+//      one request at a time (starter_begin). No room under the person's limit
+//      or the month's cap: no request.
+//   3. Afterwards that is replaced by what the gateway says it cost. When it
+//      says nothing, or the person leaves half way, the full amount stands.
+//
+// Errors use nvidia-chat's shape: { error: { message, code } }.
+
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { heldUsd, isQuestion, realUsd, upstreamBody, usageReader } from "./money.ts";
+
+const UPSTREAM = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const MAX_BODY = 6_000_000;
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const err = (message: string, code: string, status: number) =>
+  new Response(JSON.stringify({ error: { message, code } }), {
+    status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return err("POST only", "bad_request", 405);
+  const gatewayKey = Deno.env.get("LOVABLE_API_KEY");
+  if (!gatewayKey) return err("Free questions are not set up.", "server", 503);
+
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  let usageId: string | null = null;
+  const settle = async (usd: number, failed = false) => {
+    if (!usageId) return;
+    const id = usageId;
+    usageId = null;
+    const { error } = await admin.rpc("starter_settle", { _usage_id: id, _usd: usd, _failed: failed });
+    if (error) console.error("starter_settle:", error.message);
+  };
+
+  try {
+    const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    const { data: { user } } = await admin.auth.getUser(token);
+    if (!user) return err("Please sign in again.", "auth", 401);
+
+    const raw = await req.text();
+    if (raw.length > MAX_BODY) return err("That is too much to send at once.", "bad_request", 413);
+    let body: any = null;
+    try { body = JSON.parse(raw); } catch { /* checked below */ }
+    if (!Array.isArray(body?.messages) || !body.messages.length) return err("messages are required", "bad_request", 400);
+
+    const { data: rows, error: setErr } = await admin.rpc("starter_model");
+    const price = rows?.[0];
+    if (setErr || !price) return err("Free questions are not set up.", "server", 503);
+
+    const send = upstreamBody(body, price.model);
+    const held = heldUsd(send, price);
+    if (held === null) return err("That is too much to send at once.", "bad_request", 413);
+    const { data: begun, error: beginErr } = await admin.rpc("starter_begin", {
+      _user_id: user.id, _question: isQuestion(body), _usd: held,
+    });
+    if (beginErr) return err("Free questions are not set up.", "server", 503);
+    if (!begun?.[0]?.usage_id) {
+      return begun?.[0]?.why === "used"
+        ? err("You have used your free questions.", "credits", 402)
+        : err("The free questions have run out for this month.", "credits", 402);
+    }
+    usageId = begun[0].usage_id;
+
+    const upstream = await fetch(UPSTREAM, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${gatewayKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(send),
+      signal: req.signal,
+    });
+    if (!upstream.ok || !upstream.body) {
+      const text = await upstream.text().catch(() => "");
+      console.error("gateway", upstream.status, text.slice(0, 300));
+      await settle(0, true);
+      if (upstream.status === 429) return err("Too many people are asking right now. Try again in a minute.", "rate_limit", 429);
+      // The house's own balance is empty: to the person it is simply over.
+      if (upstream.status === 402) return err("The free questions have run out for this month.", "credits", 402);
+      return err("I could not answer that. Please try again.", upstream.status === 400 ? "bad_request" : "upstream", 502);
+    }
+
+    if (!send.stream) {
+      const data = await upstream.json();
+      await settle(data?.usage ? realUsd(data.usage, price) : held);
+      return new Response(JSON.stringify(data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // Passed through as it arrives; the bill is read on the way past.
+    const reader = usageReader();
+    const watched = upstream.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, out) { reader.push(chunk); out.enqueue(chunk); },
+      async flush() { const u = reader.usage(); await settle(u ? realUsd(u, price) : held); },
+    }));
+    return new Response(watched, {
+      headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
+    });
+  } catch (e) {
+    // Sent, then cut off: it may have been billed, so the held amount stands.
+    if ((e as Error)?.name === "AbortError") return err("Stopped", "network", 499);
+    console.error("starter-chat:", (e as Error)?.message);
+    return err("I could not answer that. Please try again.", "server", 500);
+  }
+});

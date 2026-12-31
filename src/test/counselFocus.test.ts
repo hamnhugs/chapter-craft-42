@@ -193,3 +193,22 @@ describe("describeLoad", () => {
     expect(describeLoad(prev, out, names)).toBe('Opened "Book b3" in the reader. Kept notebook "Notebook w1" (+1).');
   });
 });
+
+describe("applyLoad — a shelf with some of its books left out", () => {
+  const prev: FocusState = {
+    selection: { shelfId: null, bookIds: ["b9"], excludedIds: [], mode: "catalog" },
+    activeBookId: null,
+    wikiIds: ["w1"],
+  };
+  it("carries the left-out books, sorted and de-duplicated, and keeps the mode", () => {
+    const { next, changed } = applyLoad(prev, { kind: "shelf", shelfId: "s1", neurons: { kind: "keep" }, excludedIds: ["b3", "b1", "b3", ""] });
+    expect(next.selection).toEqual({ shelfId: "s1", bookIds: [], excludedIds: ["b1", "b3"], mode: "catalog" });
+    expect(next.wikiIds).toEqual(["w1"]);
+    expect(changed.selection).toBe(true);
+  });
+  it("re-choosing the same books is no change", () => {
+    const loaded: FocusState = { ...prev, selection: { shelfId: "s1", bookIds: [], excludedIds: ["b1"], mode: "catalog" } };
+    expect(applyLoad(loaded, { kind: "shelf", shelfId: "s1", neurons: { kind: "keep" }, excludedIds: ["b1"] }).changed.selection).toBe(false);
+    expect(applyLoad(loaded, { kind: "shelf", shelfId: "s1", neurons: { kind: "keep" } }).changed.selection).toBe(true);
+  });
+});

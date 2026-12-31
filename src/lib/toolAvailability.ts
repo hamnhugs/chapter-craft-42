@@ -52,6 +52,10 @@ export type ToolGateCode =
   | "off_program_unavailable"
   | "off_calendar_unlinked"
   | "off_covered_unlinked"
+  | "off_library_unread"
+  | "off_phone_app"
+  | "off_phone_programs"
+  | "off_phone_screen"
   | "off_model_no_tools"
   | "off_model_image_turn";
 
@@ -95,7 +99,28 @@ export interface ToolGateInput {
   /** Whether a Covered wall is linked on this device. Same rule: only an
    *  explicit true offers the covered tool. */
   coveredLinked?: boolean;
+  /** Whether Bookworm has read the library on this device
+   *  (lib/wormholes/engine.ts). Same rule: only an explicit true offers the
+   *  search, which has nothing to look in until then. */
+  libraryRead?: boolean;
+  /** Whether this is the Android app, and one new enough to act on the phone.
+   *  Same rule: only an explicit true offers it. */
+  phoneLinked?: boolean;
+  /** The same, and new enough to run phone programs (4.4). */
+  programsLinked?: boolean;
+  /** The same, and new enough to use the screen in other apps (4.5). */
+  screenLinked?: boolean;
 }
+
+/** Search by meaning over the whole library (lib/wormholes). */
+export const LIBRARY_SEARCH_TOOL_NAME = "search_by_meaning";
+
+/** Actions on the phone itself (lib/phoneTool.ts). */
+export const PHONE_TOOL_NAME = "phone";
+/** Programs that run on the phone (lib/phoneProgramTool.ts). */
+export const PHONE_PROGRAM_TOOL_NAME = "phone_program";
+/** The phone's screen, in any app (lib/phoneScreenTool.ts). */
+export const PHONE_SCREEN_TOOL_NAME = "phone_screen";
 
 /** The one Covered verb (lib/coveredTool.ts). Named here, not imported, for
  *  the same reason as the calendar's below. */
@@ -238,9 +263,9 @@ const RULES: GateRule[] = [
     fixTarget: "settings_model",
     applies: (_tool, input) => !input.providerSupportsTools,
     reason: () => "The model set for this chat doesn't do tool calls, so no tools go out with your messages.",
-    fix: () => "Pick a tool-capable model under Settings → AI Models & Keys.",
+    fix: () => "Pick a tool-capable model under Settings → Models.",
     groupReason: "The model set for this chat doesn't do tool calls, so no tools go out with your messages.",
-    groupFix: "Pick a tool-capable model under Settings → AI Models & Keys.",
+    groupFix: "Pick a tool-capable model under Settings → Models.",
   },
   {
     code: "off_model_image_turn",
@@ -248,10 +273,10 @@ const RULES: GateRule[] = [
     applies: (_tool, input) => input.imageTurnDisablesTools,
     reason: () =>
       "This model drops its tools on any message that carries a picture, so this one goes out without them.",
-    fix: () => "Send the picture on its own and ask in a second message, or pick another model under Settings → AI Models & Keys.",
+    fix: () => "Send the picture on its own and ask in a second message, or pick another model under Settings → Models.",
     groupReason:
       "This model drops its tools on any message that carries a picture, so this one goes out without them.",
-    groupFix: "Send the picture on its own and ask in a second message, or pick another model under Settings → AI Models & Keys.",
+    groupFix: "Send the picture on its own and ask in a second message, or pick another model under Settings → Models.",
   },
   {
     code: "off_foundry_optin",
@@ -346,22 +371,58 @@ const RULES: GateRule[] = [
     groupFix: "Copy the link code from Covered's Settings → Sharing and paste it in Settings → Account → Covered.",
   },
   {
+    code: "off_phone_programs",
+    fixTarget: "none",
+    applies: (tool, input) => tool === PHONE_PROGRAM_TOOL_NAME && input.programsLinked !== true,
+    reason: () => "Phone programs work inside the Bookworm Android app, version 4.4 or newer.",
+    fix: () => "Install the newest Bookworm app on your Android phone and open it there.",
+    groupReason: "Phone programs work inside the Bookworm Android app, version 4.4 or newer.",
+    groupFix: "Install the newest Bookworm app on your Android phone and open it there.",
+  },
+  {
+    code: "off_phone_screen",
+    fixTarget: "none",
+    applies: (tool, input) => tool === PHONE_SCREEN_TOOL_NAME && input.screenLinked !== true,
+    reason: () => "Using the screen works inside the Bookworm Android app, version 4.5 or newer.",
+    fix: () => "Install the newest Bookworm app on your Android phone and open it there.",
+    groupReason: "Using the screen works inside the Bookworm Android app, version 4.5 or newer.",
+    groupFix: "Install the newest Bookworm app on your Android phone and open it there.",
+  },
+  {
+    code: "off_phone_app",
+    fixTarget: "none",
+    applies: (tool, input) => tool === PHONE_TOOL_NAME && input.phoneLinked !== true,
+    reason: () => "Phone actions work inside the Bookworm Android app, version 4.3 or newer.",
+    fix: () => "Install the newest Bookworm app on your Android phone and open it there.",
+    groupReason: "Phone actions work inside the Bookworm Android app, version 4.3 or newer.",
+    groupFix: "Install the newest Bookworm app on your Android phone and open it there.",
+  },
+  {
+    code: "off_library_unread",
+    fixTarget: "none",
+    applies: (tool, input) => tool === LIBRARY_SEARCH_TOOL_NAME && input.libraryRead !== true,
+    reason: () => "Bookworm has not read your library on this device yet, so the AI can't search it by meaning.",
+    fix: () => "Open a book in the Read tab, tap the worm and choose “Read my library”.",
+    groupReason: "Bookworm has not read your library on this device yet, so the AI can't search it by meaning.",
+    groupFix: "Open a book in the Read tab, tap the worm and choose “Read my library”.",
+  },
+  {
     code: "off_lean_mode",
     fixTarget: "settings_lean",
     applies: (tool, input) => blockedTools(input.leanMode).includes(tool),
     reason: (tool) => `${upperFirst(capabilityName(tool))} is off while Lean Mode is on.`,
-    fix: () => "Choose “Full” under Spending in Settings → AI Models & Keys.",
+    fix: () => "Choose “Full” under Spending in Settings → Models.",
     groupReason: "Lean Mode is on, which keeps the tools that cost money out of the AI's hands.",
-    groupFix: "Choose “Full” under Spending in Settings → AI Models & Keys.",
+    groupFix: "Choose “Full” under Spending in Settings → Models.",
   },
   {
     code: "off_studio",
     fixTarget: "settings_studio",
     applies: (tool, input) => input.studioActive === false && STUDIO_TOOLS.has(tool),
     reason: (tool) => `${upperFirst(capabilityName(tool))} is part of the studio tools, which join a chat once it turns to video, 3D or blueprint work.`,
-    fix: () => "Ask for studio work (a video, a 3D model, a blueprint) and they join from that message, or set Studio tools to “Always” in Settings → AI Models & Keys.",
+    fix: () => "Ask for studio work (a video, a 3D model, a blueprint) and they join from that message, or set Studio tools to “Always” in Settings → Models.",
     groupReason: "The studio tools (video, 3D, masters, blueprints, stage plans) join a chat once it turns to that kind of work, which keeps everyday messages smaller.",
-    groupFix: "Ask for studio work and they join from that message, or set Studio tools to “Always” in Settings → AI Models & Keys.",
+    groupFix: "Ask for studio work and they join from that message, or set Studio tools to “Always” in Settings → Models.",
   },
   {
     code: "off_voice",
@@ -452,6 +513,10 @@ const MODEL_FACT: Record<ToolGateCode, string> = {
   off_program_unavailable: "The Program Foundry's one-time database setup or the VPS runner connection is not ready on this account yet.",
   off_calendar_unlinked: "No calendar is linked to this app on this device, so the calendar tool is not in your list.",
   off_covered_unlinked: "The user's Covered app is not linked to this app on this device, so the covered tool is not in your list.",
+  off_library_unread: "The library has not been read on this device yet, so searching it by meaning is not in your list.",
+  off_phone_programs: "This is not the Bookworm Android app version 4.4 or newer, so programs that run on the phone are not in your list.",
+  off_phone_screen: "This is not the Bookworm Android app version 4.5 or newer, so using the screen of the phone is not in your list.",
+  off_phone_app: "This is not the Bookworm Android app (4.3 or newer), so acting on the phone is not in your list.",
   off_model_no_tools: "The model answering this turn cannot call tools, so none were sent with the request.",
   off_model_image_turn:
     "This turn carries a picture and the model answering it drops tools on picture turns, so none were sent with the request.",
@@ -519,7 +584,7 @@ export function allGateCopy(): string[] {
     FORGE_TOOL, RUN_TOOL, "generate_video", "generate_image", "web_search",
     "delete_chapter", "rename_book", "supersede_memory_entry", "some_new_tool",
     FORGE_PROGRAM, RUN_PROGRAM, PROGRAM_SURVEY_TOOL, "read_program", "delete_program",
-    "create_blueprint_sheet", "render_blocks", CALENDAR_TOOL_NAME, COVERED_TOOL_NAME,
+    "create_blueprint_sheet", "render_blocks", CALENDAR_TOOL_NAME, COVERED_TOOL_NAME, PHONE_TOOL_NAME, PHONE_PROGRAM_TOOL_NAME, PHONE_SCREEN_TOOL_NAME,
   ];
   // Two permission states, because off_permission now has two branches: the
   // tool's own switch, and a DEPENDS_ON switch its executor also requires.

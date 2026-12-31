@@ -2,7 +2,7 @@
 // Kept out of ChatContext so they can be unit-tested without the app.
 
 import type { ToolEvent } from "@/lib/chatTools";
-import { GEMINI_PREFIX, NVIDIA_PREFIX } from "@/lib/providers/registry";
+import { GEMINI_PREFIX, NVIDIA_PREFIX, STARTER_MODEL_ID } from "@/lib/providers/registry";
 
 /** Bubbles the APP wrote into the assistant's slot — error cards and empty-reply
  *  placeholders. Sent back as history, the model reads provider error text as
@@ -66,6 +66,8 @@ export function resolveUtilityModel(explicit: string | undefined, chatModel: str
   if (explicit && explicit.trim()) return explicit.trim();
   if (!chatModel) return chatModel;
   if (chatModel.startsWith(NVIDIA_PREFIX)) return chatModel;
+  // Free questions come from our side: there is no key for a cheaper sibling.
+  if (chatModel === STARTER_MODEL_ID) return chatModel;
   if (/:free$/i.test(chatModel)) return chatModel;
   const provider = chatModel.startsWith(GEMINI_PREFIX) ? "gemini" : "openrouter";
   return UTILITY_DEFAULTS[provider] ?? chatModel;

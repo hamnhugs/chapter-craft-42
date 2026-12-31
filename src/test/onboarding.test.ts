@@ -108,12 +108,12 @@ describe("tab tours", () => {
 
 describe("the getting-started list", () => {
   it("points at the first step not done", () => {
-    const none = buildChecklist({ hasAiKey: false, bookCount: 0, askedCounsel: false, openedNotebook: false });
+    const none = buildChecklist({ hasBrain: false, bookCount: 0, askedCounsel: false, openedNotebook: false });
     expect(nextChecklistItem(none)?.id).toBe("ai");
-    const some = buildChecklist({ hasAiKey: true, bookCount: 2, askedCounsel: false, openedNotebook: true });
+    const some = buildChecklist({ hasBrain: true, bookCount: 2, askedCounsel: false, openedNotebook: true });
     expect(some.map((i) => i.done)).toEqual([true, true, false, true]);
     expect(nextChecklistItem(some)?.id).toBe("ask");
-    const all = buildChecklist({ hasAiKey: true, bookCount: 1, askedCounsel: true, openedNotebook: true });
+    const all = buildChecklist({ hasBrain: true, bookCount: 1, askedCounsel: true, openedNotebook: true });
     expect(nextChecklistItem(all)).toBeNull();
   });
 

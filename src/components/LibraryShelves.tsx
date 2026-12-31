@@ -607,7 +607,7 @@ const LibraryShelves: React.FC<Props> = ({ books, allBooks, renderBook, filtered
                   Open another shelf
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+              <DropdownMenuContent align="end" className="max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))]">
                 <DropdownMenuLabel>Open shelves</DropdownMenuLabel>
                 {openableIds.map((id) => (
                   <DropdownMenuCheckboxItem

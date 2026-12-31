@@ -118,7 +118,7 @@ the go and you can't reach the screen.
   you need me." and the mic closes. The whole utterance has to be the command:
   "how do I stop hands-free from timing out?" is still a question for Counsel.
 - **Anything looser goes through Counsel.** "Hang on, someone's at the door",
-  "that's all for now" — the model calls the `end_hands_free` chat tool, says
+  "that's all for now" — the model calls the `change_modes` chat tool (once `end_hands_free`), says
   one short goodbye, and the session closes when that sentence finishes
   playing (`onUtterance` hands the turn an `endSession` control; `sendMessage`
   passes it to the tool as `deps.endHandsFree`). In a typed chat the tool

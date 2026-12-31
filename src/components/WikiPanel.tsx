@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { NotePageLink, LocatorPageText } from "@/components/NotePageLink";
+import { cleanNoteBody, cleanNoteTitle } from "@/lib/noteHygiene";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,21 +23,26 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
-import ReactMarkdown from "react-markdown";
-import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
+import RichMarkdown from "@/components/rich/RichMarkdown";
+import { PageLinkScope } from "@/components/rich/PageLinkScope";
+import { toggleTaskAtLine } from "@/lib/richMarkdownPlugins";
+import { noteSnapshotFor, clearNoteSnapshot, type NoteSnapshot } from "@/lib/noteMarkdown";
 import {
   KnowledgeEntry, MemoryGraphEdge, KnowledgeConflict, MemoryMode,
   fetchKnowledgeEntries, fetchMemoryGraph,
-  deleteKnowledgeEntry, updateKnowledgeEntry,
+  deleteKnowledgeEntry, deleteKnowledgeEntries, updateKnowledgeEntry,
   fetchConflicts, updateConflictStatus,
   getMemoryMode, fetchDueReviews,
-  ENTRY_LIST_COLUMNS,
+  ENTRY_LIST_COLUMNS, labNoteById,
 } from "@/lib/knowledgeApi";
 import { parseLocators, type CardLocator } from "@/lib/cardLocators";
 import { fallbackHook } from "@/lib/notesIndex";
+import { NoteDate } from "@/components/NoteDate";
+import { exactDate, fetchRetiredRows, readNoteOrder, resolveNoteDates, saveNoteOrder, sortByEntered, type NoteOrder, type RetiredRow } from "@/lib/noteDates";
 import { openPassage, OPEN_NOTE_EVENT, OPEN_NOTE_PENDING_KEY } from "@/lib/openPassage";
 import { supabase } from "@/integrations/supabase/client";
-import { Loader2, MoreHorizontal, Search, X, ChevronDown } from "lucide-react";
+import { Loader2, MoreHorizontal, Search, X, ChevronDown, Check } from "lucide-react";
+import { useLongPress } from "@/lib/useLongPress";
 import { Link } from "react-router-dom";
 import GeneratedImage from "@/components/GeneratedImage";
 import EntryLocatorPanel from "@/components/EntryLocatorPanel";
@@ -101,6 +108,8 @@ const WikiPanel: React.FC = () => {
   // conflicts from every notebook).
   const [extraEntries, setExtraEntries] = useState<Record<string, KnowledgeEntry>>({});
   const [conflictsEverywhere, setConflictsEverywhere] = useState(false);
+  const [retired, setRetired] = useState<RetiredRow[]>([]);
+  const [order, setOrder] = useState<NoteOrder>(readNoteOrder);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<WikiView>("entries");
   const [selectedEntry, setSelectedEntry] = useState<KnowledgeEntry | null>(null);
@@ -120,6 +129,7 @@ const WikiPanel: React.FC = () => {
   const [editContent, setEditContent] = useState("");
   const [editTags, setEditTags] = useState("");
   const [editHook, setEditHook] = useState("");
+  const [editMode, setEditMode] = useState<"write" | "preview">("write");
   const [entryImages, setEntryImages] = useState<ImageAttachmentRow[]>([]);
   const [memoryMode, setMemoryModeState] = useState<MemoryMode>("recording");
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
@@ -151,17 +161,19 @@ const WikiPanel: React.FC = () => {
     const reqId = ++requestIdRef.current;
     setLoading(true);
     try {
-      const [es, g, c, mode] = await Promise.all([
+      const [es, g, c, mode, old] = await Promise.all([
         fetchKnowledgeEntries(wikiId),
         fetchMemoryGraph(wikiId).catch(() => [] as MemoryGraphEdge[]),
         fetchConflicts("open", conflictsEverywhere ? null : wikiId).catch(() => [] as KnowledgeConflict[]),
         getMemoryMode().catch(() => "recording" as MemoryMode),
+        fetchRetiredRows(),
       ]);
       if (reqId !== requestIdRef.current) return;
       setEntries(es);
       setGraph(g);
       setConflicts(c);
       setMemoryModeState(mode);
+      setRetired(old);
     } catch (err: any) {
       if (reqId === requestIdRef.current) toast.error(err.message || "Couldn't load your notes");
     } finally {
@@ -277,7 +289,8 @@ const WikiPanel: React.FC = () => {
   useEffect(() => {
     const open = async (entryId: string) => {
       try { sessionStorage.removeItem(OPEN_NOTE_PENDING_KEY); } catch { /* private mode */ }
-      const { data, error } = await supabase
+      const lab = labNoteById(entryId);
+      const { data, error } = lab ? { data: lab, error: null } : await supabase
         .from("knowledge_entries")
         .select(ENTRY_LIST_COLUMNS as any)
         .eq("id", entryId)
@@ -319,16 +332,74 @@ const WikiPanel: React.FC = () => {
     setActiveTab("chat");
   };
 
+  const noteDates = useMemo(
+    () => new Map([...entryById.values()].map((e) => [e.id, resolveNoteDates(e, retired)])),
+    [entryById, retired],
+  );
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter((e) =>
+    const sorted = sortByEntered(entries, noteDates, order);
+    if (!q) return sorted;
+    return sorted.filter((e) =>
       e.title.toLowerCase().includes(q) ||
       (e.hook || "").toLowerCase().includes(q) ||
       e.content.toLowerCase().includes(q) ||
       e.tags.some((t) => t.toLowerCase().includes(q)),
     );
-  }, [entries, searchQuery]);
+  }, [entries, searchQuery, noteDates, order]);
+
+  // ── Press and hold a note to pick it; then tap to pick more ─────────────
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const selecting = selectedIds.size > 0;
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const holdProps = useLongPress<string>((id) => {
+    setSelectedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  });
+  // A different notebook, screen or search starts with nothing picked.
+  useEffect(() => { clearSelection(); }, [wikiId, view, listTab, clearSelection]);
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const shown = new Set(filteredEntries.map((e) => e.id));
+      const kept = [...prev].filter((id) => shown.has(id));
+      return kept.length === prev.size ? prev : new Set(kept);
+    });
+  }, [filteredEntries]);
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") clearSelection(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting, clearSelection]);
+  const allShownSelected = selecting && filteredEntries.every((e) => selectedIds.has(e.id));
+
+  const requestDeleteSelected = () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    const one = ids.length === 1 ? entries.find((e) => e.id === ids[0]) : null;
+    setConfirmRequest({
+      title: one ? `Forget "${one.title}"?` : `Forget ${ids.length} notes?`,
+      description: `Chat will no longer have ${one ? "this note" : "these notes"}. This can't be undone.`,
+      confirmLabel: one ? "Forget note" : `Forget ${ids.length} notes`,
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          const n = await deleteKnowledgeEntries(ids);
+          const gone = new Set(ids);
+          setEntries((prev) => prev.filter((e) => !gone.has(e.id)));
+          clearSelection();
+          toast.success(n === 1 ? "Note forgotten" : `${n} notes forgotten`);
+        } catch (err: any) { toast.error(err.message); }
+      },
+    });
+  };
 
   const getRelatedEntries = (entryId: string) => {
     const related: { entry: KnowledgeEntry; relationship: string }[] = [];
@@ -397,6 +468,44 @@ const WikiPanel: React.FC = () => {
     } catch (err: any) { toast.error(err.message); }
   };
 
+  // Undo Chat's last change to this note (kept on this device).
+  const [undoSnap, setUndoSnap] = useState<NoteSnapshot | null>(null);
+  useEffect(() => {
+    const check = () => setUndoSnap(selectedEntry ? noteSnapshotFor(selectedEntry.id, selectedEntry.content) : null);
+    check();
+    window.addEventListener("note-undo-changed", check);
+    return () => window.removeEventListener("note-undo-changed", check);
+  }, [selectedEntry]);
+  const undoChatChange = async () => {
+    const entry = selectedEntry;
+    const snap = undoSnap;
+    if (!entry || !snap) return;
+    try {
+      await updateKnowledgeEntry(entry.id, { content: snap.before });
+      clearNoteSnapshot(entry.id);
+      setSelectedEntry((prev) => (prev && prev.id === entry.id ? { ...prev, content: snap.before } : prev));
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, content: snap.before } : e)));
+      toast.success("Chat's change undone");
+    } catch (err: any) { toast.error(err?.message || "Couldn't undo"); }
+  };
+
+  // A tick in a note's checklist saves straight away ("- [ ]" ↔ "- [x]").
+  const toggleTask = useCallback(async (line: number) => {
+    const entry = selectedEntry;
+    if (!entry) return;
+    const next = toggleTaskAtLine(entry.content, line);
+    if (next === null) return;
+    setSelectedEntry((prev) => (prev && prev.id === entry.id ? { ...prev, content: next } : prev));
+    setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, content: next } : e)));
+    try {
+      await updateKnowledgeEntry(entry.id, { content: next });
+    } catch (err: any) {
+      setSelectedEntry((prev) => (prev && prev.id === entry.id ? { ...prev, content: entry.content } : prev));
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, content: entry.content } : e)));
+      toast.error(err?.message || "Couldn't save the tick");
+    }
+  }, [selectedEntry]);
+
   // Conflicts: keep one note (the other is forgotten), or say both are fine.
   const resolveConflict = async (conflict: KnowledgeConflict, removeEntryId: string | null) => {
     try {
@@ -442,6 +551,7 @@ const WikiPanel: React.FC = () => {
     if (!selectedEntry) return;
     setEditTitle(selectedEntry.title);
     setEditContent(selectedEntry.content);
+    setEditMode("write");
     setEditTags(selectedEntry.tags.join(", "));
     setEditHook(selectedEntry.hook || "");
     setEditing(true);
@@ -469,7 +579,7 @@ const WikiPanel: React.FC = () => {
 
   const openPage = (loc: CardLocator) => {
     const bookId = locatorBookId(loc, books);
-    if (bookId) openPassage({ setActiveBook, setActiveTab }, bookId, loc.page);
+    if (bookId) openPassage({ setActiveBook, setActiveTab }, bookId, loc.page, loc.quote);
   };
 
   const openConflictsCount = conflicts.length;
@@ -654,28 +764,93 @@ const WikiPanel: React.FC = () => {
                 </p>
               )
             ) : (
+              <>
+              {selecting ? (
+                <div
+                  role="toolbar"
+                  aria-label="Picked notes"
+                  className="sticky top-0 z-10 mb-2 flex items-center gap-1 rounded-xl border border-primary-container/40 bg-surface-container-high px-1.5 py-1 shadow-sm"
+                >
+                  <button
+                    onClick={clearSelection}
+                    aria-label="Stop picking notes"
+                    className="h-9 w-9 shrink-0 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-highest"
+                  >
+                    <X className="w-5 h-5" aria-hidden />
+                  </button>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" aria-live="polite">
+                    {selectedIds.size} picked
+                  </span>
+                  <button
+                    onClick={() => (allShownSelected ? clearSelection() : setSelectedIds(new Set(filteredEntries.map((e) => e.id))))}
+                    className="h-9 px-3 shrink-0 rounded-lg text-sm font-semibold text-primary hover:bg-surface-container-highest"
+                  >
+                    {allShownSelected ? "None" : "All"}
+                  </button>
+                  <button
+                    onClick={requestDeleteSelected}
+                    className="h-9 px-3 shrink-0 rounded-lg text-sm font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  >
+                    Forget
+                  </button>
+                </div>
+              ) : filteredEntries.length > 1 ? (
+                <div className="mb-1 flex min-h-8 items-center justify-between gap-2 text-xs text-on-surface-variant/80">
+                  <p className="min-w-0">Press and hold a note to pick it.</p>
+                  <button
+                    onClick={() => { const o = order === "newest" ? "oldest" : "newest"; setOrder(o); saveNoteOrder(o); }}
+                    aria-label={`Order: ${order} first. Switch to ${order === "newest" ? "oldest" : "newest"} first.`}
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 font-semibold text-on-surface-variant hover:bg-surface-container-high hover:text-foreground"
+                  >
+                    <span className="material-symbols-outlined text-base" aria-hidden>{order === "newest" ? "arrow_downward" : "arrow_upward"}</span>
+                    {order === "newest" ? "Newest first" : "Oldest first"}
+                  </button>
+                </div>
+              ) : null}
               <ul
                 aria-busy={loading}
+                aria-multiselectable={selecting || undefined}
                 className="divide-y divide-outline-variant/10 rounded-xl border border-outline-variant/15 bg-surface-container-low overflow-hidden"
               >
                 {filteredEntries.map((entry) => {
                   const pageLoc = parseLocators(entry.locators)[0];
                   const pageBookId = pageLoc ? locatorBookId(pageLoc, books) : null;
+                  const picked = selectedIds.has(entry.id);
                   return (
-                    <li key={entry.id} className="flex items-center hover:bg-surface-container-high transition-colors">
+                    <li
+                      key={entry.id}
+                      className={`flex items-center transition-colors ${picked ? "bg-primary-container/15" : "hover:bg-surface-container-high"}`}
+                    >
                       <button
-                        onClick={() => openDetail(entry)}
-                        className="flex-1 min-w-0 text-left px-4 py-2.5 focus-visible:outline-none focus-visible:bg-surface-container-high"
+                        {...holdProps(entry.id)}
+                        onClick={() => (selecting ? toggleSelected(entry.id) : openDetail(entry))}
+                        aria-pressed={selecting ? picked : undefined}
+                        className="flex flex-1 min-w-0 items-center gap-3 text-left px-4 py-2.5 select-none [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:bg-surface-container-high"
                       >
-                        <span className="block truncate text-sm font-semibold text-foreground">{entry.title}</span>
-                        <span className="block truncate text-xs text-on-surface-variant">
-                          {entry.hook || fallbackHook(entry.content)}
+                        {selecting && (
+                          <span
+                            aria-hidden
+                            className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition-colors ${
+                              picked ? "border-primary bg-primary text-primary-foreground" : "border-outline-variant"
+                            }`}
+                          >
+                            {picked && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{cleanNoteTitle(entry.title)}</span>
+                            <NoteDate at={noteDates.get(entry.id)?.entered} className="shrink-0 text-xs text-on-surface-variant tabular-nums" />
+                          </span>
+                          <span className="block truncate text-xs text-on-surface-variant">
+                            {entry.hook || fallbackHook(entry.content)}
+                          </span>
                         </span>
                       </button>
-                      {pageLoc && pageBookId && (
+                      {!selecting && pageLoc && pageBookId && (
                         <button
                           onClick={() => openPage(pageLoc)}
-                          title={`Open ${pageLoc.book_title ? `“${pageLoc.book_title}”` : "the book"} at page ${pageLoc.page}`}
+                          title={`Go to the passage in ${pageLoc.book_title ? `“${pageLoc.book_title}”` : "the book"}, page ${pageLoc.page}`}
                           className="shrink-0 h-11 px-3 mr-1 rounded-lg text-xs font-semibold text-primary hover:bg-surface-container-highest"
                         >
                           p. {pageLoc.page}
@@ -685,6 +860,7 @@ const WikiPanel: React.FC = () => {
                   );
                 })}
               </ul>
+              </>
             )}
 
             {/* Workspace files filed in this notebook */}
@@ -712,7 +888,7 @@ const WikiPanel: React.FC = () => {
                             {KIND_LABEL[f.kind] || "File"}
                             {f.meta?.language ? ` · ${languageLabel(f.meta.language)}` : ""}
                             {" · "}
-                            {new Date(f.createdAt).toLocaleDateString()}
+                            <NoteDate at={f.createdAt} />
                           </span>
                         </span>
                         <span className="material-symbols-outlined text-lg text-on-surface-variant shrink-0" aria-hidden>open_in_new</span>
@@ -747,7 +923,30 @@ const WikiPanel: React.FC = () => {
                   <label htmlFor="note-edit-hook" className="text-xs font-semibold text-on-surface-variant">One-line summary (what Chat sees first)</label>
                   <Input id="note-edit-hook" value={editHook} maxLength={160} onChange={(e) => setEditHook(e.target.value)} placeholder="Leave empty and the nightly tidy-up writes one" className="text-sm bg-surface-container-high border-none" />
                 </div>
-                <Textarea id="note-edit-content" value={editContent} onChange={(e) => setEditContent(e.target.value)} rows={10} aria-label="Note text" className="text-sm font-mono bg-surface-container-high border-none" />
+                <div role="tablist" aria-label="Write or preview" className="flex items-center gap-1.5">
+                  {(["write", "preview"] as const).map((m) => (
+                    <button
+                      key={m}
+                      role="tab"
+                      aria-selected={editMode === m}
+                      onClick={() => setEditMode(m)}
+                      className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
+                        editMode === m
+                          ? "bg-primary-container/20 text-primary border-primary-container/40"
+                          : "text-on-surface-variant border-outline-variant/20 hover:bg-surface-container-high"
+                      }`}
+                    >
+                      {m === "write" ? "Write" : "Preview"}
+                    </button>
+                  ))}
+                </div>
+                {editMode === "write" ? (
+                  <Textarea id="note-edit-content" value={editContent} onChange={(e) => setEditContent(e.target.value)} rows={14} aria-label="Note text" className="text-sm font-mono bg-surface-container-high border-none min-h-[40dvh]" />
+                ) : (
+                  <div className="rounded-lg bg-surface-container-high/40 border border-outline-variant/15 p-3 min-h-[40dvh]">
+                    {editContent.trim() ? <RichMarkdown>{editContent}</RichMarkdown> : <p className="text-sm text-on-surface-variant">Nothing written yet.</p>}
+                  </div>
+                )}
                 <Input id="note-edit-tags" value={editTags} onChange={(e) => setEditTags(e.target.value)} placeholder="Tags, comma-separated" aria-label="Note tags" className="text-sm bg-surface-container-high border-none" />
                 <div className="flex gap-2">
                   <Button size="sm" onClick={handleSaveEdit}>Save</Button>
@@ -760,29 +959,41 @@ const WikiPanel: React.FC = () => {
               const related = getRelatedEntries(selectedEntry.id);
               const book = selectedEntry.source_book_id ? books.find((b) => b.id === selectedEntry.source_book_id) : null;
               const who = selectedEntry.author === "user" ? "You saved this" : "Chat saved this";
+              const { entered, corrected } = resolveNoteDates(selectedEntry, retired);
               return (
                 <>
                   <header className="space-y-1">
                     <div className="flex items-start justify-between gap-3">
-                      <h2 className="min-w-0 font-headline font-bold text-2xl md:text-3xl text-foreground">{selectedEntry.title}</h2>
+                      <h2 className="min-w-0 font-headline font-bold text-2xl md:text-3xl text-foreground">{cleanNoteTitle(selectedEntry.title)}</h2>
                       <div className="flex shrink-0">
                         <button onClick={startEdit} className="h-9 px-3 rounded-lg text-sm text-on-surface-variant hover:bg-surface-container-high">Edit</button>
                         <button onClick={() => requestDeleteEntry(selectedEntry)} className="h-9 px-3 rounded-lg text-sm text-destructive hover:bg-error-container/20">Forget</button>
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center gap-x-3 text-xs text-on-surface-variant">
+                      {entered
+                        ? <NoteDate at={entered} showLabel long tap className="py-1.5" />
+                        : <span className="py-1.5">Date not recorded</span>}
+                      {corrected && <NoteDate at={corrected} label="Corrected" showLabel long tap className="py-1.5" />}
+                    </div>
                     {firstPage && (
-                      <button
-                        onClick={() => openPage(firstPage)}
-                        className="block text-left text-sm font-semibold text-primary hover:underline"
-                      >
-                        Open page {firstPage.page}{firstPage.book_title ? ` of “${firstPage.book_title}”` : ""} →
-                      </button>
+                      <NotePageLink loc={firstPage} book={books.find((b) => b.id === locatorBookId(firstPage, books))} onOpen={openPage} />
                     )}
                   </header>
 
-                  <div className="prose prose-invert max-w-none">
-                    <ReactMarkdown urlTransform={safeUrlTransform} components={safeMarkdownComponents}>{selectedEntry.content}</ReactMarkdown>
-                  </div>
+                  {undoSnap && (
+                    <div role="status" className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-high/60 px-3 py-1.5 text-sm">
+                      <span className="material-symbols-outlined text-base text-on-surface-variant" aria-hidden>history</span>
+                      <span className="min-w-0 flex-1 text-on-surface-variant">
+                        Chat changed this note {new Date(undoSnap.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                      </span>
+                      <button onClick={() => void undoChatChange()} className="h-8 px-3 shrink-0 rounded-lg font-semibold text-primary hover:bg-surface-container-highest">Undo</button>
+                      <button onClick={() => { clearNoteSnapshot(selectedEntry.id); setUndoSnap(null); }} aria-label="Keep Chat's change" className="h-8 w-8 shrink-0 grid place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-highest"><X className="w-4 h-4" aria-hidden /></button>
+                    </div>
+                  )}
+                  <PageLinkScope bookIds={parseLocators(selectedEntry.locators).map((l) => locatorBookId(l, books))}>
+                    <RichMarkdown onToggleTask={toggleTask}>{cleanNoteBody(selectedEntry.content)}</RichMarkdown>
+                  </PageLinkScope>
 
                   <section className="border-t border-outline-variant/10 pt-3">
                     <button
@@ -803,9 +1014,9 @@ const WikiPanel: React.FC = () => {
                         <div className="space-y-3">
                           <h3 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Why this is here</h3>
                           <p className="text-sm text-on-surface-variant">
-                            {who} on {new Date(selectedEntry.created_at).toLocaleDateString()}
+                            {who}{entered ? ` on ${exactDate(entered)}` : ""}
                             {book ? `, while you were reading "${book.title}"` : locs.length === 0 ? ", from a chat" : ""}.
-                            {" "}Last changed {new Date(selectedEntry.updated_at).toLocaleDateString()}.
+                            {corrected ? ` The text was corrected on ${exactDate(corrected)}.` : ""}
                           </p>
                           {locs.length > 0 && (
                             <ul className="space-y-2">
@@ -815,7 +1026,7 @@ const WikiPanel: React.FC = () => {
                                   <li key={`${l.chapter_id}:${l.char_start}:${i}`} className="flex items-start gap-3 p-3 rounded-xl bg-surface-container-high">
                                     <div className="min-w-0 flex-1">
                                       <div className="text-xs text-on-surface-variant">
-                                        {l.book_title || "Book"}{l.chapter_name ? ` · ${l.chapter_name}` : ""} · p. {l.page}
+                                        {l.book_title || "Book"}{l.chapter_name ? ` · ${l.chapter_name}` : ""} · <LocatorPageText loc={l} book={books.find((b) => b.id === bookId)} />
                                       </div>
                                       <p className="text-sm text-foreground/90 italic line-clamp-2">“{l.quote}”</p>
                                     </div>
@@ -925,7 +1136,10 @@ const WikiPanel: React.FC = () => {
                         <span className="block text-xs text-on-surface-variant mb-0.5">{label}</span>
                         <span className="block text-sm font-semibold text-foreground">{entry?.title || "This note no longer exists"}</span>
                         {entry && (
-                          <span className="block text-xs text-on-surface-variant mt-1 line-clamp-3">{entry.hook || fallbackHook(entry.content)}</span>
+                          <>
+                            <span className="block text-xs text-on-surface-variant mt-1 line-clamp-3">{entry.hook || fallbackHook(entry.content)}</span>
+                            <NoteDate at={noteDates.get(entry.id)?.entered} showLabel className="mt-1.5 block text-xs text-on-surface-variant" />
+                          </>
                         )}
                       </button>
                     ))}

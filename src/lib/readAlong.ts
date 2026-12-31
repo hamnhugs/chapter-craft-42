@@ -9,6 +9,8 @@
  * over the real audio duration → `wordAtTime` during playback.
  */
 
+import { endsOnPageLabel, spokenPages, type SpokenEdit } from "@/lib/spokenPages";
+
 export interface SourceWord {
   /** Offset of the first char in the source text. */
   start: number;
@@ -24,8 +26,11 @@ export interface ReadChunk {
   last: number;
   /** Text sent to the TTS engine — the source slice covering the words. */
   text: string;
-  /** Source offset where `text` begins (charIndex → source offset). */
+  /** Source offset where `text` begins. */
   offset: number;
+  /** Where `text` differs in length from the source ("p. 1" → "page 1").
+   *  A charIndex goes back to the page through `sourceOffset`. */
+  edits?: SpokenEdit[];
   /** Cast voices: who speaks this chunk. Absent = the narrator. */
   voice?: string;
   /** Cast voices: how the line is delivered, when the text says. */
@@ -98,6 +103,30 @@ export function tokenizeWords(text: string): SourceWord[] {
   return out;
 }
 
+// Hyphen-minus and its Unicode look-alikes (hyphen, non-breaking hyphen).
+const HY = "\\-\\u2010\\u2011";
+// "in -es and -is": a hyphen opening a word (an affix, a list marker glued to
+// its word). Not before a digit — "-5" is "minus five".
+const LEADING_HYPHEN = new RegExp(`(^|[\\s(\\[{"'“‘/])[${HY}](?=\\p{L})`, "gu");
+// "pre- and post-war", or a line-break hyphen left by a PDF ("some-\\nthing").
+const TRAILING_HYPHEN = new RegExp(`(?<=\\p{L})[${HY}](?=[\\s)\\]}"'”’,;:.]|$)`, "gu");
+// A dash standing alone between spaces, or "--" / "---" as a typed em dash.
+const LONE_DASHES = new RegExp(`(^|\\s)[${HY}–—]+(?=\\s|$)|[${HY}]{2,}`, "gu");
+
+/**
+ * The text a voice is given for a slice of the page. Device voices take no
+ * SSML (Chrome reads the tags aloud) and say "dash" for a hyphen that isn't
+ * joining two words, so stray hyphens are blanked here. Every change keeps
+ * the length — a hyphen becomes a space or a comma — so boundary charIndex,
+ * word offsets and highlighting line up with the source exactly.
+ */
+export function speakableText(s: string): string {
+  return s
+    .replace(LONE_DASHES, (m, lead: string | undefined) => (lead ?? "") + "," + " ".repeat(m.length - (lead ?? "").length - 1))
+    .replace(LEADING_HYPHEN, (_m, lead: string) => lead + " ")
+    .replace(TRAILING_HYPHEN, " ");
+}
+
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/;
 
 /**
@@ -112,7 +141,8 @@ export function buildReadChunks(text: string, words: SourceWord[], from = 0, max
   const push = (lastExclusive: number) => {
     if (lastExclusive <= first) return;
     const offset = words[first].start;
-    chunks.push({ first, last: lastExclusive, text: text.slice(offset, words[lastExclusive - 1].end), offset });
+    const spoken = spokenPages(speakableText(text.slice(offset, words[lastExclusive - 1].end)));
+    chunks.push({ first, last: lastExclusive, text: spoken.text, offset, ...(spoken.edits.length ? { edits: spoken.edits } : {}) });
     first = lastExclusive;
   };
   let clauseBreak = -1;
@@ -121,13 +151,15 @@ export function buildReadChunks(text: string, words: SourceWord[], from = 0, max
     const len = words[i].end - words[first].start;
     const w = words[i].text;
     if (len > limit && i > first) {
-      push(clauseBreak > first ? clauseBreak : i);
+      const at = clauseBreak > first ? clauseBreak : i;
+      // Never between "p." and its number.
+      push(at - 1 > first && endsOnPageLabel(words[at - 1].text, words[at]?.text) ? at - 1 : at);
       clauseBreak = -1;
       // Re-examine this word against the new chunk.
       i = first - 1;
       continue;
     }
-    if (SENTENCE_END.test(w)) {
+    if (SENTENCE_END.test(w) && !endsOnPageLabel(w, words[i + 1]?.text)) {
       // Close on a sentence end once there is a real clause to speak.
       if (words[i].end - words[first].start >= 40 || i === words.length - 1) push(i + 1);
       else clauseBreak = i + 1;
