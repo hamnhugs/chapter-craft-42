@@ -104,10 +104,13 @@ describe("the tool", () => {
     expect(availableToolNames(computeToolGates({ ...base, phoneLinked: true, permissions: { phone: false } }))).toEqual([]);
   });
   it("every action it names is one the Android app has", () => {
-    const kt = readFileSync("android/app/src/main/java/io/github/hamnhugs/twa/PhoneActions.kt", "utf8");
+    const kt = readFileSync("android/app/src/full/java/io/github/hamnhugs/twa/PhoneActions.kt", "utf8");
     for (const a of APP) expect(kt, a).toContain(`"${a}"`);
     // The two promises of the settings text, held in the manifest.
-    const mf = readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
+    const shared = readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
+    const mf = shared + readFileSync("android/app/src/full/AndroidManifest.xml", "utf8");
+    // The Play Store version is made of the shared part: none of it may be there.
+    expect(shared).not.toMatch(/ACCESSIBILITY|READ_CONTACTS|INSTALL_PACKAGES|BATTERY_OPTIMIZATIONS|EXACT_ALARM|SPECIAL_USE|VOICE_INTERACTION/);
     expect(mf).not.toMatch(/CALL_PHONE|SEND_SMS|QUERY_ALL_PACKAGES/);
     // Accessibility is for one service, the hands of phone_screen (4.5), which
     // the person switches on in Android and only Android may bind.

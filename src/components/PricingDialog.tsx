@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { usePlan, type PlanTier } from "@/hooks/usePlan";
 import { OPEN_ACCESS } from "@/lib/openAccess";
+import { nativeInfo } from "@/lib/nativeShell";
 
 // Module-level open/close store so any component (a locked neuron card, the
 // deep-research toggle, an ad) can summon the pricing dialog without prop
@@ -39,7 +40,8 @@ export function openExternal(url: string) {
 }
 
 export function openPricing(reason?: string) {
-  if (OPEN_ACCESS) return;
+  // Google Play does not allow this way of paying inside its version of the app.
+  if (OPEN_ACCESS || nativeInfo().store) return;
   setDialogState({ open: true, reason: reason ?? null });
 }
 

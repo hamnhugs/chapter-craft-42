@@ -199,6 +199,7 @@ class MainActivity : Activity() {
      * service or not. Android's own dialog asks to leave this one alone.
      */
     fun askToRunFreely() {
+        if (!WebHost.FULL) return // the Play Store version may not ask
         if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
         try {
             @SuppressLint("BatteryLife") // an all-day wake phrase is what the exemption is for

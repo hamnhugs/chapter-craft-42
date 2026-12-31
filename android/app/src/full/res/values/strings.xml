@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_channel_name">Phone actions</string>
+    <string name="programs_channel_name">Running programs</string>
+    <string name="programs_channel_description">Shown while one of your programs is running, with a button to stop it.</string>
+    <string name="updates_channel_name">App updates</string>
+    <string name="schedule_channel_name">Scheduled tasks</string>
+    <string name="screen_hands_summary">Lets BookWorm tap and type in other apps when you ask</string>
+    <string name="screen_hands_description">When you ask BookWorm to do something in another app, it reads what is on the screen, taps, types and scrolls for you. It only looks while a task you started is running. A bar with a Stop button is on the screen the whole time. You can also hold volume down to stop. What is on the screen is sent to the AI model you chose, so it can decide the next step. BookWorm stays out of banking and password apps, password fields and Android settings.</string>
+</resources>

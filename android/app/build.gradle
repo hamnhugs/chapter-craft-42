@@ -35,6 +35,23 @@ android {
         defaultConfig.versionCode = asCode as int
     }
 
+    // Two versions of one app (docs/play-store/README.md). `full` is the one on
+    // GitHub, unchanged. `play` is the reader for the Play Store: src/full is
+    // not in it, src/play stands in.
+    flavorDimensions += 'home'
+    productFlavors {
+        full { dimension 'home' }
+        play {
+            dimension 'home'
+            // Its own id, so it can sit next to the full one. Fixed for good
+            // once it is in the store. public/native-signin.html knows it.
+            applicationId 'com.bookwormstudio.app'
+            targetSdk 36 // the store's rule since 31 August 2026
+            versionCode 1
+            versionName '1.0.0'
+        }
+    }
+
     buildFeatures {
         buildConfig true
     }

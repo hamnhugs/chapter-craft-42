@@ -20,6 +20,7 @@ import { useChatSettings } from "@/hooks/useChatSettings";
 import { isToolBlocked } from "@/lib/leanMode";
 import { TOOL_PERMISSION } from "@/lib/toolPermissions";
 import { usePlan } from "@/hooks/usePlan";
+import ReportReply from "@/components/ReportReply";
 import { openPricing } from "@/components/PricingDialog";
 import { isRepeatRequest, lastReply } from "@/lib/voiceNav";
 import { useVoice } from "@/context/VoiceContext";
@@ -1226,7 +1227,8 @@ const ChatPanel: React.FC = () => {
     if (files.length > 0) { e.preventDefault(); addImagesFromFiles(files); }
   };
 
-  const rowNow = { handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
+  const [reported, setReported] = useState<string | null>(null);
+  const rowNow = { setReported, handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
   const rowActs = useRef(rowNow);
   rowActs.current = rowNow;
 
@@ -1615,6 +1617,16 @@ const ChatPanel: React.FC = () => {
                 >
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
                   Copy
+                </button>
+              )}
+              {msg.content && msg.role === "assistant" && (
+                <button
+                  onClick={() => rowActs.current.setReported(stripFigureMarkers(msg.content))}
+                  title="Report this reply"
+                  aria-label="Report this reply"
+                  className="absolute -bottom-3.5 right-[5.75rem] h-7 w-7 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">flag</span>
                 </button>
               )}
               {msg.content && downloadableTtsId === bubbleId(msg, i) && (
@@ -2293,6 +2305,7 @@ const ChatPanel: React.FC = () => {
 
       {/* Everything the composer's chip row used to carry. Mounted here, beside
           the other panels, so the composer itself stays a composer. */}
+      <ReportReply reply={reported} model={selectedModel} onClose={() => setReported(null)} />
       <CopyTextSheet text={copyTextFor} onClose={() => setCopyTextFor(null)} />
       <CounselToolsSheet
         open={toolsOpen}

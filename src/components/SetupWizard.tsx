@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { nativeInfo } from "@/lib/nativeShell";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import ThemedWorm from "@/components/ThemedWorm";
@@ -335,7 +336,7 @@ const SetupWizard: React.FC = () => {
       ? onFree && starter && !starter.open ? { title: SETUP.connect.spentTitle, body: SETUP.connect.spent }
       : { title: SETUP.connect.title, body: showFree ? SETUP.connect.free(starter!.each) : SETUP.connect.body }
     : at === "brain"
-      ? money ? { title: SETUP.brain.moneyTitle, body: SETUP.brain.moneyBody }
+      ? money ? { title: SETUP.brain.moneyTitle, body: nativeInfo().store ? SETUP.brain.moneyStore : SETUP.brain.moneyBody }
       : { title: SETUP.brain.title, body: SETUP.brain.body }
     : busy ? { title: SETUP.book.reading, body: SETUP.book.readingLine }
     : { title: SETUP.book.title, body: "" };
@@ -438,7 +439,7 @@ const SetupWizard: React.FC = () => {
             {waking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span> {waking}</p>}
             {at === "brain" && !waking && money && (
               <div className="su-row">
-                <Button size="lg" onClick={() => window.open("https://openrouter.ai/settings/credits", "bookworm-openrouter", "popup,width=520,height=780")}>{SETUP.brain.addMoney}</Button>
+                {!nativeInfo().store && <Button size="lg" onClick={() => window.open("https://openrouter.ai/settings/credits", "bookworm-openrouter", "popup,width=520,height=780")}>{SETUP.brain.addMoney}</Button>}
                 {money.kind !== "free" && cards?.some((c) => c.kind === "free") && (
                   <Button size="lg" variant="outline" onClick={() => void choose(cards.find((c) => c.kind === "free")!)}>{SETUP.brain.useFree}</Button>
                 )}
