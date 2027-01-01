@@ -19,6 +19,8 @@ export const SETUP = {
     haveKey: "Do you have a key? Paste it here.",
     keyBad: "That key did not work. Copy all of it and try again.",
     keyUse: "Use it",
+    vercel: "Want to pay one dollar at a time? Use Vercel.",
+    vercelGo: "Get a Vercel key",
     nvidia: "No key? You can get a free one from NVIDIA.",
     nvidiaGo: "Get a free key",
   },

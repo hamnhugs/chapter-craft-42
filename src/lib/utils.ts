@@ -24,7 +24,9 @@ export function cn(...inputs: ClassValue[]) {
  * rule — the refusal names the runnable sibling instead.
  */
 export function isBatchOnlyModel(id: string): boolean {
-  return /:batch$/i.test(id || "");
+  // Vercel spells it with a dash ("anthropic/claude-opus-5.6-batch"). Only its
+  // ids are read that way: elsewhere a dash is just part of a name.
+  return /:batch$/i.test(id || "") || /^vercel:.*-batch$/i.test(id || "");
 }
 
 export function isEmbeddingModel(id: string): boolean {

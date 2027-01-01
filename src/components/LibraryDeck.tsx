@@ -729,7 +729,7 @@ const LibraryDeck: React.FC<{
     applyChapterGists, applyBookSummary, applyShelfDigest,
   } = useApp();
   const { user } = useAuth();
-  const { selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
+  const { selectedModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = useChatSettings();
   const marks = useShelfMarks();
   // "Ask Chat" writes the book-context store; on a cold start straight to
   // the Library nothing else has initialised it yet.
@@ -1020,7 +1020,7 @@ const LibraryDeck: React.FC<{
       toast.error(e instanceof Error ? e.message : "Delete failed");
     }
   };
-  const keys = { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined };
+  const keys = { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined };
   const allBooksRef = useRef(allBooks);
   useEffect(() => { allBooksRef.current = allBooks; }, [allBooks]);
   /** Chapter and book summaries for the books here that have none — what

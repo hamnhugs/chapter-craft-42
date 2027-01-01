@@ -34,6 +34,9 @@ describe("isBatchOnlyModel", () => {
     // ":batch" mid-id is not the variant syntax.
     expect(isBatchOnlyModel("vendor/batch-model")).toBe(false);
     expect(isBatchOnlyModel("")).toBe(false);
+    // Vercel writes it with a dash; nobody else does.
+    expect(isBatchOnlyModel("vercel:anthropic/claude-opus-5.6-batch")).toBe(true);
+    expect(isBatchOnlyModel("acme/mini-batch")).toBe(false);
   });
 });
 
@@ -44,7 +47,7 @@ describe("the gates exist at both choke points", () => {
     expect(CTX).toContain("if (isBatchOnlyModel(model)) {");
     // The refusal must be ACTIONABLE: it names the same model without the
     // suffix rather than just declaring failure.
-    expect(CTX).toContain('model.replace(/:batch$/i, "")');
+    expect(CTX).toContain('model.replace(/:batch$/i, "").replace(/^(vercel:.*)-batch$/i, "$1")');
   });
 
   it("the rolling summarizer skips batch-only models — it would otherwise 404 silently forever", () => {

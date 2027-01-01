@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useContextMeter, meterParts, type MeterView } from "@/lib/contextMeter";
 import { spent, useChatStats } from "@/lib/chatStats";
-import { resolveSaved, cachedMarket, tokens } from "@/lib/modelMarket";
+import { resolveSaved, tokens } from "@/lib/modelMarket";
+import { cachedLists } from "@/lib/shops";
 import LivingBar from "@/components/LivingBar";
 import { useTheme } from "@/context/ThemeContext";
 import type { WormBridge } from "@/lib/bar/barFx";
@@ -45,7 +46,7 @@ const ContextMeter: React.FC<Props> = ({ model, bridge, worm, calm }) => {
   const about = v.reading && !v.reading.exact ? "about " : "";
   const sent = chat ? `${n(chat.stats.sent)} sent` : "";
   const time = chat && chat.stats.sent ? spent(chat.activeMs) : "";
-  const name = model ? resolveSaved(model, [cachedMarket()?.models ?? []]).name : "";
+  const name = model ? resolveSaved(model, cachedLists()).name : "";
   const s = v.reading?.sizes;
 
   return (

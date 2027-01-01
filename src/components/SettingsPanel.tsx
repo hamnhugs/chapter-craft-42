@@ -15,7 +15,7 @@ import { Loader2, Check } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { usePlan } from "@/hooks/usePlan";
-import { useChatSettings } from "@/hooks/useChatSettings";
+import { forgetLocalKeys, useChatSettings } from "@/hooks/useChatSettings";
 import { useTheme } from "@/context/ThemeContext";
 import { openPricing } from "@/components/PricingDialog";
 import { OPEN_ACCESS } from "@/lib/openAccess";
@@ -49,6 +49,7 @@ import type { ProviderId } from "@/lib/providers/types";
 import { namespacedNvidiaId, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { LEAN_MODES, LEAN_MODE_INFO } from "@/lib/leanMode";
 import DeleteAccount from "@/components/DeleteAccount";
+import { checkVercel, VERCEL_CREDIT_URL, VERCEL_KEY_URL } from "@/lib/vercelAccount";
 import { validateNvidiaKey } from "@/lib/providers/nvidiaAdapter";
 import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/lib/figureModels";
 
@@ -122,6 +123,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "models", label: "Saved models", anchor: "saved-models", k: "add remove model list browse" },
   { s: "models", label: "Diagnostics", anchor: "diagnostics", k: "debug" },
   { s: "keys", label: "OpenRouter key", anchor: "key-openrouter", k: "api credit balance" },
+  { s: "keys", label: "Vercel key", anchor: "key-vercel", k: "ai gateway api credit balance dollar vck" },
   { s: "keys", label: "NVIDIA key", anchor: "key-nvidia", k: "api free nvapi" },
   { s: "keys", label: "Gemini key", anchor: "key-gemini", k: "google api ai studio" },
   { s: "keys", label: "Tavily key (free web search)", anchor: "key-tavily", k: "search api" },
@@ -168,6 +170,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
 const PROVIDER_GROUP_LABEL: Record<ProviderId, string> = {
   nvidia: "NVIDIA — free, no balance needed",
   starter: "Free questions",
+  vercel: "Vercel — billed to your Vercel credit",
   gemini: "Gemini — free tier, billed to Google beyond it",
   openrouter: "OpenRouter — billed to your OpenRouter balance",
 };
@@ -279,6 +282,7 @@ const SettingsPanel: React.FC = () => {
   const [signingOut, setSigningOut] = useState(false);
   const logOut = async () => {
     setSigningOut(true);
+    forgetLocalKeys();
     const { error } = await signOut();
     // A cleared session unmounts this panel; we are only still here if it failed.
     if (error) {
@@ -291,13 +295,13 @@ const SettingsPanel: React.FC = () => {
   const living = themes.find((t) => t.id === themeId)?.living;
   const {
     utilityModel, setUtilityModel, studioTools, setStudioTools,
-    apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, savedModels, selectedModel, deepResearchModel, voiceModel, visionModel, ttsRate,
+    apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, tavilyApiKey, leanMode, savedModels, selectedModel, deepResearchModel, voiceModel, visionModel, ttsRate,
     handsFreeTtsRate, maxReplySentences,
     autoReadReplies, wikiModel, customSystemPrompt, burplexityApiToken,
     inworldApiKey, inworldEnabled, inworldVoiceId, inworldModel, inworldDelivery, inworldDirection,
     setInworldModel, setInworldDelivery, setInworldDirection, accessAllNeurons, loaded,
     imageExtractionModel, autoCatalogOnUpload, autoExtractFigures, setAutoExtractFigures,
-    saveApiKey, saveNvidiaKey, setGeminiApiKey, setTavilyApiKey, setLeanMode, addModel, removeModel, setSelectedModel, setDeepResearchModel,
+    saveApiKey, saveNvidiaKey, saveVercelKey, setGeminiApiKey, setTavilyApiKey, setLeanMode, addModel, removeModel, setSelectedModel, setDeepResearchModel,
     setVoiceModel, setVisionModel, setTtsRate, setHandsFreeTtsRate, setMaxReplySentences, setAutoReadReplies, setWikiModel,
     setCustomSystemPrompt, setBurplexityApiToken, saveInworldKey: storeInworldKey,
     setInworldEnabled, setInworldVoiceId, setAccessAllNeurons,
@@ -311,11 +315,24 @@ const SettingsPanel: React.FC = () => {
   const [nvidiaStatus, setNvidiaStatus] = useState<string | null>(null);
   const [orStatus, setOrStatus] = useState<string | null>(null);
   const [orFreeTier, setOrFreeTier] = useState(false);
+  const [vercelStatus, setVercelStatus] = useState<string | null>(null);
+  useEffect(() => {
+    setVercelStatus(null);
+    if (!vercelApiKey) return;
+    const ctl = new AbortController();
+    void checkVercel(vercelApiKey, ctl.signal).then((c) => {
+      if (ctl.signal.aborted) return;
+      setVercelStatus(c.ok === true ? (c.balance === null ? "Connected." : `$${Math.max(0, c.balance).toFixed(2)} left.`)
+        : c.why === "key" ? "Vercel doesn't accept this key any more. Make a new one."
+        : c.why === "card" ? "Vercel wants a card on file before it gives out its free credit." : "Couldn't check the balance just now.");
+    });
+    return () => ctl.abort();
+  }, [vercelApiKey]);
   // Write-only key UX: once the save lands (last4 appears), drop the
   // plaintext from component state.
   useEffect(() => { if (nvidiaKeyLast4) setNvidiaKeyDraft(""); }, [nvidiaKeyLast4]);
 
-  const activeProviderUsable = providerConfigured(modelProvider(selectedModel), { apiKey, geminiApiKey, nvidiaKeyLast4 });
+  const activeProviderUsable = providerConfigured(modelProvider(selectedModel), { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 });
 
   /** Paste repair: a pasted "nvidia:vendor/model" sets the provider select
    *  and strips the tag, so the routing token is never typed OR retyped. */
@@ -373,7 +390,7 @@ const SettingsPanel: React.FC = () => {
   // voice and image turns each swap in their own, and a role still pointing
   // at a provider you can't use fails only on those turns, which reads as
   // random breakage.
-  const roleUsable = (id: string) => (modelProvider(id) === "nvidia" ? !!nvidiaKeyLast4 : !!apiKey);
+  const roleUsable = (id: string) => providerConfigured(modelProvider(id), { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 });
   const roleRows = [
     { label: "Chat", id: selectedModel },
     { label: "Deep Research", id: deepResearchModel || selectedModel },
@@ -385,6 +402,7 @@ const SettingsPanel: React.FC = () => {
     `build: ${(import.meta as any).env?.VITE_BUILD_SHA || "dev"}`,
     `openrouter key: ${apiKey ? "saved" : "none"}`,
     `nvidia key: ${nvidiaKeyLast4 ? `saved (…${nvidiaKeyLast4})` : "none"}`,
+    `vercel key: ${vercelApiKey ? "saved" : "none"}`,
     ...roleRows.map((r) => `${r.label.toLowerCase()}: ${r.id}${r.usable ? "" : "  ← no key for this provider"}`),
     `notes: ${wikiModel || "(default)"}`,
     `saved models (${savedModels.length}):`,
@@ -1059,6 +1077,23 @@ const SettingsPanel: React.FC = () => {
                   ) : undefined}
                 >
                   <SecretField value={apiKey} placeholder="sk-or-v1-..." onSave={saveApiKey} />
+                </KeyRow>
+                <KeyRow
+                  id="key-vercel"
+                  name="Vercel AI Gateway"
+                  purpose={<>Hundreds of models, paid per use, with money added from $1. Make a key at <a className="text-primary underline" href={VERCEL_KEY_URL} target="_blank" rel="noreferrer">vercel.com</a>.</>}
+                  saved={!!vercelApiKey}
+                  status={vercelApiKey && vercelStatus ? vercelStatus : undefined}
+                  more="Runs Chat, voice, summaries and page photos. Making images and video, and describing book figures, still need an OpenRouter key. Vercel gives $5 of free credit a month for some models once a card is on file; that stops for good the first time you add money."
+                  actions={vercelApiKey && !nativeInfo().store ? (
+                    <Button size="sm" variant="outline" asChild><a href={VERCEL_CREDIT_URL} target="_blank" rel="noreferrer">Add credit</a></Button>
+                  ) : undefined}
+                >
+                  <SecretField value={vercelApiKey} placeholder="vck_..." onSave={(v) => {
+                    void saveVercelKey(v).then((where) => {
+                      if (where) toast.success(!v ? "Vercel key removed" : where === "account" ? "Vercel key saved" : "Vercel key saved on this device only, for now");
+                    });
+                  }} />
                 </KeyRow>
                 <KeyRow
                   id="key-nvidia"

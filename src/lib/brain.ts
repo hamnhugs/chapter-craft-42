@@ -11,7 +11,7 @@ import { NVIDIA_FEATURED, namespacedNvidiaId, nvidiaNoThinkingBody } from "@/lib
 import { providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { ProviderError } from "@/lib/providers/types";
 
-export interface Keys { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string }
+export interface Keys { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string }
 export interface Brain { id: string; name: string }
 export type BrainKind = "free" | "value" | "smart";
 export interface BrainCard {
@@ -114,7 +114,7 @@ export async function sayHello(id: string, keys: Keys, signal?: AbortSignal): Pr
       // Room for a model that thinks before it speaks.
       maxTokens: 1000,
       apiKey: providerKey(provider, keys),
-      extraBody: provider === "nvidia" ? nvidiaNoThinkingBody(localId) : provider === "openrouter" ? { reasoning: { effort: "low" } } : undefined,
+      extraBody: provider === "nvidia" ? nvidiaNoThinkingBody(localId) : provider === "openrouter" || provider === "vercel" ? { reasoning: { effort: "low" } } : undefined,
       signal: ctl.signal,
       messages: [
         { role: "system", content: "You are Bookworm, a kind little worm who reads books with people. Answer with one short, happy sentence of at most ten easy words. No emoji." },

@@ -46,6 +46,9 @@ interface ChatSettings {
    *  CORS-open, so the browser calls it directly and needs the value. Same
    *  posture as inworldApiKey. */
   geminiApiKey: string;
+  /** Vercel AI Gateway key. Client-read like Gemini's (the Gateway is
+   *  CORS-open). Saved only by saveVercelKey, never by the full-row write. */
+  vercelApiKey: string;
   /** Tavily key — the free web-search backend (1,000/month, no card).
    *  Used by web_search when no Burplexity token is set. */
   tavilyApiKey: string;
@@ -145,6 +148,7 @@ const defaults: ChatSettings = {
   programRunnerKeyId: "",
   programRunnerLast4: "",
   geminiApiKey: "",
+  vercelApiKey: "",
   tavilyApiKey: "",
   leanMode: "full",
   savedModels: [],
@@ -287,6 +291,7 @@ function rowToSettings(data: any): ChatSettings {
     programRunnerKeyId: data.program_runner_key_id || "",
     programRunnerLast4: data.program_runner_last4 || "",
     geminiApiKey: data.gemini_api_key || "",
+    vercelApiKey: data.vercel_api_key || "",
     tavilyApiKey: data.tavily_api_key || "",
     leanMode: (["full", "lean", "chat_only"] as const).includes(data.lean_mode)
       ? (data.lean_mode as LeanMode)
@@ -383,7 +388,7 @@ function ensureLoaded(userId: string | null) {
       "video_identity_scale", "video_qc_enabled", "video_motion_model", "fal_api_key",
       "splat_model_primary", "splat_default_quality", "splat_max_file_mb",
       "splat_confirm_threshold", "splat_click_to_activate", "splat_monthly_quota",
-      "splat_auto_fallback", "gemini_api_key", "tavily_api_key", "lean_mode",
+      "splat_auto_fallback", "gemini_api_key", "vercel_api_key", "tavily_api_key", "lean_mode",
       "program_runner_url", "program_runner_key_id", "program_runner_last4",
     ];
     const sel = (cols: string) => supabase
@@ -397,7 +402,7 @@ function ensureLoaded(userId: string | null) {
     // in the response body, which is the one thing the explicit list exists to
     // prevent.
     const OPTIONAL_READ = [
-      "gemini_api_key", "tavily_api_key", "lean_mode", "nvidia_key_last4",
+      "gemini_api_key", "vercel_api_key", "tavily_api_key", "lean_mode", "nvidia_key_last4",
       "auto_show_memory_images", "auto_approve_tool_updates", "auto_catalog_on_upload", "auto_extract_figures", "access_all_neurons",
       "max_reply_sentences", "image_extraction_model",
       "video_model_primary", "saved_video_models", "video_default_duration",
@@ -424,8 +429,40 @@ function ensureLoaded(userId: string | null) {
       publish({ loaded: true });
       return;
     }
-    publish({ settings: data ? rowToSettings(data) : defaults, loaded: true });
+    const settings = data ? rowToSettings(data) : { ...defaults };
+    const here = localVercelKey.get(userId);
+    if (settings.vercelApiKey) { if (here) localVercelKey.set(userId, ""); }
+    else if (here) {
+      settings.vercelApiKey = here;
+      // Kept on this device while the account had nowhere to put it. Once the
+      // column exists, move it there.
+      if (cols.includes("vercel_api_key")) void storeVercelKey(userId, here);
+    }
+    publish({ settings, loaded: true });
   })();
+}
+
+/** Where the Vercel key waits when the database has no column for it yet
+ *  (migrations lag deploys here): this device only. */
+const localVercelKey = {
+  get(uid: string): string { try { return localStorage.getItem(`cc-vercel-key:${uid}`) || ""; } catch { return ""; } },
+  set(uid: string, key: string): boolean {
+    try {
+      if (key) localStorage.setItem(`cc-vercel-key:${uid}`, key);
+      else localStorage.removeItem(`cc-vercel-key:${uid}`);
+      return true;
+    } catch { return false; }
+  },
+};
+/** Logging out must not leave a key on a shared computer. */
+export function forgetLocalKeys() { if (typeof loadedForUser === "string") localVercelKey.set(loadedForUser, ""); }
+
+/** "account" = on every device, "device" = only here, or why it failed. */
+async function storeVercelKey(uid: string, key: string): Promise<"account" | "device" | { error: string }> {
+  const { error } = await supabase.from("user_settings").upsert({ user_id: uid, vercel_api_key: key } as any, { onConflict: "user_id" });
+  if (!error) { localVercelKey.set(uid, ""); return "account"; }
+  if (!(error.message || "").toLowerCase().includes("vercel_api_key")) return { error: error.message };
+  return localVercelKey.set(uid, key) ? "device" : { error: "This browser is not letting the app store anything." };
 }
 
 /** Human names for the settings a save carries, so a failure can say WHICH
@@ -687,6 +724,20 @@ export function useChatSettings() {
     return true;
   }, [user]);
 
+  /** Save the Vercel key by itself and wait for it. Kept out of the full-row
+   *  write on purpose: that one drops a column the database doesn't have and
+   *  calls it saved, and the key would be gone after a reload. */
+  const saveVercelKey = useCallback(async (key: string): Promise<"account" | "device" | null> => {
+    const uid = user?.id;
+    if (!uid) { toast.error("Sign in first"); return null; }
+    const trimmed = key.trim();
+    const where = await storeVercelKey(uid, trimmed);
+    if (typeof where !== "string") { toast.error(`Couldn't save the Vercel key: ${where.error}`); return null; }
+    publish({ settings: { ...snapshot.settings, vercelApiKey: trimmed } });
+    settingsChannel?.postMessage("settings-updated");
+    return where;
+  }, [user]);
+
   /** Save the Inworld key straight to the server and wait for it. The
    *  inworld-tts edge function reads the key from user_settings, so anything
    *  that calls it right after a save (loading voices) must not race the
@@ -769,7 +820,7 @@ export function useChatSettings() {
     // so a new provider is covered the moment its row exists.
     const idProvider = modelProvider(id);
     const unusable = !providerConfigured(idProvider, {
-      apiKey: cur.apiKey, geminiApiKey: cur.geminiApiKey, nvidiaKeyLast4: cur.nvidiaKeyLast4,
+      apiKey: cur.apiKey, geminiApiKey: cur.geminiApiKey, vercelApiKey: cur.vercelApiKey, nvidiaKeyLast4: cur.nvidiaKeyLast4,
     });
     update({
       savedModels: [...cur.savedModels, id],
@@ -814,14 +865,14 @@ export function useChatSettings() {
    *  nothing had to change, or null when it can't go (nothing would be left
    *  to answer). `undo` puts the list and the choice back. */
   const dropModel = useCallback((model: string): { nowUsing: string; undo: () => void } | null => {
-    const { savedModels, selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = getSnapshot().settings;
+    const { savedModels, selectedModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = getSnapshot().settings;
     const at = savedModels.indexOf(model);
     if (at < 0) return null;
     const next = savedModels.filter((m) => m !== model);
     let nowUsing = "";
     if (selectedModel === model) {
       const chat = next.filter((m) => !isEmbeddingModel(m) && !isBatchOnlyModel(m));
-      nowUsing = chat.find((m) => providerConfigured(modelProvider(m), { apiKey, geminiApiKey, nvidiaKeyLast4 })) ?? chat[0] ?? "";
+      nowUsing = chat.find((m) => providerConfigured(modelProvider(m), { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 })) ?? chat[0] ?? "";
       if (!nowUsing) return null;
     }
     if (!next.length) return null;
@@ -850,6 +901,7 @@ export function useChatSettings() {
     programRunnerConfigured: !!settings.programRunnerUrl,
     saveApiKey,
     saveNvidiaKey,
+    saveVercelKey,
     saveInworldKey,
     saveProgramRunner,
     setLeanMode,

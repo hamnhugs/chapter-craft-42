@@ -4,12 +4,13 @@
 
 import { acceptsForcedTool } from "@/lib/claimCheck";
 import { cachedMarket } from "@/lib/modelMarket";
+import { vercelRow } from "@/lib/vercelCatalog";
 import { nvidiaModelInfo, nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
 import type { AgentBrain } from "@/lib/phone/screenAgent";
 import { NO_MODEL_MESSAGE, providerConfigured, providerKey, providerLabel, resolveModel } from "@/lib/providers/registry";
 import { steadyStream } from "@/lib/providers/steadyStream";
 
-export interface ScreenModelPick { model: string; visionModel: string; apiKey: string; geminiApiKey: string; nvidiaKeyLast4: string }
+export interface ScreenModelPick { model: string; visionModel: string; apiKey: string; geminiApiKey: string; vercelApiKey: string; nvidiaKeyLast4: string }
 
 /** Can it look at a picture? When that is not known: no. */
 export function canSee(id: string): boolean {
@@ -17,6 +18,7 @@ export function canSee(id: string): boolean {
   const { provider, localId } = resolveModel(id);
   if (provider === "gemini" || provider === "starter") return true;
   if (provider === "nvidia") return nvidiaModelInfo(localId).caps.vision;
+  if (provider === "vercel") return vercelRow(localId)?.inputs.includes("image") === true;
   return cachedMarket()?.models.find((m) => m.id === id)?.vision === true;
 }
 
@@ -55,7 +57,7 @@ export function makeBrain(get: () => ScreenModelPick): AgentBrain {
         model: localId, messages: sent, tools: bare ? undefined : tools,
         toolChoice: !bare && force && acceptsForcedTool(model) ? { type: "function", function: { name: "act" } } : undefined,
         signal: s, apiKey: providerKey(provider, p),
-        extraBody: provider === "nvidia" ? nvidiaNoThinkingBody(localId) : provider === "openrouter" ? { reasoning: { effort: "low" } } : undefined,
+        extraBody: provider === "nvidia" ? nvidiaNoThinkingBody(localId) : provider === "openrouter" || provider === "vercel" ? { reasoning: { effort: "low" } } : undefined,
       }), { signal, idleMs: 60_000 });
       let text = "";
       const calls = new Map<number, { name: string; args: string }>();

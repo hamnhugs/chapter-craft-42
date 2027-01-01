@@ -48,7 +48,7 @@ export interface GistRunResult {
 
 interface GistKeys {
   apiKey?: string;
-  geminiApiKey?: string;
+  geminiApiKey?: string; vercelApiKey?: string;
   nvidiaKeyLast4?: string;
 }
 

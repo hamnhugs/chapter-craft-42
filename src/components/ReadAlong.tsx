@@ -223,7 +223,7 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
   /** One call to the background model: who says each numbered quote. */
   const castComplete = useCallback(async (messages: Array<{ role: "system" | "user"; content: string }>, signal?: AbortSignal) => {
     const s = settingsRef.current;
-    const keys = { apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
+    const keys = { apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, vercelApiKey: s.vercelApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
     const model = resolveUtilityModel(s.utilityModel, s.selectedModel);
     const { adapter, provider, localId } = resolveModel(model);
     if (!model || !providerConfigured(provider, keys)) {

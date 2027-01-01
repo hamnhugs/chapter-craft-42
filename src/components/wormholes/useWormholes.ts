@@ -50,7 +50,7 @@ export function useWormholes(opts: {
   const complete = useCallback<Complete>(async (system, user, maxTokens, signal) => {
     if (standIn) return standIn(system, user, maxTokens, signal);
     const s = settingsRef.current;
-    const keys = { apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
+    const keys = { apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, vercelApiKey: s.vercelApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
     const { adapter, provider, localId } = resolveModel(resolveUtilityModel(s.utilityModel, s.selectedModel));
     return adapter.completeChat({
       model: localId,
@@ -66,7 +66,7 @@ export function useWormholes(opts: {
     if (standIn) return true;
     const s = settingsRef.current;
     const model = resolveUtilityModel(s.utilityModel, s.selectedModel);
-    return !!model && providerConfigured(resolveModel(model).provider, { apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 });
+    return !!model && providerConfigured(resolveModel(model).provider, { apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, vercelApiKey: s.vercelApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 });
   }, []);
 
   const running = useRef<AbortController | null>(null);

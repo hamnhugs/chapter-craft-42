@@ -13,6 +13,7 @@
 
 import { GEMINI_FEATURED } from "@/lib/geminiCatalog";
 import { NVIDIA_FEATURED } from "@/lib/nvidiaCatalog";
+import { vercelRow } from "@/lib/vercelCatalog";
 import { cachedOrToolSupport } from "@/lib/openrouterCatalog";
 import { localModelId, modelProvider } from "@/lib/providers/registry";
 
@@ -49,6 +50,9 @@ export function modelToolSupport(model: string): ToolSupport {
       break;
     case "gemini":
       declared = GEMINI_DECLARED_TOOLS.get(localId) ?? null;
+      break;
+    case "vercel":
+      declared = vercelRow(localId)?.tags.includes("tool-use") ?? null;
       break;
     case "starter":
       declared = true; // the function only ever uses one that can

@@ -1,4 +1,5 @@
 import { isPaperBook, POOR_SCAN_MARK } from "@/lib/paperBook";
+import { vercelRow } from "@/lib/vercelCatalog";
 import { buildFenceNonce, fenced, sanitizeBlock, sanitizeInline } from "@/lib/buildChatSystemPrompt";
 import type { BookDocument, Chapter } from "@/types/library";
 import { supabase } from "@/integrations/supabase/client";
@@ -347,6 +348,7 @@ export function bookContextCharBudget(modelId: string): number {
   if (provider === "starter") ctxTokens = 32_768; // paid by the house: a smaller helping of each book
   else if (provider === "nvidia") ctxTokens = nvidiaModelInfo(localId)?.contextLength;
   else if (provider === "gemini") ctxTokens = GEMINI_FEATURED.find((m) => m.localId === localId)?.contextLength;
+  else if (provider === "vercel") ctxTokens = vercelRow(localId)?.context || undefined;
   // A guard that fails OPEN would hand a 90k-token block to an uncurated
   // 8-32k-window model — the exact 400 it exists to prevent. Unknown ids on
   // window-diverse providers get a conservative floor instead; OpenRouter

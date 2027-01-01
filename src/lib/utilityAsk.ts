@@ -4,7 +4,7 @@ import { resolveUtilityModel } from "@/lib/chatHistory";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
 import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 
-export interface UtilityKeys { selectedModel: string; utilityModel: string; apiKey: string; geminiApiKey: string; nvidiaKeyLast4: string }
+export interface UtilityKeys { selectedModel: string; utilityModel: string; apiKey: string; geminiApiKey: string; vercelApiKey: string; nvidiaKeyLast4: string }
 
 export async function utilityAsk(keys: UtilityKeys, system: string, user: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
   const model = resolveUtilityModel(keys.utilityModel, keys.selectedModel);

@@ -86,7 +86,7 @@ export function releaseDigestRun(): void {
 export async function generateShelfDigest(
   shelf: { id: string; name: string },
   books: BookDocument[],
-  settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string } },
+  settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string } },
   onProgress?: (msg: string) => void,
 ): Promise<ShelfDigestResult> {
   if (!settings.model) throw new Error(NO_MODEL_MESSAGE);

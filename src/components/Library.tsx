@@ -148,7 +148,7 @@ const Library: React.FC = () => {
   const requestBookLoad = useCallback((bookId: string) => {
     void loadFocus({ kind: "book", bookId, neurons: { kind: "keep" }, alongside: true });
   }, [loadFocus]);
-  const { apiKey, imageExtractionModel, selectedModel, geminiApiKey, nvidiaKeyLast4, autoCatalogOnUpload, autoExtractFigures } = useChatSettings();
+  const { apiKey, imageExtractionModel, selectedModel, geminiApiKey, vercelApiKey, nvidiaKeyLast4, autoCatalogOnUpload, autoExtractFigures } = useChatSettings();
   const { user } = useAuth();
   const { isPaid, loaded: planLoaded } = usePlan();
   const { isAdmin, loaded: adminLoaded } = useIsAdmin();
@@ -403,7 +403,7 @@ const Library: React.FC = () => {
       getBook: () => booksRef.current.find((b) => b.id === bookId),
       settings: {
         model: selectedModel,
-        keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
+        keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
       },
       onGists: applyChapterGists,
       onSummary: applyBookSummary,
