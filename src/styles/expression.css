@@ -70,7 +70,7 @@ html:root[data-theme] [data-living="1"].message-bubble-ai::before { display: non
 
 /* ---- the aside ---------------------------------------------------------------- */
 .lb-aside {
-  position: relative; max-width: min(100%, 24rem); margin: 1.15rem 0 .1rem 1.1rem; padding-left: 1.15rem;
+  position: relative; max-width: min(100%, 24rem); margin: 1.6rem 0 .1rem 1.1rem; padding-left: 1.15rem;
   font-family: "Caveat", "Segoe Print", cursive; font-weight: 600; font-size: 1.16rem; line-height: 1.12;
   color: hsl(var(--on-surface-variant)); rotate: -1.1deg;
 }

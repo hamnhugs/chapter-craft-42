@@ -117,7 +117,7 @@ const MarkArt: React.FC<{ kind: "sparkle" | "rays" | "circle" }> = ({ kind }) =>
   <svg className="xw-art" data-kind={kind} viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden focusable="false">
     {kind === "circle" && <path pathLength={1} d="M12 24C8 8 40 2 62 4s36 8 33 19-34 15-58 13S2 27 10 14" />}
     {kind === "rays" && <path pathLength={1} d="M50 1v-9M28 2l-5-8M72 2l5-8M8 7L1 0M92 7l7-7" />}
-    {kind === "sparkle" && <path pathLength={1} d="M97-9c1 7 2 8 6 9-4 1-5 2-6 9-1-7-2-8-6-9 4-1 5-2 6-9zM2 26c1 5 1 6 4 7-3 1-3 2-4 7-1-5-1-6-4-7 3-1 3-2 4-7z" />}
+    {kind === "sparkle" && <path pathLength={1} d="M98 2c1 5 1 6 4 7-3 1-3 2-4 7-1-5-1-6-4-7 3-1 3-2 4-7zM2 23c1 4 1 5 3 6-2 1-2 2-3 6-1-4-1-5-3-6 2-1 2-2 3-6z" />}
   </svg>
 );
 

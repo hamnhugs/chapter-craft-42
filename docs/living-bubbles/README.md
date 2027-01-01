@@ -66,6 +66,7 @@ bubbles down". If the phone asks for less motion, it starts on Calm.
 
 - The real chat, offline, signed in, with a scripted model: phone, half-window
   and 956x506, all with the words complete and nothing wider than the screen.
+- All six themes in the lab, including a grieving message, which stays quiet.
 - The prompts with real Claude models, 254 calls. All 62 cartoons drew.
 - On this desktop it holds 60 pictures a second. Slowed six times, with no
   graphics card, it drops to about 10 while a reply performs, against about 28
