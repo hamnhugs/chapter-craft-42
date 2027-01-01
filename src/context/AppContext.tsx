@@ -16,6 +16,7 @@ import { listFolders, createFolder, renameFolder, deleteFolder, type BookFolder 
 import { applyLoad, describeLoad, focusChanged, focusEpoch, type FocusState, type LoadAction, type NeuronChoice } from "@/lib/counselFocus";
 import { bookContextStore } from "@/lib/chatBooks";
 import { libraryArrival } from "@/lib/loadedBooks";
+import { memory as librarianMemory } from "@/lib/librarian/memory";
 import { ASSISTANT_TAG, mergeReservedTags } from "@/lib/bookProvenance";
 import { MAX_ACTIVE_NEURONS } from "@/lib/neuronAccess";
 import { workspaceStore } from "@/lib/workspaceStore";
@@ -110,6 +111,12 @@ interface AppState {
    *  was invisible to the other, and a shelf deleted in one lingered as a
    *  phantom that resolved to nothing. */
   shelves: BookFolder[];
+  /** Read the shelves and what stands on them again, after a change made
+   *  straight in the database or on another device. False when it failed. */
+  refreshShelves: () => Promise<boolean>;
+  /** The roster AND the membership were really read: an empty list means
+   *  "no shelves", not "could not ask". */
+  shelvesReady: boolean;
   /** True until the first roster load settles (success or failure). */
   shelvesLoading: boolean;
   /** True until the first book read settles, either way. The Vault must not
@@ -226,7 +233,7 @@ const DEFAULT_STORAGE_EXTENSION = "pdf";
  *  too (a restore is unreachable in that session), so no feature-detect
  *  ladder is needed here. */
 const BOOK_COLUMNS_FOR_RESTORE =
-  "id, title, file_name, page_count, cover_image_url, created_at, category, tags, folder_id, summary, summary_model, summarized_at, source, source_model, source_context";
+  "id, title, file_name, page_count, cover_image_url, created_at, category, tags, summary, summary_model, summarized_at, source, source_model, source_context";
 
 /** Page through a Supabase select so a library bigger than the API's default
  *  row cap still loads completely. Returns rows gathered so far plus the error
@@ -301,6 +308,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setShelvesState(next);
   }, []);
   const [shelvesLoading, setShelvesLoading] = useState(true);
+  const [rosterRead, setRosterRead] = useState(false);
   // The Vault used to branch on `books.length === 0` alone. Since `books`
   // starts empty and is only filled after a paged Supabase read, every cold
   // open showed the empty-library upsell for the length of that read — and a
@@ -647,6 +655,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setBooks([]);
       setActiveBookId(null);
       setMultiShelf(false);
+      setMembershipLoaded(false);
       // Signed out is a settled state, not a pending one.
       libraryArrival.settle();
       setBooksLoading(false);
@@ -1341,17 +1350,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(row.source === "assistant" || row.source === "user" ? { source: row.source } : {}),
       sourceModel: row.source_model ?? null,
       sourceContext: row.source_context ?? null,
-      folderIds: row.folder_id ? [row.folder_id] : [],
+      folderIds: [],
     };
     // Shelf membership is authoritative in the junction; re-read this book's
-    // rows so a restored book lands back on its shelves (the folder_id mirror
-    // above is the fallback for pre-migration sessions).
+    // rows so a restored book lands back on its shelves.
     try {
       const { data: mem } = await (supabase.from("book_shelf_members" as any) as any)
         .select("folder_id").eq("book_id", id).eq("user_id", user.id);
       const ids = ((mem as any[]) || []).map((r) => r.folder_id as string);
       if (ids.length > 0) restored.folderIds = ids;
-    } catch { /* fallback mode — the mirror stands */ }
+    } catch { /* it comes back unshelved until the next load */ }
     setBooks((prev) => (prev.some((b) => b.id === id) ? prev : [restored, ...prev]));
     setTrashedBooks((prev) => prev.filter((b) => b.id !== id));
     return { ok: true, title: entry?.title ?? restored.title };
@@ -1622,6 +1630,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.error("Failed to update book shelves:", error);
       throw error;
     }
+    // Moved by hand: the librarian leaves this book where its reader put it.
+    librarianMemory.byHand({ book: bookId });
     // Kept in the shape callers already read, but an add can no longer
     // displace anything: `removes` is always empty when `member` is true.
     return { changed: true, moved_from: member ? d.removes : [] };
@@ -1651,13 +1661,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!user) {
       setShelves([]);
+      setRosterRead(false);
       setShelvesLoading(false);
       return;
     }
     let cancelled = false;
     setShelvesLoading(true);
     listFolders()
-      .then((rows) => { if (!cancelled) setShelves(rows); })
+      .then((rows) => { if (!cancelled) { setShelves(rows); setRosterRead(true); } })
       .catch((e) => {
         if (cancelled) return;
         // A roster failure is not fatal — books still render, membership
@@ -1669,8 +1680,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => { cancelled = true; };
   }, [user]);
 
+  const refreshShelves = useCallback(async (): Promise<boolean> => {
+    if (!user) return false;
+    // Only books here when the question was asked: the answer cannot speak
+    // for one that arrives while it is on its way.
+    const asked = new Set(booksRef.current.map((b) => b.id));
+    try {
+      const [rows, membership] = await Promise.all([listFolders(), fetchShelfMembership(user.id)]);
+      if (!membership) return false;
+      setShelves(rows);
+      setRosterRead(true);
+      setBooks((prev) => prev.map((b) => (asked.has(b.id) ? { ...b, folderIds: membership.get(b.id) ?? [] } : b)));
+      setMembershipLoaded(true);
+      return true;
+    } catch (e) {
+      console.warn("Could not read the shelves again:", e);
+      return false;
+    }
+  }, [user, setBooks, setShelves]);
+
   const createShelf = useCallback(async (name: string): Promise<BookFolder> => {
     const created = await createFolder(name);
+    librarianMemory.byHand({ shelf: created.id });
     // Insert in the order listFolders would return it (sort_index, then name),
     // so the roster does not reshuffle on the next reload.
     setShelves((prev) => [...prev, created].sort(
@@ -1682,6 +1713,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const renameShelf = useCallback(async (id: string, name: string): Promise<void> => {
     const trimmed = name.trim();
     await renameFolder(id, trimmed);
+    librarianMemory.byHand({ shelf: id });
     setShelves((prev) => prev
       .map((f) => (f.id === id ? { ...f, name: trimmed } : f))
       .sort((a, b) => a.sort_index - b.sort_index || a.name.localeCompare(b.name)));
@@ -1918,6 +1950,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         retryLoadBooks,
         shelves,
         shelvesLoading,
+        refreshShelves,
+        shelvesReady: rosterRead && membershipLoaded && multiShelf,
         createShelf,
         renameShelf,
         deleteShelf,
