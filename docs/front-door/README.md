@@ -18,6 +18,7 @@ The page opens on **five books you run by voice**, then a book you can talk to (
 - `front.html` the words. Each answer is a `<span id="w-…">` printed on a page.
 - `pages.ts` what it can be asked: no AI, no request, and "it isn't here" when nothing matches. New words on the page need a line here, and `frontPage.test.ts` checks that each answer is really printed and each link lands where it says.
 - `front.ts` the voice, the microphone and the reading along. Many phone voices never say which word they are on, so the words keep their own time until one does.
+- `spoken.ts`, `clips.json`, `public/voice/` what it says, recorded with Inworld (`inworld-tts-2`, `timestampType: "WORD"`). The lit word is read off the player's own clock on every frame; device voices often don't report their place, which is why the light used to drift. **After changing any spoken words run `node docs/front-door/record.mjs`**: it records only what changed, and a test fails until you do. If a recording won't play, the device's voice says it. Checked by `ONLY=recorded` in `look.mjs`; `STAND_IN=1` makes beeps when there is no key. Bluetooth earphones add a delay no web page can see.
 - `worm.ts` the app's own worm, drawn without React. It wears its glasses, like in the ads.
 
 Say only what the app can do today. Left out on purpose: Word files (they upload but can't be read), driving (never tested, not safe to suggest), "every answer is right", other people's praise (there is none yet).

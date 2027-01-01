@@ -7,13 +7,20 @@ import http from "node:http";
 import path from "node:path";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.HOME}/Work/program-launchpad/`)("playwright-core");
-const OUT = process.argv[2] || "/tmp/front-door-shots", DIST = path.resolve("dist");
+const OUT = process.argv[2] || "/tmp/front-door-shots", DIST = path.resolve(process.env.DIST || "dist");
 fs.mkdirSync(OUT, { recursive: true });
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
 const server = http.createServer((q, r) => {
   const f = path.join(DIST, path.normalize(decodeURIComponent(new URL(q.url, "http://x").pathname)));
   const file = f.startsWith(DIST) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.join(DIST, "index.html");
-  r.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+  // Jumping into a recording asks for a part of the file, as on the real host.
+  const part = /^bytes=(\d+)-(\d*)/.exec(q.headers.range ?? "");
+  if (part) {
+    const size = fs.statSync(file).size, from = Number(part[1]), to = part[2] ? Number(part[2]) : size - 1;
+    r.writeHead(206, { "content-type": TYPES[path.extname(file)], "content-range": `bytes ${from}-${to}/${size}`, "content-length": to - from + 1, "accept-ranges": "bytes" });
+    return fs.createReadStream(file, { start: from, end: to }).pipe(r);
+  }
+  r.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "accept-ranges": "bytes" });
   fs.createReadStream(file).pipe(r);
 }).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -117,6 +124,7 @@ const jobs = {
       await v.ctx.addInitScript(() => {
         window.__said = [];
         const speech = { cancel() { clearInterval(this.t); }, speak(u) { window.__said.push(u.text); const ws = [...u.text.matchAll(/\S+/g)]; let i = 0; setTimeout(() => { u.onstart?.(); this.t = setInterval(() => { if (i < ws.length) u.onboundary?.({ name: "word", charIndex: ws[i++].index }); else { clearInterval(this.t); u.onend?.(); } }, 40); }, 10); } };
+        window.Audio = function () { return { play: () => Promise.reject(new Error("no")), pause() {} }; }; // the device's voice
         Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
         window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
       });
@@ -137,12 +145,58 @@ const jobs = {
       await v.ctx.close();
     }
   },
+  // The recordings: is the lit word the one being heard? Measured on every frame.
+  async recorded() {
+    if (!fs.existsSync(path.join(DIST, "voice"))) return console.log("--   no recordings in this build");
+    const watch = async (slow) => {
+      const v = await visit({ size: [390, 844] });
+      await v.ctx.addInitScript(() => {
+        const A = window.Audio; window.Audio = function () { return (window.__player = new A()); };
+        window.__spoke = 0; if (window.speechSynthesis) speechSynthesis.speak = (u) => { window.__spoke++; setTimeout(() => u.onend?.(), 50); };
+        window.__log = []; const f = () => { const p = window.__player, w = [...document.querySelectorAll("[data-open] .fd-w")], n = w.findIndex((x) => x.classList.contains("fd-now")); if (p && !p.paused && !p.seeking && n >= 0) window.__log.push([p.currentTime, n, p.src]); requestAnimationFrame(f); }; f();
+      });
+      if (slow) await v.ctx.route(/voice\//, async (r) => { await new Promise((ok) => setTimeout(ok, 1200)); await r.continue(); });
+      await v.page.goto(ORIGIN + "/");
+      return v;
+    };
+    const off = (log) => { const first = new Map(); for (const [t, n] of log) if (!first.has(n)) first.set(n, t); return first; };
+    for (const slow of [false, true]) {
+      const v = await watch(slow), name = slow ? "recorded, slow network" : "recorded";
+      await v.page.getByRole("link", { name: "Back to Walden" }).click();
+      await v.page.waitForFunction(() => window.__log.at(-1)?.[1] >= 9, null, { timeout: 15000 });
+      const { log, file } = await v.page.evaluate(() => ({ log: window.__log, file: window.__player.src.split("/").pop().split("#")[0] }));
+      const clip = Object.values(JSON.parse(fs.readFileSync(process.env.CLIPS || "src/front/clips.json", "utf8"))).find((c) => c.file === file);
+      const late = [...off(log)].slice(1).map(([n, t]) => Math.round(t * 1000 - clip.at[n * 2 + 1]));
+      check(`${name}: every word lights within 60 ms of being said`, late.length > 5 && late.every((x) => x >= -5 && x <= 60), late.join(" "));
+      console.log(`     ms late per word: ${late.join(" ")}`);
+      if (!slow) {
+        await v.page.locator('[data-book="war"] button').click(); await v.page.waitForTimeout(500);
+        await v.page.getByRole("link", { name: "Back to Walden" }).click();
+        const again = await v.page.waitForFunction((f) => { const l = window.__log, w = l.findLastIndex((x) => !x[2].includes(f)); return l.length > w + 12 && l[w + 1]; }, file);
+        const [t, n] = await again.jsonValue();
+        check("recorded: going back starts the sound at the same word", n >= 9 && Math.abs(t * 1000 - clip.at[n * 2 + 1]) < 250, `${t} word ${n} ${clip.at[n * 2 + 1]}`);
+      }
+      check(`${name}: the device's voice stays out of it, no errors`, !(await v.page.evaluate(() => window.__spoke)) && !v.errors.length, v.errors.join(" | "));
+      await v.ctx.close();
+    }
+    const gone = await watch(false);
+    await gone.ctx.route(/voice\//, (r) => r.abort());
+    await gone.page.getByRole("link", { name: "Back to Walden" }).click(); await gone.page.waitForFunction(() => window.__spoke > 0);
+    check("recorded: if a recording won't load, the device's voice says it", true);
+    await gone.ctx.close();
+    const stuck = await watch(false);
+    await stuck.ctx.route(/voice\//, () => {}); // never answers
+    await stuck.page.getByRole("link", { name: "Back to Walden" }).click(); await stuck.page.waitForFunction(() => window.__spoke > 0);
+    check("recorded: nor does it wait for ever", true);
+    await stuck.ctx.close();
+  },
   // A pretend microphone and voice: ask aloud, hear it, and it listens again by itself.
   async voice() {
     const v = await visit({ size: [390, 844] });
     await v.ctx.addInitScript(() => {
       window.__said = []; window.__ears = 0; const lines = (window.__lines ?? ["is it really free", "what about paper books"]);
       const speech = { speaking: false, cancel() {}, speak(u) { window.__said.push(u.text); setTimeout(() => { u.onstart?.(); let at = 0; for (const w of u.text.split(" ")) { u.onboundary?.({ name: "word", charIndex: at }); at += w.length + 1; } u.onend?.(); }, 30); } };
+      window.Audio = function () { return { play: () => Promise.reject(new Error("no")), pause() {} }; }; // the device's voice
       Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
       window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
       window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__ears++; const t = lines.shift(); setTimeout(() => { if (t) this.onresult?.({ results: [Object.assign([{ transcript: t }], { isFinal: true })] }); this.onend?.(); }, 60); } abort() {} };
