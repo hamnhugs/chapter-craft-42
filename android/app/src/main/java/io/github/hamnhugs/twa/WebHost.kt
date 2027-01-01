@@ -266,6 +266,7 @@ object WebHost {
             "hello" -> {
                 // A fresh page load: nothing it had open survives.
                 VoiceHub.pageReset()
+                MusicDuck.release(ctx) // a reloaded page is not speaking
                 tts?.stop()
                 VoiceHub.sync(ctx)
                 val known = VoiceHub.wakeKnown(ctx) // null fields are left out
@@ -294,9 +295,11 @@ object WebHost {
             }
             "assistant-settings" -> activity?.openAssistantSettings()
             "handsfree-start" -> withMic(ctx, { VoiceHub.sessionStarted(ctx) }, {})
-            "handsfree-stop" -> { VoiceHub.handsFree = false; VoiceHub.sync(ctx) }
+            "handsfree-stop" -> { VoiceHub.handsFree = false; MusicDuck.release(ctx); VoiceHub.sync(ctx) }
             "handsfree-state" -> {
                 VoiceHub.handsFreeState = msg.optString("state")
+                // Other apps' music dips while the voice speaks (MusicDuck.kt).
+                MusicDuck.follow(ctx, VoiceHub.handsFree, VoiceHub.handsFreeState)
                 HandsFreeService.instance?.refreshNotification()
             }
             "listen" -> {
