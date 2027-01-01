@@ -23,6 +23,7 @@ import "./styles/workspace-resize.css";
 import "./styles/workspace-overlay.css";
 import "./styles/workspace-typography.css";
 import "./styles/arena.css";
+import "./styles/shelf-gallery.css";
 import "./styles/widgets.css";
 
 /**
