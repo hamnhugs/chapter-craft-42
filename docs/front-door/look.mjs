@@ -78,7 +78,8 @@ async function visit({ signedIn = false, size = [956, 506], net = {}, reduced = 
   return { ctx, page, net, errors, loaded };
 }
 const shot = (page, name, full = false) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
-const scrollsSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+// The front page clips what sticks out, so its parts are measured too.
+const scrollsSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || [...document.querySelectorAll("#front :is(.fd-leaf, .fd-leaf *, .fd-stage *, h1, .fd-cta)")].some((e) => !e.closest("svg, .fd-hole") && e.getBoundingClientRect().right > innerWidth + 1));
 
 const jobs = {
   async stranger() {
@@ -90,15 +91,15 @@ const jobs = {
       if (n === "phone" || n === "desk") await shot(v.page, `front-${n}-full`, true);
       check(`front ${n}: nothing spills sideways`, !(await scrollsSideways(v.page)));
       const cta = await v.page.locator("#front .fd-cta").first().boundingBox();
-      check(`front ${n}: Start free is on the first screen`, cta && cta.y + cta.height <= size[1], JSON.stringify(cta));
+      check(`front ${n}: the way in is on the first screen`, cta && cta.y + cta.height <= size[1], JSON.stringify(cta));
       if (n === "wide") {
         check("a stranger downloads only the small entry", v.loaded.filter((f) => f.endsWith(".js")).length <= 2, v.loaded.join(" "));
-        await v.page.getByRole("button", { name: "How did the crow" }).click();
-        check("the sample answers and turns the page", (await v.page.locator("#fd-answer").textContent()).includes("small stones") && (await v.page.locator("#fd-num").textContent()) === "2");
+        await v.page.getByLabel("Ask this page a question").first().fill("does it cost money"); await v.page.keyboard.press("Enter"); await v.page.locator("#fd-reply").waitFor();
+        check("it answers, and lights the words on the right page", (await v.page.locator("#fd-answer").textContent()).includes("page 5") && (await v.page.locator("#p5 .fd-lit").count()) === 1);
         await shot(v.page, "front-asked");
-        await v.page.getByRole("link", { name: "Start free" }).first().click();
+        await v.page.getByRole("link", { name: "Add your book" }).first().click();
         await v.page.getByRole("button", { name: "Create account" }).waitFor();
-        check("Start free lands on making an account", !(await v.page.locator("#front").isVisible()));
+        check("Add your book lands on making an account", !(await v.page.locator("#front").isVisible()));
         await v.page.waitForTimeout(500); await shot(v.page, "auth-new");
         await v.page.goBack(); await v.page.locator("#front h1").waitFor();
         check("Back returns to the front page", await v.page.locator("#front h1").isVisible());
@@ -106,6 +107,47 @@ const jobs = {
       check(`front ${n}: no errors`, !v.errors.length, v.errors.join(" | "));
       await v.ctx.close();
     }
+  },
+  // A pretend microphone and voice: ask aloud, hear it, and it listens again by itself.
+  async voice() {
+    const v = await visit({ size: [390, 844] });
+    await v.ctx.addInitScript(() => {
+      window.__said = []; window.__ears = 0; const lines = ["is it really free", "what about paper books"];
+      const speech = { speaking: false, cancel() {}, speak(u) { window.__said.push(u.text); setTimeout(() => { u.onstart?.(); let at = 0; for (const w of u.text.split(" ")) { u.onboundary?.({ name: "word", charIndex: at }); at += w.length + 1; } u.onend?.(); }, 30); } };
+      Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+      window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+      window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__ears++; const t = lines.shift(); setTimeout(() => { if (t) this.onresult?.({ results: [Object.assign([{ transcript: t }], { isFinal: true })] }); this.onend?.(); }, 60); } abort() {} };
+    });
+    await v.page.goto(ORIGIN + "/");
+    await v.page.getByRole("button", { name: "Ask out loud" }).first().click();
+    await v.page.locator("#w-paper.fd-lit").waitFor();
+    await v.page.waitForTimeout(900);
+    const got = await v.page.evaluate(() => ({ said: window.__said.join(" "), ears: window.__ears, open: document.querySelectorAll("[data-mic][aria-pressed]").length }));
+    check("ask aloud: it answers aloud, then listens for the next one", /free/.test(got.said) && /photos/.test(got.said), JSON.stringify(got));
+    check("it stops listening after two silences", got.ears === 4 && got.open === 0, JSON.stringify(got));
+    await v.page.evaluate(() => { window.__said.length = 0; });
+    await v.page.locator("#p1 [data-hear]").click();
+    await v.page.waitForTimeout(1800);
+    const read = await v.page.evaluate(() => window.__said.join(" ").replace(/\s+/g, " "));
+    check("reading goes on from page to page, and ends", read.startsWith("You are washing up.") && read.includes("your books go with it.") && (await v.page.locator(".fd-now").count()) === 0, read.slice(0, 300));
+    check("voice: no errors", !v.errors.length, v.errors.join(" | "));
+    await v.ctx.close();
+  },
+  async edges() {
+    const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } }), p = await plain.newPage();
+    await p.goto(ORIGIN + "/");
+    check("without JavaScript the whole book can be read", (await p.locator("#p7").isVisible()) && (await p.locator("#fd-stage form").isVisible()) === false);
+    await shot(p, "front-no-script");
+    await plain.close();
+    const v = await visit({ size: [390, 844] });
+    await v.page.goto(ORIGIN + "/#p5"); await v.page.waitForTimeout(300);
+    check("a link to a page opens the book there, not the app", (await v.page.locator("#front h1").count()) === 1 && (await v.page.locator("#p5 h2").isVisible()));
+    await v.ctx.close();
+    const insta = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 400.0" }), i = await insta.newPage();
+    await i.goto(ORIGIN + "/#/auth?new=1"); await i.getByRole("button", { name: "Create account" }).waitFor();
+    check("inside Instagram: email, and no Google button that can't work", (await i.getByText("inside Instagram").isVisible()) && !(await i.getByRole("button", { name: /Google/ }).count()));
+    await i.waitForTimeout(500); await shot(i, "auth-instagram");
+    await insta.close();
   },
   async forgot() {
     const v = await visit({ size: [390, 844] });

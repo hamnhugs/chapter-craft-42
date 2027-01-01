@@ -24,7 +24,7 @@ function gate(fonts: string[], files: string[], styles: string[]) {
 var d=document,r=d.documentElement,q=location.search,h=location.hash,signedIn=false,asked=false,p=null;
 try{for(var i=0;i<localStorage.length;i++)if(/^sb-.+-auth-token$/.test(localStorage.key(i)))signedIn=true}catch(e){}
 try{asked=sessionStorage.getItem("cc-front")==="1";sessionStorage.removeItem("cc-front")}catch(e){}
-var inApp=signedIn||!!window.BookwormNative||window.top!==window||h.length>2||/[?&](code|error|reset|state|token_hash)=/.test(q)||matchMedia("(display-mode: standalone)").matches;
+var inApp=signedIn||!!window.BookwormNative||window.top!==window||/^#(\\/.|.*=)/.test(h)||/[?&](code|error|reset|state|token_hash)=/.test(q)||matchMedia("(display-mode: standalone)").matches;
 function link(rel,href,x,as){var l=d.createElement("link");l.rel=rel;if(as)l.as=as;if(x)l.crossOrigin="";l.href=href;d.head.appendChild(l);return l}
 window.__ccFonts=function(){return p||(p=Promise.all(${JSON.stringify(fonts)}.map(function(u){return new Promise(function(ok){var l=link("stylesheet",u);l.onload=l.onerror=ok})})))};
 var warm=false;window.__ccWarm=function(){if(warm)return;warm=true;
@@ -72,7 +72,7 @@ export function frontDoor(): Plugin {
         const here = (l: Set<string>) => [...l].map((f) => `./${f}`);
         const css = read("front.css").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
         return html
-          .replace(STYLE_MARK, () => `<style>${css}</style>`)
+          .replace(STYLE_MARK, () => `<link rel="preload" href="./fonts/bricolage-800.woff2" as="font" type="font/woff2" crossorigin /><style>${css}</style><noscript><style>.fd-stage form, .fd-tries { display: none !important; }</style></noscript>`)
           .replace(FONTS_END, () => `<script>${gate(fonts, here(files), here(styles))}</script>`)
           .replace(PAGE_MARK, () => read("front.html").replace("<!-- worm -->", () => read("worm.svg")));
       },
