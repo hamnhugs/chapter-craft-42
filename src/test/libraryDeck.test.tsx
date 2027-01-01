@@ -127,7 +127,7 @@ afterEach(async () => {
 describe("the gallery of shelves", () => {
   it("is all there is until a shelf is opened", async () => {
     await mount();
-    expect(cases().map((c) => c.querySelector(".cc-case-name")!.textContent)).toEqual(["All books", "Stoics", "Design", "New shelf", "Not sorted yet"]);
+    expect(cases().map((c) => c.querySelector(".cc-case-name")!.textContent)).toEqual(["All books", "Stoics", "Design", "Not sorted yet", "New shelf"]);
     expect(open()).toBeNull();
     expect(host.querySelector('[aria-label^="Sort books"]')).toBeNull();
     expect(host.querySelector('[aria-roledescription="carousel"]')).toBeTruthy();
