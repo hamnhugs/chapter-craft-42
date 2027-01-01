@@ -8,8 +8,9 @@
 .cc-stage > * { grid-area: 1 / 1; min-width: 0; }
 
 /* ── The gallery ──────────────────────────────────────────────────────── */
+/* The opposite of .cc-vault-main's own margins (index.css). */
 .cc-gallery { align-self: start; margin-inline: -1rem; }
-@media (min-width: 641px) { .cc-gallery { margin-inline: -1.5rem; } }
+@media (min-width: 640.02px) and (min-height: 480.02px) { .cc-gallery { margin-inline: -1.5rem; } }
 .cc-stage:not([data-flying]) > .cc-gallery[data-covered] { visibility: hidden; }
 .cc-gallery-scene { position: relative; isolation: isolate; }
 .cc-stage[data-flying] .cc-gallery-scene { will-change: transform, opacity; }
@@ -67,7 +68,7 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--mark, hsl(var(--accent))) 20%, hsl(var(--surface-container-highest))), color-mix(in srgb, var(--mark, hsl(var(--accent))) 7%, hsl(var(--surface-container))));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), inset 0 0 0 1px color-mix(in srgb, var(--mark, hsl(var(--accent))) 45%, hsl(var(--outline-variant))), 0 18px 28px -16px rgb(0 0 0 / 0.7);
   outline: none;
-  animation: cc-case-turn 1s linear both;
+  animation: var(--case-turn, cc-case-turn) 1s linear both;
   animation-timeline: --stop;
   animation-range: cover calc(50% - var(--turn-r)) cover calc(50% + var(--turn-r));
 }
@@ -86,7 +87,7 @@
   border-radius: inherit;
   pointer-events: none;
   background: hsl(var(--background));
-  animation: cc-case-dim 1s linear both;
+  animation: var(--case-dim, cc-case-dim) 1s linear both;
   animation-timeline: --stop;
   animation-range: cover calc(50% - var(--turn-r)) cover calc(50% + var(--turn-r));
 }
@@ -233,7 +234,7 @@
 .cc-book-spine[data-lean] { transform-origin: 0 100%; transform: rotate(-7deg); margin-left: 9px; }
 
 /* Arriving in the middle, the books give a little hop, one after another. */
-.cc-case[data-rest] :is(.cc-book-face, .cc-book-spine:not([data-lean])) { animation: cc-book-hop 380ms calc(var(--i) * 14ms) cubic-bezier(0.3, 0, 0.3, 1); }
+.cc-case[data-rest] :is(.cc-book-face, .cc-book-spine:not([data-lean])) { animation: var(--case-hop, cc-book-hop) 380ms calc(var(--i) * 14ms) cubic-bezier(0.3, 0, 0.3, 1); }
 @keyframes cc-book-hop { 40% { transform: translateY(-5px); } }
 @media (hover: hover) {
   .cc-case[data-active]:hover .cc-case-inside::before { opacity: 1.35; }
@@ -324,7 +325,7 @@
   .cc-case, .cc-case-dim { animation-timeline: auto; animation: none; }
   .cc-case:not([data-active]) .cc-case-dim { opacity: 0.4; }
   .cc-case[data-active] .cc-case-dim { opacity: 0; }
-  .cc-case[data-rest] :is(.cc-book-face, .cc-book-spine) { animation: none; }
+  .cc-case[data-rest] :is(.cc-book-face, .cc-book-spine:not([data-lean])) { animation: none; }
   .cc-gallery-glow, .cc-case-inside::before, .cc-gallery-pips > span::before { transition: none; }
   .cc-open { animation: cc-open-in 140ms ease-out; }
 }

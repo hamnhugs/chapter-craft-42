@@ -137,6 +137,7 @@ describe("Library, mounted", () => {
   it("restores the remembered sort order", async () => {
     localStorage.setItem("vault_sort_by", "name");
     localStorage.setItem("vault_deck_sort", "name");
+    localStorage.setItem("cc_library_view", "shelves");
     sessionStorage.setItem("vault_deck_open", "__all__"); // the order lives inside All books
     state.books = [book("b1", "Zebra"), book("b2", "Aardvark")];
     await mount();

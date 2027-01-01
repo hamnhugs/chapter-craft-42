@@ -212,12 +212,12 @@ const jobs = {
       await v.page.waitForTimeout(300); await v.shot(`library-${n}`);
       check(`library ${n}: the book they are in, and nothing sideways`, (await v.page.locator("#keep-reading + p").textContent()) === "Walden" && !(await wide(v.page)));
       if (n === "wide") {
-        await v.page.getByRole("button", { name: "Show shelves, sorting and more" }).click();
+        await v.page.getByRole("radio", { name: "Shelves" }).click();
         await v.page.getByRole("button", { name: "New shelf" }).first().waitFor();
         await v.page.getByRole("button", { name: "More library actions" }).click();
-        await v.page.getByRole("menuitem", { name: /Simple library/ }).click();
+        await v.page.getByRole("radio", { name: "Covers" }).click();
         await v.page.getByText("Keep reading").waitFor();
-        check("the full library is one tap away, and so is the way back", true);
+        check("the shelves are one tap away, and so is the way back", true);
         await v.page.getByRole("button", { name: "Ask this book" }).click();
         await v.page.getByLabel("Message Bookworm").waitFor();
         check("“Ask this book” goes to Chat", true);

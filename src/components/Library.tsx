@@ -1,7 +1,10 @@
 import { firstBook, useFirstBook } from "@/lib/setupNav";
 import { holdReloads, lazyFresh } from "@/lib/lazyFresh";
-import SimpleShelf from "@/components/SimpleShelf";
-import { setSimpleLibrary, simpleLibrary, SIMPLE_UP_TO } from "@/lib/simpleLibrary";
+import LibraryCovers from "@/components/LibraryCovers";
+import LibraryViewSwitch from "@/components/LibraryViewSwitch";
+import LibrarianSheet, { LibrarianLine } from "@/components/LibrarianSheet";
+import { useLibrarian } from "@/hooks/useLibrarian";
+import { chooseLibraryView, libraryView } from "@/lib/libraryView";
 import { paperSession } from "@/lib/paperSession";
 import VaultDropzone, { VaultDropOverlay, dragCarriesBooks } from "@/components/VaultDropzone";
 import React, { useRef, useState, useMemo, useEffect, useCallback, Suspense } from "react";
@@ -109,8 +112,6 @@ const MAX_UPLOAD_ATTEMPTS = 3;
 const MAX_CONCURRENT_UPLOADS = 3;
 
 
-type ViewMode = "cards" | "list";
-const VIEW_KEY = "vault_view_mode";
 /**
  * Everything below is state the Vault used to throw away.
  *
@@ -133,10 +134,6 @@ const RESURFACE_DISMISS_KEY = "vault_resurface_dismissed_day";
  *  already see — resurfacing needs a library big enough to forget things in. */
 const RESURFACE_MIN_BOOKS = 6;
 
-/** The view besides the cards, offered from the "more" menu. */
-const OTHER_VIEWS: { id: ViewMode; icon: string; label: string; hint: string }[] = [
-  { id: "list", icon: "view_list", label: "View as a list", hint: "A table you can sort by column" },
-];
 
 
 const Library: React.FC = () => {
@@ -195,15 +192,6 @@ const Library: React.FC = () => {
   const [query, setQuery] = useState(() => {
     try { return sessionStorage.getItem(QUERY_KEY) ?? ""; } catch { return ""; }
   });
-  // Last-used view persists across sessions (Finder/Drive convention).
-  // Values from retired views (grid/folders/collections) fall back to
-  // Shelves, which absorbed all three.
-  const [view, setView] = useState<ViewMode>(() => {
-    // Cards — shelves included — are the default. The old Shelves view is
-    // gone, so a stored "shelves" lands on the cards too.
-    const v = localStorage.getItem(VIEW_KEY);
-    return v === "list" ? v : "cards";
-  });
   useEffect(() => {
     try { localStorage.setItem(SORT_KEY, sortBy); } catch { /* private mode */ }
   }, [sortBy]);
@@ -245,10 +233,6 @@ const Library: React.FC = () => {
     setYoutubeInitialUrl(initialUrl);
     setYoutubeOpen(true);
   };
-
-  useEffect(() => {
-    localStorage.setItem(VIEW_KEY, view);
-  }, [view]);
 
   // Transcript extractions run 1–3 minutes and finish server-side — the book
   // then pops into the grid via the realtime INSERT subscription. While any
@@ -333,10 +317,13 @@ const Library: React.FC = () => {
   // had.
   const softDelete = trashAvailable !== false;
   const [dragOver, setDragOver] = useState(false);
-  // New people see their books and two things to do with them (SimpleShelf).
   const [, redraw] = useState(0);
-  const simple = simpleLibrary({ books: books.length, shelves: shelves.length, loading: shelvesLoading || booksLoading });
-  const showSimple = (on: boolean) => { setSimpleLibrary(on); setView("cards"); redraw((n) => n + 1); };
+  const view = libraryView({ shelves: shelves.length, loading: shelvesLoading || booksLoading });
+  const setView = (v: typeof view) => { chooseLibraryView(v); redraw((n) => n + 1); };
+  const keeper = useLibrarian();
+  const [librarianOpen, setLibrarianOpen] = useState(false);
+  /** New books find their own shelf, so nobody is asked about it. */
+  const filesItself = keeper.mind.on && !keeper.missing && !keeper.free;
   const closeDragOver = useCallback(() => setDragOver(false), []);
   /** The line under the title: what is here, at a glance. */
   const librarySummary = booksLoading && books.length === 0
@@ -1018,18 +1005,9 @@ const Library: React.FC = () => {
             into two ragged rows. */}
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            {view !== "cards" && !simple && (
-              <button
-                onClick={() => setView("cards")}
-                className="cc-tap-44 shrink-0 flex items-center gap-1.5 px-3 py-3 bg-surface-container-high rounded-xl text-foreground text-sm font-bold border border-outline-variant/10 hover:bg-surface-container-highest transition-all"
-              >
-                <span className="material-symbols-outlined text-lg leading-none" aria-hidden>arrow_back</span>
-                <span className="hidden sm:inline">Cards</span>
-                <span className="sr-only sm:hidden">Back to cards</span>
-              </button>
-            )}
-            {books.length > (simple ? SIMPLE_UP_TO / 2 : 0) || query ? (
-              <div className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 min-w-0">
+            {books.length > 0 && <LibraryViewSwitch view={view} onView={setView} />}
+            {books.length > 0 || query ? (
+              <div className="relative order-1 sm:order-none flex-1 min-w-0">
                 <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl pointer-events-none">
                   search
                 </span>
@@ -1065,7 +1043,7 @@ const Library: React.FC = () => {
               <span className="hidden sm:block flex-1" />
             )}
             {/* Add: one click to the file picker, the arrow for YouTube. */}
-            <div data-tour="add-books" className="flex-1 sm:flex-none shrink-0 flex items-stretch rounded-xl">
+            <div data-tour="add-books" className="order-4 sm:order-none flex-none flex items-stretch rounded-xl">
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
@@ -1074,7 +1052,7 @@ const Library: React.FC = () => {
                 <span className={`material-symbols-outlined text-lg leading-none ${isUploading ? "animate-spin" : ""}`} aria-hidden>
                   {isUploading ? "progress_activity" : "add"}
                 </span>
-                <span>{isUploading ? "Uploading…" : "Add books"}</span>
+                <span>{isUploading ? "Uploading…" : "Add"}<span className={books.length > 0 ? "hidden sm:inline" : ""}>{isUploading ? "" : " books"}</span></span>
               </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1109,12 +1087,12 @@ const Library: React.FC = () => {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            {!simple && <DropdownMenu>
+            <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   aria-label="More library actions"
                   title="More"
-                  className="cc-tap-44 shrink-0 relative flex items-center justify-center w-11 h-11 bg-surface-container-high rounded-xl text-foreground border border-outline-variant/10 hover:bg-surface-container-highest transition-all"
+                  className="order-2 sm:order-none cc-tap-44 shrink-0 relative flex items-center justify-center w-11 h-11 bg-surface-container-high rounded-xl text-foreground border border-outline-variant/10 hover:bg-surface-container-highest transition-all"
                 >
                   <span className={`material-symbols-outlined text-xl leading-none ${tagProgress ? "animate-spin" : ""}`} aria-hidden>
                     {tagProgress ? "progress_activity" : "more_horiz"}
@@ -1122,28 +1100,13 @@ const Library: React.FC = () => {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-60">
-                {/* The other way to look at the same books. Rarely used,
-                    so it lives here instead of on a switch. */}
-                {OTHER_VIEWS.map((v) => (
-                  <DropdownMenuItem
-                    key={v.id}
-                    onSelect={() => setView(view === v.id ? "cards" : v.id)}
-                  >
-                    <span className="material-symbols-outlined text-base mr-2" aria-hidden>{view === v.id ? "check" : v.icon}</span>
-                    <span className="flex flex-col">
-                      <span>{v.label}</span>
-                      <span className="text-[11px] text-on-surface-variant">{v.hint}</span>
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuItem onSelect={() => showSimple(true)}>
-                  <span className="material-symbols-outlined text-base mr-2" aria-hidden>grid_view</span>
+                <DropdownMenuItem onSelect={() => setLibrarianOpen(true)}>
+                  <span className="material-symbols-outlined text-base mr-2" aria-hidden>shelves</span>
                   <span className="flex flex-col">
-                    <span>Simple library</span>
-                    <span className="text-[11px] text-on-surface-variant">Only your books. Shelves are kept.</span>
+                    <span>Librarian</span>
+                    <span className="text-[11px] text-on-surface-variant">{keeper.mind.on ? "Keeps your shelves in order" : "Switched off"}</span>
                   </span>
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={handleAutoTag} disabled={!!tagProgress || books.length === 0}>
                   <span className="material-symbols-outlined text-base mr-2" aria-hidden>sell</span>
                   <span className="flex flex-col">
@@ -1161,8 +1124,11 @@ const Library: React.FC = () => {
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
-            </DropdownMenu>}
+            </DropdownMenu>
+            {/* On a phone: search and menu above, the view and Add below. */}
+            <span className="order-2 h-0 basis-full sm:hidden" aria-hidden />
           </div>
+            <LibrarianLine onOpen={() => setLibrarianOpen(true)} />
             {query && (
               <div className=" flex items-center gap-3 flex-wrap">
                 <p className="text-xs text-on-surface-variant" role="status">
@@ -1184,7 +1150,7 @@ const Library: React.FC = () => {
         </div>
 
         {/* File-on-arrival. An offer, never a gate — see fileJustAdded. */}
-        {justAdded.length > 0 && !isUploading && !simple && (
+        {justAdded.length > 0 && !isUploading && !filesItself && (
           <div className="flex items-center gap-3 flex-wrap bg-surface-container-low rounded-xl px-5 py-4 border border-outline-variant/10">
             <span className="material-symbols-outlined text-primary" aria-hidden>inbox</span>
             <p className="flex-1 min-w-[12rem] text-sm text-foreground">
@@ -1406,16 +1372,15 @@ const Library: React.FC = () => {
               Clear search
             </button>
           </div>
-        ) : simple ? (
-          <SimpleShelf
+        ) : view === "covers" ? (
+          <LibraryCovers
             books={query ? filteredBooks : sortedBooks}
             searching={query.trim().length > 0}
             onOpen={(b) => requestBookLoad(b.id)}
             onAsk={(b) => { void loadFocus({ kind: "books", bookIds: [b.id], neurons: { kind: "keep" } }); }}
             onRemove={(b) => { void handleRemove(b); }}
-            onMore={() => showSimple(false)}
           />
-        ) : view === "cards" ? (
+        ) : view === "shelves" ? (
           <LibraryDeck
             books={filteredBooks}
             allBooks={sortedBooks}
@@ -1475,6 +1440,8 @@ const Library: React.FC = () => {
             </button>
           </div>
         )}
+
+        <LibrarianSheet open={librarianOpen} onOpenChange={setLibrarianOpen} />
 
         {/* The Trash: deleted books, restorable for 30 days. The only hard
             deletes left in the app live here, behind a second deliberate

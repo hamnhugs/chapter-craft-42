@@ -1,0 +1,102 @@
+/* How the bookcases move as you swipe: each theme has its own way
+   (docs/shelf-gallery/README.md, "A movement for each theme").
+
+   Only the names of the movements change here, through variables, so the
+   ranges, the script fallback and "reduce motion" in shelf-gallery.css go on
+   working for all of them. Rules for a new one:
+   - transform and opacity only, on .cc-case and .cc-case-dim;
+   - 49% to 51% is the untouched shape: opening a shelf measures the middle
+     bookcase and its books there, sometimes a few pixels early;
+   - at 25% and 75% an edge of the neighbour must show in a 360px window. */
+
+[data-theme="bookworm-studio"] .cc-gallery-track { --case-turn: cc-turn-strip; --case-dim: cc-dim-strip; }
+[data-theme="aurora"] .cc-gallery-track { --case-turn: cc-turn-sky; --case-dim: cc-dim-sky; --case-hop: cc-hop-sky; }
+[data-theme="dexters-lab"] .cc-gallery-track { --case-turn: cc-turn-door; --case-dim: cc-dim-door; --case-hop: cc-hop-door; }
+[data-theme="fruit-stripe"] .cc-gallery-track { --case-turn: cc-turn-gum; --case-dim: cc-dim-gum; --case-hop: cc-hop-gum; }
+[data-theme="desolate-lab"] .cc-gallery-track { --case-turn: cc-turn-rail; --case-dim: cc-dim-rail; --case-hop: cc-hop-rail; }
+[data-theme="scriptorium"] .cc-gallery-track { --case-turn: cc-turn-lectern; --case-dim: cc-dim-vellum; --case-hop: cc-hop-lectern; }
+[data-theme="scriptorium"][data-face="night"] .cc-gallery-track { --case-dim: cc-dim-candle; }
+
+/* Bookworm Studio: cruising the Strip, signs turning to face you. */
+@keyframes cc-turn-strip {
+  0% { transform: perspective(900px) translateX(-37%) scale(0.7) rotateY(-38deg); }
+  25% { transform: perspective(900px) translateX(-14%) scale(0.86) rotateY(-27deg); }
+  49%, 51% { transform: perspective(900px) translateX(0) scale(1) rotateY(0deg); }
+  75% { transform: perspective(900px) translateX(14%) scale(0.86) rotateY(27deg); }
+  100% { transform: perspective(900px) translateX(37%) scale(0.7) rotateY(38deg); }
+}
+@keyframes cc-dim-strip { 0%, 100% { opacity: 0.7; } 25%, 75% { opacity: 0.46; } 38%, 62% { opacity: 0.34; } 49%, 51% { opacity: 0; } }
+
+/* Aurora: the sky turning round the pole. Shelves rise and set. */
+@keyframes cc-turn-sky {
+  0% { transform: translate(-28%, 10%) rotate(7deg) scale(0.74); }
+  25% { transform: translate(-7%, 4%) rotate(3.5deg) scale(0.87); animation-timing-function: cubic-bezier(0.35, 0, 0.35, 1); }
+  49% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  51% { transform: translate(0, 0) rotate(0deg) scale(1); animation-timing-function: cubic-bezier(0.65, 0, 0.65, 1); }
+  75% { transform: translate(7%, 4%) rotate(-3.5deg) scale(0.87); }
+  100% { transform: translate(28%, 10%) rotate(-7deg) scale(0.74); }
+}
+@keyframes cc-dim-sky { 0%, 100% { opacity: 0.62; } 25%, 75% { opacity: 0.38; } 49%, 51% { opacity: 0; } }
+
+/* Dexter's Lab: the bookcase that is a secret door, hinged on its inner edge. */
+@keyframes cc-turn-door {
+  0% { transform: perspective(900px) translateX(-30%) scale(0.8) translateX(-50%) rotateY(36deg) translateX(50%); }
+  25% { transform: perspective(900px) translateX(-3%) scale(0.94) translateX(-50%) rotateY(28deg) translateX(50%); }
+  49%, 51% { transform: perspective(900px) translateX(0) scale(1) translateX(0) rotateY(0deg) translateX(0); }
+  75% { transform: perspective(900px) translateX(3%) scale(0.94) translateX(50%) rotateY(-28deg) translateX(-50%); }
+  100% { transform: perspective(900px) translateX(30%) scale(0.8) translateX(50%) rotateY(-36deg) translateX(-50%); }
+}
+@keyframes cc-dim-door { 0%, 100% { opacity: 0.66; } 25%, 75% { opacity: 0.4; } 49%, 51% { opacity: 0; } }
+/* Chromium takes the inside of a swung-open case for out of sight, and shows
+   it empty. */
+[data-theme="dexters-lab"] .cc-case-inside { content-visibility: visible; }
+
+/* Fruit Stripe: pulled like gum, then snapping square. */
+@keyframes cc-turn-gum {
+  0% { transform: translateX(-36%) skewX(-7deg) scale(0.66, 0.84); }
+  25% { transform: translateX(-10%) skewX(-5deg) scale(0.8, 0.9); }
+  38% { transform: translateX(-4%) skewX(-3deg) scale(0.97, 0.91); }
+  46% { transform: translateX(0) skewX(0deg) scale(0.98, 1.015); }
+  49%, 51% { transform: translateX(0) skewX(0deg) scale(1, 1); }
+  54% { transform: translateX(0) skewX(0deg) scale(0.98, 1.015); }
+  62% { transform: translateX(4%) skewX(3deg) scale(0.97, 0.91); }
+  75% { transform: translateX(10%) skewX(5deg) scale(0.8, 0.9); }
+  100% { transform: translateX(36%) skewX(7deg) scale(0.66, 0.84); }
+}
+@keyframes cc-dim-gum { 0%, 100% { opacity: 0.6; } 25%, 75% { opacity: 0.36; } 46%, 54% { opacity: 0; } }
+
+/* Desolate Lab: archive stacks on rails. Parked and dark, one heavy shift,
+   then the light comes on. */
+@keyframes cc-turn-rail {
+  0% { transform: translateX(-18%) scale(0.9); }
+  25%, 40% { transform: translateX(-5%) scale(0.9); }
+  49%, 51% { transform: translateX(0) scale(1); }
+  60%, 75% { transform: translateX(5%) scale(0.9); }
+  100% { transform: translateX(18%) scale(0.9); }
+}
+@keyframes cc-dim-rail { 0%, 100% { opacity: 0.74; } 25%, 38%, 62%, 75% { opacity: 0.56; } 46%, 54% { opacity: 0; } }
+
+/* Scriptorium: raised from a reading desk, hinged at the foot. */
+@keyframes cc-turn-lectern {
+  0% { transform: perspective(900px) translateX(-30%) scale(0.76) translateY(50%) rotateX(44deg) translateY(-50%); }
+  25% { transform: perspective(900px) translateX(-11%) scale(0.9) translateY(50%) rotateX(30deg) translateY(-50%); }
+  49%, 51% { transform: perspective(900px) translateX(0) scale(1) translateY(50%) rotateX(0deg) translateY(-50%); }
+  75% { transform: perspective(900px) translateX(11%) scale(0.9) translateY(50%) rotateX(30deg) translateY(-50%); }
+  100% { transform: perspective(900px) translateX(30%) scale(0.76) translateY(50%) rotateX(44deg) translateY(-50%); }
+}
+@keyframes cc-dim-vellum { 0%, 100% { opacity: 0.58; } 25%, 75% { opacity: 0.34; } 49%, 51% { opacity: 0; } }
+@keyframes cc-dim-candle { 0%, 100% { opacity: 0.76; } 25%, 75% { opacity: 0.52; } 49%, 51% { opacity: 0; } }
+
+/* Coming to rest: the books on the shelf you stop at. */
+@keyframes cc-hop-sky { 50% { transform: translateY(-3px); } }
+@keyframes cc-hop-door { 35% { transform: translateY(-8px); } 65% { transform: translateY(0) scaleY(0.97); } }
+@keyframes cc-hop-gum { 30% { transform: scaleY(0.95); } 65% { transform: scaleY(1.02); } }
+@keyframes cc-hop-rail { 25% { transform: translateX(-2px); } 60% { transform: translateX(1px); } }
+@keyframes cc-hop-lectern { 45% { transform: translateY(-2px) rotate(-0.8deg); } }
+/* Squashed from the plank up, not from the middle. */
+:is([data-theme="dexters-lab"], [data-theme="fruit-stripe"]) .cc-case[data-rest] :is(.cc-book-face, .cc-book-spine:not([data-lean])) { transform-origin: 50% 100%; }
+/* Neon tubes strike. Two dips, on the thin planks only. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="bookworm-studio"] .cc-case[data-rest] .cc-plank { animation: cc-strike 420ms linear; }
+}
+@keyframes cc-strike { 0% { opacity: 0.35; } 18% { opacity: 1; } 32% { opacity: 0.45; } 50%, 100% { opacity: 1; } }
