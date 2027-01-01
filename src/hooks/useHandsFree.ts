@@ -665,7 +665,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
             turnRef.current += 1;
             optsRef.current.stopSpeaking();
             void handleUtteranceRef.current(`${text.replace(/[.\s]+$/, "")}. ${said}`);
-          } else await sayLine("Okay, I'll come back to that right after this.");
+          } else await sayLine("Sure, I'll get to that right after this.");
         }).catch(() => { /* still kept for the next message */ }).finally(() => { co.aside = null; });
       };
       const listenIn = () => {
@@ -887,7 +887,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         setFsm("speaking");
         await new Promise<void>((resolve) => {
           optsRef.current.speak(
-            "That didn't go through — say it again or check your connection.",
+            "Hmm, that didn't go through. Say it again, or check your connection.",
             { onDone: () => resolve() },
           );
         });
@@ -1026,7 +1026,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       if (Date.now() - lastActivityRef.current >= SILENCE_STOP_MS) {
         const speakFn = optsRef.current.speak;
         stopAllRef.current();
-        try { speakFn?.(offNotice("Hands-free is off after five minutes of quiet. Tap the mic when you need me.")); } catch { /* no-op */ }
+        try { speakFn?.(offNotice("It's been quiet for a while, so I've stopped listening. Tap the mic when you need me.")); } catch { /* no-op */ }
       }
     }, 30000);
     if (isNativeShell) {

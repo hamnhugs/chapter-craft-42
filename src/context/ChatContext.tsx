@@ -64,7 +64,7 @@ import { logPromptRoute, parkIncubatorTurn } from "@/lib/promptRoutingApi";
 import { computeCacheBreakpoints } from "@/lib/cacheLayout";
 import { makeCatalogEnqueuer } from "@/lib/catalogJobs";
 import {
-  bookContextStore, selectContextBooks, hydrateBooksForContext, resolveLoadedFocus, lastSentFocus,
+  bookContextStore, selectContextBooks, hydrateBooksForContext, prefetchBookText, resolveLoadedFocus, lastSentFocus,
   buildBookContextBlock, bookContextCharBudget, resolveBookContextMode, bookHasCatalog, isEmptySelection, type UsedBookContext,
   type BookContextMode,
 } from "@/lib/chatBooks";
@@ -305,6 +305,10 @@ interface ChatContextValue {
 /** How long a turn waits for what goes into the request, before asking without
  *  (highlights) or saying that it failed (notes). */
 const HIGHLIGHTS_MAX_MS = 8000;
+/** A spoken turn waits this long at most for highlights. They are a nicety
+ *  on top of the notes and the book, and the notes lookup can't start until
+ *  they are in, so a slow lookup used to hold the whole answer up to 8 s. */
+const HIGHLIGHTS_MAX_MS_VOICE = 1500;
 const NOTES_MAX_MS = { voice: 30_000, typed: 60_000 };
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -1396,6 +1400,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // A send the pre-flight gates below will refuse must not pay for the
       // prompt build (retrieval embedding + half a dozen queries) first.
       const preflightBlocked = isEmbeddingModel(model) || isBatchOnlyModel(model) || !providerConfigured(modelProvider(model), providerKeys);
+      // Spoken turns can't afford to wait in line: the loaded books' text
+      // starts downloading now, alongside the highlights and notes lookups
+      // below, instead of after them. The book block later reads the same
+      // download, so what reaches the model is unchanged.
+      if (isVoice && !preflightBlocked) {
+        const early = bookContextStore.get();
+        const earlyBooks = selectContextBooks(books, early, activeBookId ?? null);
+        if (earlyBooks.length > 0 && (resolveBookContextMode(early, providerSupportsTools) !== "catalog" || !earlyBooks.every(bookHasCatalog))) {
+          prefetchBookText(earlyBooks);
+        }
+      }
       // Reader highlights on topic (or asked about) — nothing on most turns.
       const turnHighlights = preflightBlocked ? null : await within(highlightsForTurn({
         query: trimmed,
@@ -1404,7 +1419,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...(focusId ? [focusId] : []),
           ...selectContextBooks(books, bookContextStore.get(), activeBookId ?? null).map((b) => b.id),
         ])],
-      }), HIGHLIGHTS_MAX_MS, turnSignal, "highlights").catch(() => null);
+      }), isVoice ? HIGHLIGHTS_MAX_MS_VOICE : HIGHLIGHTS_MAX_MS, turnSignal, "highlights").catch(() => null);
       // What is loaded, named for the instructions — and, on the first send
       // after the loaded set changed in a conversation that already has
       // history, what it replaced. Without this the book block swapped
@@ -1666,7 +1681,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assistantText = `❌ ${msg}`;
         updateAssistant();
         setIsLoading(false);
-        return isVoice ? msg : ""; // said aloud: nobody may be looking
+        return isVoice ? "I can't chat with that model, it's only for notebook indexing. Pick a chat model in Settings." : ""; // said aloud, in words for the ear: the screen shows the details
       }
       // ":batch" ids run only on OpenRouter's asynchronous Batch API — the
       // live endpoint 404s them. Refuse with the runnable sibling named
@@ -1679,7 +1694,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assistantText = `❌ ${msg}`;
         updateAssistant();
         setIsLoading(false);
-        return isVoice ? msg : ""; // said aloud: nobody may be looking
+        return isVoice ? "That version of the model only does batch work, not live chat. Pick the standard version in Settings." : ""; // said aloud, in words for the ear: the screen shows the details
       }
       // Provider-aware key gate — the model decides which key this turn
       // needs, and the registry decides which key that is.
@@ -1690,7 +1705,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assistantText = `❌ ${msg}`;
         updateAssistant();
         setIsLoading(false);
-        return isVoice ? msg : ""; // said aloud: nobody may be looking
+        return isVoice ? `I need your ${providerLabel(turnProvider)} key for that model. You can add it in Settings.` : ""; // said aloud, in words for the ear: the screen shows the details
       }
       // Book context — the loaded shelf/books, resolved fresh from the store
       // at every send (a reference, not a snapshot: books added to the shelf

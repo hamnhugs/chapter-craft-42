@@ -9,6 +9,7 @@ import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { parseModeCommand } from "@/lib/modeCommands";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { warmSpeech } from "@/lib/inworldTts";
+import { checkInReply, isCheckIn } from "@/lib/checkIn";
 
 /** Said when someone asks for quicker or more patient pauses: there is no
  *  setting any more (lib/voicePrefs.ts). */
@@ -117,7 +118,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (reading) return reading;
     const mode = parseModeCommand(text, true);
     if (mode && "patience" in mode) return NATURAL_PAUSES;
-    if (mode && "handsFree" in mode && mode.handsFree) return "Hands-free is already on.";
+    if (mode && "handsFree" in mode && mode.handsFree) return "I'm already listening. Go ahead.";
+    // "Are you there?" on its own: answered at once, with nothing sent.
+    if (isCheckIn(text)) return checkInReply();
     // While steps are being walked through, "next" and "pause" mean the steps.
     const step = walkCommand(text);
     if (step) return walk.command(step);
@@ -200,7 +203,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
     }),
     localCommand: obey,
-    isCommand: (text) => chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
+    isCommand: (text) => isCheckIn(text) || chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     speakStream: (opts) => speakStream({ ...opts, rate: handsFreeTtsRate || undefined }),

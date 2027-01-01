@@ -86,7 +86,7 @@ describe("putting it right", () => {
   });
   it("says what happened, once per place", () => {
     const filed = { itemId: "i", title: "Outline", itemKind: "text", created: true, notebookName: null };
-    expect(settleReply("Answer.", [honestLine("workspace", { filed })])).toBe('Answer.\n\nSaved: "Outline" is in your Workspace.');
+    expect(settleReply("Answer.", [honestLine("workspace", { filed })])).toBe('Answer.\n\nDone, "Outline" is saved in your Workspace.');
     const no = honestLine("workspace", null);
     expect(settleReply("", [no, no])).toBe(no);
     // The correction must not read as a new claim, or it would be corrected again.
@@ -123,6 +123,6 @@ describe("a phone program that was never made (seen from a small model, 2026-12-
   });
   it("names the tool and the outcome", () => {
     expect(toolForClaim("program", "", new Set(["phone_program"]), false)).toBe("phone_program");
-    expect(honestLine("program", null)).toMatch(/did not get made/);
+    expect(honestLine("program", null)).toMatch(/didn.t get made/);
   });
 });

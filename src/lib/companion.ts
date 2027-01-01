@@ -31,10 +31,10 @@ const FIRST_MS = 2_500;
 const NEXT_MS = 3_000;
 const ASIDE_MS = 3_500;
 
-const OPENERS = ["Okay, let me look into that.", "Sure, I'm on it.", "Good question, I'm looking now.", "Alright, give me a moment with that.", "Okay, I'm checking that now."];
+const OPENERS = ["Okay, let me look into that.", "Sure, I'm on it.", "Okay, I'm looking now.", "Alright, give me a moment with that.", "Okay, I'm checking that now."];
 const STILL = ["Still on it. This one is taking a little longer.", "I'm still working on that.", "Not quite there yet, I'm still on it."];
 const WRITING = ["I've got what I need. Putting it together now.", "Nearly there, I'm just working out how to say it."];
-const LATER = ["Got it. I'll take that right after this.", "Okay, that's next.", "Noted, I'll do that one next."];
+const LATER = ["Got it. I'll take that right after this.", "Okay, that's next.", "Got it, that one's next."];
 let turn = 0;
 const pick = (lines: readonly string[]) => lines[turn++ % lines.length];
 
