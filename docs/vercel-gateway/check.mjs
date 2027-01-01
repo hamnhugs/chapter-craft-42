@@ -31,6 +31,7 @@ const fake = (column) => `
     if (url.includes("user_settings") && String(init?.body).includes("vercel_api_key")) window.__saved.push(JSON.parse(init.body));
     return real(input, init);
   };`;
+setTimeout(() => { console.log(" FAIL  ran out of time"); process.exit(1); }, 110_000).unref();
 const site = await serve(path.resolve(process.env.DIST || "dist")), chrome = await launch();
 const bad = [], check = (ok, what) => { console.log(ok ? "  ok  " : " FAIL ", what); if (!ok) bad.push(what); };
 const tap = (t, text, root = "document") => t.ev(`(() => { const b = [...${root}.querySelectorAll("button")].find((x) => x.innerText.trim().startsWith(${JSON.stringify(text)}) && x.offsetParent !== null); b?.click(); return !!b; })()`);

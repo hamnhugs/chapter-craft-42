@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getMemoryMode, MEMORY_MODE_EVENT, setMemoryMode } from "@/lib/knowledgeApi";
-import { ChatMarkdown as SafeMarkdown } from "@/components/rich/RichMarkdown";
 import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
 import PocketScreen from "@/components/PocketScreen";
@@ -83,6 +82,9 @@ import { NotSetUpError, openSetup, useStarters } from "@/lib/setupNav";
 import StarterQuestions from "@/components/onboarding/StarterQuestions";
 import type { MasterAssetRow } from "@/lib/masterAssets";
 import { formatUsage } from "@/lib/chatHistory";
+import LivingReply, { ReplyAside, YourSticker } from "@/components/expression/LivingReply";
+import ExpressionCrew from "@/components/expression/ExpressionCrew";
+import { spokenCue } from "@/lib/expression/store";
 
 
 const VOICE_QUICK_SEARCH_KEY = "voice_quick_search";
@@ -106,7 +108,7 @@ const ChatPanel: React.FC = () => {
   const starters = useStarters();
   const {
     apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
-    chatToolPermissions, voiceModel,
+    chatToolPermissions, voiceModel, ttsRate, handsFreeTtsRate,
     setSelectedModel, setAutoReadReplies,
   } = useChatSettings();
   const { messages, isLoading, chatDeepResearch, setChatDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount } = useChat();
@@ -874,6 +876,16 @@ const ChatPanel: React.FC = () => {
     log.scrollTo({ top: log.scrollTop + r.top - b.top - (b.height - r.height) / 2, behavior: "smooth" });
   }, [speakProgress?.id]);
 
+  // The sentence being spoken, for the words that act in it. Hands-free speaks
+  // without naming a bubble: there it is always the newest reply.
+  const spokenText = speakProgress?.text, spokenId = speakProgress?.id, newestReply = messages[messages.length - 1];
+  useEffect(() => {
+    if (!spokenText || speakPaused) { spokenCue.set(null); return; }
+    const named = spokenId?.startsWith("chat-") ? spokenId.slice(5) : handsFree.active && newestReply?.role === "assistant" ? newestReply.id : undefined;
+    spokenCue.set(named ? { bubble: named, text: spokenText, at: Date.now(), rate: (handsFree.active ? handsFreeTtsRate : ttsRate) || 1 } : null);
+  }, [spokenText, spokenId, speakPaused, handsFree.active, newestReply?.id, newestReply?.role, handsFreeTtsRate, ttsRate]);
+  useEffect(() => () => spokenCue.set(null), []);
+
   // Hidden during hands-free: its FSM owns pause/resume (see the JSX note).
   const miniPlayerVisible = !!speakProgress && !handsFree.active;
 
@@ -1228,12 +1240,24 @@ const ChatPanel: React.FC = () => {
   };
 
   const [reported, setReported] = useState<string | null>(null);
-  const rowNow = { setReported, handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
+  // A staged reply goes on growing after its last token: words still coming up,
+  // a film opening. Keep the end in view for someone who was at the end.
+  const followTail = (grew: number) => {
+    const log = messagesContainerRef.current;
+    if (!log || log.scrollHeight - log.scrollTop - log.clientHeight > grew + 150) return;
+    programmaticScrollUntilRef.current = Date.now() + 400;
+    log.scrollTop = log.scrollHeight;
+  };
+  const rowNow = { followTail, setReported, handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
   const rowActs = useRef(rowNow);
+  // The reply being written right now: its words arrive one by one.
+  const tail = messages[messages.length - 1];
+  const writingId = isLoading && tail?.role === "assistant" ? tail.id : undefined;
   rowActs.current = rowNow;
 
   return (
     <div className="flex h-full overflow-hidden">
+      <ExpressionCrew messages={messages} isLoading={isLoading} unseen={pocketArmed} />
       <div className="flex flex-col h-full flex-1 min-w-0 relative">
       {/* Focus indicator — confirms to the user (and signals that the AI
           knows) which book Chat is discussing. When the reader shows a
@@ -1387,7 +1411,7 @@ const ChatPanel: React.FC = () => {
             <ThemedWorm ref={worm.ref} mood={worm.mood} health={wormHealth} voiceSource={worm.voiceSource} onPet={worm.onPet} calm={worm.calm} onFrame={bridge.frame} onBeat={bridge.beat} size={64} className="w-[52px] sm:w-16 h-auto" />
           </div>
         )}
-        <div ref={messagesContainerRef} role="log" aria-label="Conversation with Bookworm" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px relative h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
+        <div ref={messagesContainerRef} data-chat-log role="log" aria-label="Conversation with Bookworm" aria-live="off" onScroll={() => { cancelLongPress(); if (Date.now() >= programmaticScrollUntilRef.current) lastTranscriptInteractionRef.current = Date.now(); }} onPointerDown={() => { lastTranscriptInteractionRef.current = Date.now(); }} onWheel={() => { lastTranscriptInteractionRef.current = Date.now(); }} onTouchMove={() => { lastTranscriptInteractionRef.current = Date.now(); }} className="cc-counsel-log cc-counsel-px relative h-full overflow-auto py-6 space-y-6 hide-scrollbar [overflow-anchor:none]">
 
         {messages.length > 0 && hasEarlier && (
           <div className="flex justify-center">
@@ -1429,7 +1453,7 @@ const ChatPanel: React.FC = () => {
             key={msg.id || i}
             deps={[
               msg, i, speakingId === bubbleId(msg, i), downloadableTtsId === bubbleId(msg, i), handsFree.active,
-              liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", contextBookIds, widgetHostFor, openFigurePage, setActiveTab,
+              liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", writingId === msg.id, contextBookIds, widgetHostFor, openFigurePage, setActiveTab,
             ]}
             draw={() => (
           <div data-bubble-id={bubbleId(msg, i)} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} max-w-[85%] min-w-0 ${msg.role === "user" ? "ml-auto" : ""} group`}>
@@ -1541,19 +1565,21 @@ const ChatPanel: React.FC = () => {
                   )}
                   <PageLinkScope bookIds={replyBookIds(msg)}>
                   {msg.content && (
-                    <div className="prose prose-sm prose-invert max-w-none">
-                      {/* Book figures sit where the reply placed them — next
-                          to the words about them — not in the grid above. A
-                          figure already shown by show_image this turn is not
-                          repeated. */}
-                      {splitFigureMarkers(msg.content, { streaming: true, alreadyShown: new Set((msg.images || []).map((im) => im.id)) }).map((seg, si) =>
-                        seg.kind === "figure" ? (
-                          <BookFigureInline key={`f${si}-${seg.ref}`} figureRef={seg.ref} bookTitle={figureBookTitle} onOpenPage={openFigurePage} />
-                        ) : (
-                          <SafeMarkdown key={`t${si}`}>{seg.text}</SafeMarkdown>
-                        ),
+                    // Book figures sit where the reply placed them — next to
+                    // the words about them — not in the grid above. A figure
+                    // already shown by show_image this turn is not repeated.
+                    <LivingReply
+                      id={msg.id}
+                      text={msg.content}
+                      writing={writingId === msg.id}
+                      restored={!!msg.restored}
+                      onGrow={(px) => rowActs.current.followTail(px)}
+                      split={(shown) => splitFigureMarkers(shown, { streaming: true, alreadyShown: new Set((msg.images || []).map((im) => im.id)) }).map((seg, si) =>
+                        seg.kind === "figure"
+                          ? { key: `f${si}-${seg.ref}`, node: <BookFigureInline figureRef={seg.ref} bookTitle={figureBookTitle} onOpenPage={openFigurePage} /> }
+                          : { key: `t${si}`, text: seg.text },
                       )}
-                    </div>
+                    />
                   )}
                   {msg.blocks && msg.blocks.length > 0 && (
                     <React.Suspense fallback={null}>
@@ -1592,6 +1618,7 @@ const ChatPanel: React.FC = () => {
                     </MediaReveal>
                   )}
                   <p className="whitespace-pre-wrap font-medium">{msg.content}</p>
+                  <YourSticker id={msg.id} />
                 </>
               )}
               {msg.content && (
@@ -1648,6 +1675,7 @@ const ChatPanel: React.FC = () => {
                 <BookmarkPlus className="w-3.5 h-3.5" />
               </button>
             </div>
+            {msg.role === "assistant" && <ReplyAside id={msg.id} onShow={() => rowActs.current.followTail(70)} />}
             {/* Plugin cards: what Chat read or changed, drawn by the plugin.
                 UNDER the reply, so a card sits beneath the sentence about it. */}
             {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (
