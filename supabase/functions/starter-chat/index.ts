@@ -16,6 +16,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { heldUsd, isQuestion, realUsd, upstreamBody, usageReader } from "./money.ts";
 
 const UPSTREAM = "https://ai.gateway.lovable.dev/v1/chat/completions";
+/** Free mode on the house's own OpenRouter key (starter_settings.upstream). */
+const OPENROUTER = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_BODY = 6_000_000;
 
 const corsHeaders = {
@@ -30,8 +32,6 @@ const err = (message: string, code: string, status: number) =>
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return err("POST only", "bad_request", 405);
-  const gatewayKey = Deno.env.get("LOVABLE_API_KEY");
-  if (!gatewayKey) return err("Free questions are not set up.", "server", 503);
 
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let usageId: string | null = null;
@@ -58,7 +58,11 @@ serve(async (req) => {
     const price = rows?.[0];
     if (setErr || !price) return err("Free questions are not set up.", "server", 503);
 
-    const send = upstreamBody(body, price.model);
+    // Which key pays. Neither key ever leaves this function.
+    const viaOpenRouter = price.upstream === "openrouter";
+    const upstreamKey = viaOpenRouter ? Deno.env.get("OPENROUTER_HOUSE_KEY") : Deno.env.get("LOVABLE_API_KEY");
+    if (!upstreamKey) return err("Free questions are not set up.", "server", 503);
+    const send = upstreamBody(body, price.model, viaOpenRouter ? price.models : undefined);
     const held = heldUsd(send, price);
     if (held === null) return err("That is too much to send at once.", "bad_request", 413);
     const { data: begun, error: beginErr } = await admin.rpc("starter_begin", {
@@ -66,15 +70,21 @@ serve(async (req) => {
     });
     if (beginErr) return err("Free questions are not set up.", "server", 503);
     if (!begun?.[0]?.usage_id) {
-      return begun?.[0]?.why === "used"
+      const why = begun?.[0]?.why;
+      return why === "used"
         ? err("You have used your free questions.", "credits", 402)
-        : err("The free questions have run out for this month.", "credits", 402);
+        : why === "day"
+          ? err("You've used today's free questions. They come back tomorrow.", "rate_limit", 429)
+          : err("The free questions have run out for this month.", "credits", 402);
     }
     usageId = begun[0].usage_id;
 
-    const upstream = await fetch(UPSTREAM, {
+    const upstream = await fetch(viaOpenRouter ? OPENROUTER : UPSTREAM, {
       method: "POST",
-      headers: { Authorization: `Bearer ${gatewayKey}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${upstreamKey}`, "Content-Type": "application/json",
+        ...(viaOpenRouter ? { "HTTP-Referer": "https://bookwormstudio.com", "X-Title": "BookWorm" } : {}),
+      },
       body: JSON.stringify(send),
       signal: req.signal,
     });

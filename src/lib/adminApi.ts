@@ -154,3 +154,23 @@ export const saveAdminStarter = (enabled: boolean, questionsEach: number, usdMon
   call("admin_starter_save", { _enabled: enabled, _questions_each: questionsEach, _usd_month: usdMonth });
 export const fetchContactMessages = async () => ((await call("admin_contact_messages")) ?? []) as ContactMessage[];
 export const markContactDone = (id: string, done: boolean) => call("admin_contact_done", { _id: id, _done: done });
+
+// ── Free mode on the house key, paid by sponsors ────────────────────────────
+
+export interface AdminFreeMode {
+  ongoing: boolean; questions_day: number; usd_day_each: number; upstream: "gateway" | "openrouter";
+  models: string[]; price_in: number; price_out: number; spent_today: number; people_today: number;
+}
+export async function fetchAdminFreeMode(): Promise<AdminFreeMode | null> {
+  const r = ((await call("admin_free_mode")) as Record<string, unknown>[] | null)?.[0];
+  return r ? {
+    ongoing: !!r.ongoing, questions_day: Number(r.questions_day), usd_day_each: Number(r.usd_day_each),
+    upstream: r.upstream === "openrouter" ? "openrouter" : "gateway", models: Array.isArray(r.models) ? (r.models as string[]) : [],
+    price_in: Number(r.price_in), price_out: Number(r.price_out), spent_today: Number(r.spent_today), people_today: Number(r.people_today),
+  } : null;
+}
+export const saveAdminFreeMode = (f: Omit<AdminFreeMode, "spent_today" | "people_today">) =>
+  call("admin_free_mode_save", {
+    _ongoing: f.ongoing, _questions_day: f.questions_day, _usd_day_each: f.usd_day_each,
+    _upstream: f.upstream, _models: f.models, _price_in: f.price_in, _price_out: f.price_out,
+  });

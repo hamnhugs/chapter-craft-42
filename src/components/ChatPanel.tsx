@@ -1,3 +1,4 @@
+import { SponsorSlot } from "@/components/SponsorSlot";
 import { lazyFresh } from "@/lib/lazyFresh";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
@@ -26,7 +27,7 @@ import { useVoice } from "@/context/VoiceContext";
 import { useVoicePrefs } from "@/lib/voicePrefs";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
-import { canAnswer, describeModel } from "@/lib/providers/registry";
+import { canAnswer, describeModel, modelProvider } from "@/lib/providers/registry";
 import { useDictation } from "@/hooks/useDictation";
 import { requestSettingsSection } from "@/lib/settingsNav";
 import { WORKSPACE_OPEN_EVENT } from "@/lib/appNav";
@@ -1804,6 +1805,13 @@ const ChatPanel: React.FC = () => {
             )}
           />
         ))}
+
+        {/* Free mode is paid by local sponsors: one card under the chat,
+            moving on every four replies (lib/sponsors.ts). */}
+        {!isPaid && !isLoading && modelProvider(selectedModel) === "starter" && (() => {
+          const replies = messages.filter((m) => m.role === "assistant" && !m.displayOnly).length;
+          return replies >= 2 ? <SponsorSlot turn={Math.floor(replies / 4)} /> : null;
+        })()}
 
         {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
           <div className="flex flex-col items-start max-w-[85%]">

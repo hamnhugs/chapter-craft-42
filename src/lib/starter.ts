@@ -31,6 +31,7 @@ export function checkStarter(userId: string): Promise<StarterState | null> {
   if (forUser !== userId) { forUser = userId; asking = null; set(null); }
   return (asking ??= (async () => {
     try {
+      void supabase.rpc("free_mode_ongoing" as never).then(({ data }) => { ongoing = data === true; }, () => { /* older database */ });
       const { data, error } = await supabase.rpc("starter_status" as never);
       const next = error ? null : readStatus(data);
       if (forUser === userId && (next || !error)) set(next);
@@ -44,6 +45,11 @@ export function noteStarterUsed(): void {
   clearTimeout(timer);
   timer = setTimeout(() => { if (forUser) void checkStarter(forUser); }, 1200);
 }
+
+let ongoing = false;
+/** Free mode is the everyday kind (sponsor-paid, a daily allowance), not the
+ *  first few questions: running out means "tomorrow", not "add a key". */
+export const freeModeOngoing = () => ongoing;
 
 /** Not known yet counts as yes: the server has the last word either way. */
 export const starterUsable = () => state === null || state.open;

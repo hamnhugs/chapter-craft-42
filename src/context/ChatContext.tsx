@@ -73,7 +73,7 @@ import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { NotSetUpError, openSetup } from "@/lib/setupNav";
 import { canAnswer, describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
-import { starterUsable } from "@/lib/starter";
+import { freeModeOngoing, starterUsable } from "@/lib/starter";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
 import { studioToolsActive } from "@/lib/studioTools";
@@ -1147,6 +1147,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // The last free question has been answered: the way on, with their words
       // still in the box, instead of an error.
       if (modelProvider(chosen) === "starter" && !starterUsable()) {
+        if (freeModeOngoing()) {
+          toast.message("You've used today's free questions. They come back tomorrow.");
+          throw new NotSetUpError();
+        }
         openSetup("connect");
         throw new NotSetUpError();
       }
