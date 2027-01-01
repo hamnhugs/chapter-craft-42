@@ -6,52 +6,140 @@
   <main>
     <section class="fd-hero">
       <div class="fd-say">
-        <h1>Talk to your book while you drive, cook or work</h1>
-        <p class="fd-lead">Bookworm reads your books aloud. Ask it anything as you go, and it answers out loud and shows you the page.</p>
-        <p class="fd-go"><a class="fd-cta" href="#/auth?new=1">Start free</a> <span>No card needed.</span></p>
+        <h1 id="fd-h1">Your book talks back</h1>
+        <p class="fd-lead">Bookworm reads your book aloud. Ask it something, hear the answer, and see the page it came from.</p>
+        <p class="fd-go"><a class="fd-cta" href="#/auth?new=1">Add your book</a> <span>Free to start. No card.</span></p>
       </div>
-      <section class="fd-demo" id="fd-demo" aria-labelledby="fd-demo-title">
-        <!-- worm -->
-        <h2 id="fd-demo-title">Try it on a tiny book</h2>
-        <div class="fd-asks" role="group" aria-label="Ask the book">
-          <button type="button" data-ask="0">Why did the lion let the mouse go?</button>
-          <button type="button" data-ask="1">How did the crow get a drink?</button>
-          <button type="button" data-ask="2">Who won the race, and how?</button>
-        </div>
-        <div class="fd-answer" aria-live="polite">
-          <p id="fd-answer">She said, “One day I will help you.” He laughed at that, but he was in a good mood, so he let her go.</p>
-          <button type="button" id="fd-hear" hidden>Hear it</button>
-        </div>
-        <figure class="fd-page">
-          <figcaption>Three Tiny Tales, page <span id="fd-num">1</span></figcaption>
-          <p id="fd-text">A lion lay asleep in the shade. A little mouse ran over his nose and woke him up. <mark>“Please let me go,” said the mouse. “One day I will help you.” The lion laughed. How could a mouse help a lion? But he was in a good mood, so he let her go.</mark> The next week, the lion walked into a net.</p>
-        </figure>
-        <p class="fd-note">These answers were written ahead of time. With your own book, Bookworm answers live.</p>
-      </section>
-    </section>
-    <section class="fd-more">
-      <div>
-        <h2>Bring any book</h2>
-        <p>Add a PDF, an EPUB or a Word file. If yours is on paper, take pictures of the pages with your phone.</p>
-      </div>
-      <div>
-        <h2>Keep your hands free</h2>
-        <p>Say what you want. Bookworm answers, then waits for you. The <a href="https://github.com/hamnhugs/chapter-craft-42/releases/latest/download/app-release.apk">Android app</a> keeps listening with the screen off.</p>
-      </div>
-      <div>
-        <h2>See where it came from</h2>
-        <p>Tap a page number in an answer. Your book opens at that page with the words lit up.</p>
-      </div>
-      <div>
-        <h2>Pay only if you want more</h2>
-        <p>It is free to start. After that, use free AI with a daily limit, or add a few dollars for a smarter one.</p>
+      <div class="fd-stage" id="fd-stage">
+        <p class="fd-hi">This page is a book too. <strong>Ask it something.</strong></p>
+        <div class="fd-worm" data-worm><!-- worm --></div>
+        <form class="fd-ask" data-ask>
+          <label class="fd-off" for="fd-q">Ask this page a question</label>
+          <input id="fd-q" name="q" type="text" autocomplete="off" enterkeyhint="send" maxlength="160" placeholder="Is it really free?" />
+          <button type="button" class="fd-mic" data-mic hidden aria-label="Ask out loud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6.5-3.5a6.5 6.5 0 0 1-13 0M12 18v3.5" /></svg></button>
+          <button type="submit" class="fd-send">Ask</button>
+        </form>
+        <p class="fd-tries">
+          <a href="#p1" data-q="read to me">Read to me</a>
+          <a href="#p6" data-q="What can't it do?">What can’t it do?</a>
+          <a href="#p7" data-q="Is it private?">Is it private?</a>
+        </p>
       </div>
     </section>
-    <p class="fd-last"><a class="fd-cta" href="#/auth?new=1">Start free</a></p>
+
+    <div class="fd-book">
+      <article class="fd-leaf fd-first" id="p1">
+        <h2>It reads to you</h2>
+        <div class="fd-text" data-read>
+          <p class="fd-drop">You are washing up. Your book keeps going. <span id="w-read">Bookworm reads aloud in your device’s own voice, and each word lights up as it is said.</span></p>
+          <p>Stop to stir the soup. <span id="w-place">It keeps your place.</span></p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear" data-hear hidden>Read me this page</button></p>
+      </article>
+      <article class="fd-leaf" id="p2">
+        <h2>You ask. It answers.</h2>
+        <div class="fd-talk" role="img" aria-label="A reader asks: Why did the lion let the mouse go? Bookworm answers: She made him laugh, and he was in a good mood. Page 1.">
+          <p class="fd-me">Why did the lion let the mouse go?</p>
+          <p class="fd-it">She made him laugh, and he was in a good mood. <u>p. 1</u></p>
+        </div>
+        <div class="fd-text" data-read>
+          <p>Pause the book and say what is on your mind. <span id="w-hands">Bookworm answers out loud, then listens for the next thing, so your hands can stay in the sink.</span></p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
+      </article>
+
+      <article class="fd-leaf" id="p3">
+        <h2>It shows you the page</h2>
+        <p class="fd-big"><a href="#p5" data-q="Is it really free?"><span>p.</span>5</a></p>
+        <div class="fd-text" data-read>
+          <p>Anyone can sound sure. <span id="w-page">Bookworm gives you a page number to tap. Your book opens there, with the words it used lit up.</span> Check it, and decide for yourself.</p>
+          <p>Tap that big number. It does the same thing here.</p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
+      </article>
+      <article class="fd-leaf" id="p4">
+        <h2>Bring your own books</h2>
+        <div class="fd-shelf" aria-hidden="true"><i>PDF</i><i>EPUB</i><i>That one from class</i><i>Paper</i><i>Notes</i></div>
+        <div class="fd-text" data-read>
+          <p><span id="w-files">PDFs and EPUBs go straight in.</span> <span id="w-paper">Is your book on paper? Take photos of the pages, then listen or ask.</span></p>
+          <p><span id="w-notes">Good answers can be saved in a notebook</span>, so you can find them again.</p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
+      </article>
+
+      <article class="fd-leaf" id="p5">
+        <h2>What it costs</h2>
+        <p class="fd-big" aria-hidden="true"><b>$0</b></p>
+        <div class="fd-text" data-read>
+          <p><span id="w-free">Starting is free, and we don’t ask for a card. Reading aloud is free too.</span></p>
+          <p><span id="w-after">New readers get some free questions, while each month’s supply lasts. After that you connect an account at OpenRouter, a shop for AI. It has free AI with a daily limit, or you can add a few dollars there for a smarter one.</span></p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
+      </article>
+      <article class="fd-leaf fd-holes" id="p6">
+        <div class="fd-hole"><div class="fd-worm" data-worm></div></div><div class="fd-hole"></div>
+        <h2>The holes in it</h2>
+        <div class="fd-text" data-read>
+          <p>Every worm leaves a few. Here is what Bookworm can’t do yet.</p>
+          <p><span id="w-over">You can’t talk over the book. Pause it first, then ask.</span></p>
+          <p><span id="w-iphone">There is no iPhone app. On an iPhone you use the website.</span></p>
+          <p><span id="w-android">The Android app is a <a href="https://github.com/hamnhugs/chapter-craft-42/releases/latest/download/app-release.apk">download from us</a>, not from Google Play. It is made to keep listening with the screen off.</span></p>
+          <p><span id="w-wrong">AI gets things wrong, and a page number can be off. That is why it shows you the words.</span></p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
+      </article>
+
+      <article class="fd-leaf" id="p7">
+        <h2>Who sees your books</h2>
+        <div class="fd-text" data-read>
+          <p><span id="w-kept">Your books are kept in private storage online, so you can open them on any device.</span> We run that storage, so we could open it. Other readers can’t.</p>
+          <p><span id="w-ai">When you ask a question, the parts of the book it needs go to an AI company. Some free AI may keep what you type.</span></p>
+          <p><span id="w-sell">We don’t show other companies’ ads, and we don’t sell your data.</span> <span id="w-delete">Delete your account and your books go with it.</span></p>
+        </div>
+        <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button> <a href="privacy.html">The full privacy page</a></p>
+      </article>
+      <article class="fd-leaf" id="p8">
+        <h2>Index</h2>
+        <ul class="fd-index">
+          <li><a href="#p6" data-q="Is there an Android app?">Android app</a></li>
+          <li><a href="#p7" data-q="How do I delete my account?">Deleting everything</a></li>
+          <li><a href="#p4" data-q="Can I use an EPUB?">EPUB and PDF</a></li>
+          <li><a href="#p5" data-q="What happens after the free questions?">Free questions</a></li>
+          <li><a href="#p2" data-q="Is it hands free?">Hands free</a></li>
+          <li><a href="#p6" data-q="Does it work on iPhone?">iPhone</a></li>
+          <li><a href="#p6" data-q="What if it is wrong?">Mistakes</a></li>
+          <li><a href="#p4" data-q="Can I save notes?">Notebooks</a></li>
+          <li><a href="#p4" data-q="What about paper books?">Paper books</a></li>
+          <li><a href="#p5" data-q="How much does it cost?">Price</a></li>
+          <li><a href="#p1" data-q="What voice does it use?">Voices</a></li>
+        </ul>
+      </article>
+    </div>
+
+    <section class="fd-end">
+      <h2>That was our book. Now bring yours.</h2>
+      <p><a class="fd-cta" href="#/auth?new=1">Add your book</a></p>
+      <p class="fd-note">This page answers from its own eight pages, with no AI, and what you type stays in your browser. If you use the microphone, your browser may send the sound to its maker to turn it into words. In the app, AI answers from your books.</p>
+    </section>
   </main>
   <footer class="fd-foot">
     <a href="privacy.html">Privacy</a>
     <a href="contact.html">Contact</a>
     <a href="delete-account.html">Delete your account</a>
   </footer>
+  <div class="fd-dock" id="fd-dock" hidden>
+    <div class="fd-reply" id="fd-reply" hidden>
+      <p id="fd-answer" aria-live="polite"></p>
+      <p class="fd-reply-row"><button type="button" id="fd-say">Hear it</button> <button type="button" id="fd-shut">Close</button></p>
+    </div>
+    <div class="fd-bar">
+      <button type="button" class="fd-worm" data-worm id="fd-pet" aria-label="Pet the worm"></button>
+      <form class="fd-ask" data-ask>
+        <label class="fd-off" for="fd-q2">Ask this page a question</label>
+        <input id="fd-q2" name="q" type="text" autocomplete="off" enterkeyhint="send" maxlength="160" placeholder="Ask me" />
+        <button type="button" class="fd-mic" data-mic hidden aria-label="Ask out loud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6.5-3.5a6.5 6.5 0 0 1-13 0M12 18v3.5" /></svg></button>
+      </form>
+      <a class="fd-cta" href="#/auth?new=1">Add your book</a>
+    </div>
+  </div>
 </div>
