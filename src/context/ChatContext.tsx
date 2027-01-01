@@ -1,4 +1,6 @@
+import { useLibrarian } from "@/hooks/useLibrarian";
 import { asksForProgram } from "@/lib/phoneTool";
+import { performances } from "@/lib/expression/store";
 import { programTurn } from "@/lib/phoneProgramTool";
 import { screenTurn } from "@/lib/phoneScreenTool";
 import { screenLinked, useScreenLinked } from "@/lib/phone/screenLink";
@@ -11,7 +13,7 @@ import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
 import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
 import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
-import { playSendSound } from "@/lib/sendSound";
+import { playSound } from "@/lib/sounds";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import { coverage } from "@/lib/coverage/store";
@@ -82,6 +84,9 @@ import { attachTurnContext, isModelVisibleMessage, resolveUtilityModel, toolTrac
 import { namespacedNvidiaId, nvidiaModelInfo, nvidiaNoThinkingBody, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { namespacedGeminiId, GEMINI_STARTER_MODEL } from "@/lib/geminiCatalog";
 import { openAppView, type AppViewTarget } from "@/lib/appNav";
+
+/** Tools that put something where it will still be tomorrow. */
+const KEEPS = new Set(["create_memory_entry", "update_memory_entry", "create_wiki", "save_to_library", "save_image_to_memory", "save_file"]);
 
 /** Every registered tool name, in registration order — the input to the gate
  *  map, and the denominator for "how many did we offer this turn". */
@@ -531,6 +536,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const { isPaid, loaded: planLoaded } = usePlan();
   const { presets, getActiveBodyForScope, migrate, routingEnabled: promptRoutingEnabled, plainOnRecall, routingSchemaReady } = usePromptPresets();
 
+  const { tidy: tidyLibrary, undo: undoTidy } = useLibrarian();
+  const librarianRef = useRef({ tidy: tidyLibrary, undo: undoTidy });
+  librarianRef.current = { tidy: tidyLibrary, undo: undoTidy };
+
   const catalogSettingsRef = useRef({ autoCatalogOnUpload: false, model: "", keys: {} as { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string } });
   catalogSettingsRef.current = {
     autoCatalogOnUpload,
@@ -814,6 +823,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     userIdRef.current = user?.id ?? null;
     contextMeter.setUser(user?.id ?? null);
+    performances.setUser(user?.id ?? null);
     void chatStats.load(user?.id ?? null);
     workspaceStore.setUser(user?.id ?? null);
   }, [user]);
@@ -839,6 +849,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     summaryBackoffRef.current = { failures: 0, retryAtLength: 0 };
     chatStats.clear();
     contextMeter.clear(uid);
+    performances.clear();
     if (uid) try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
   }, []);
 
@@ -940,6 +951,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     cursorRef.current = null;
     summaryRef.current = { summary: "", covered: 0 };
     contextMeter.clear(uid);
+    performances.clear();
     try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
     chatStats.clear();
     void chatStats.load(null);
@@ -1131,7 +1143,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMessages((prev) => [...prev, userMsg]);
       persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
-      playSendSound();
+      playSound("sent");
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
       // moves on when the next message is sent.
@@ -2501,6 +2513,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               createShelf,
               renameShelf,
               deleteShelf,
+              organizeLibrary: (undo) => (undo ? librarianRef.current.undo() : librarianRef.current.tidy()),
               setBookShelfMembership,
               addBook,
               addChapters,
@@ -2560,6 +2573,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }));
 
             assistantEvents.push(event);
+            // Several saved in one go are one sound.
+            if (event.ok && KEEPS.has(t.name!) && !roundCalls.some((c) => c.ok && KEEPS.has(c.name))) playSound("kept");
             roundCalls.push({ name: t.name!, ok: event.ok });
             const r = result as any;
             // Strip UI side-channel fields before the result goes to the model.

@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { playSound } from "@/lib/sounds";
 import { bookProfile } from "@/lib/bookProfile";
 import { CardEntry, CardSort, MAX_LEVEL, readTimeLabel, readingNow, sortCards, toCard } from "@/lib/bookCard";
 import { ART_H, ART_W, coverArt } from "@/lib/coverArt";
@@ -60,6 +61,8 @@ const NOW_ID = "__reading_now__";
 /** The other automatic tab: paper books still being scanned. Only there when
  *  there is one. */
 const UNFINISHED_ID = "__unfinished__";
+/** Books waiting for a shelf. Not a shelf itself, so nothing can be lost on it. */
+const LOOSE_ID = "__not_sorted__";
 const SLOTS = BOOK_CONTEXT_MAX_BOOKS;
 const ALL_ID = "__all__";
 /** The shelf that is open, for this visit: reading a book and coming back
@@ -792,13 +795,17 @@ const LibraryDeck: React.FC<{
       .sort((a, b) => (paperMeta(b.book)?.updated_at ?? b.book.addedAt) - (paperMeta(a.book)?.updated_at ?? a.book.addedAt)),
     [allCards],
   );
+  const unsorted = useMemo(
+    () => (membershipLoaded && shelves.length > 0 ? sortCards(allCards, "recent").filter((c) => c.book.folderIds.length === 0 && !isUnfinishedPaper(c.book)) : []),
+    [allCards, membershipLoaded, shelves.length],
+  );
   const openCard = openId ? cardById.get(openId) ?? null : null;
 
   // ── Where you are: the gallery, or inside a shelf ─────────────────────
   const [tab, setTab] = useState<string>(() => {
     try { return sessionStorage.getItem(OPEN_KEY) || localStorage.getItem(DECK_KEY) || ""; } catch { return ""; }
   });
-  const exists = (id: string) => id === ALL_ID || (id === NOW_ID && now.length > 0) || (id === UNFINISHED_ID && unfinished.length > 0) || shelves.some((s) => s.id === id);
+  const exists = (id: string) => id === ALL_ID || (id === NOW_ID && now.length > 0) || (id === UNFINISHED_ID && unfinished.length > 0) || (id === LOOSE_ID && unsorted.length > 0) || shelves.some((s) => s.id === id);
   // The shelf in question. Remembered; one that is gone falls back to the
   // shelf Chat has loaded, then to whatever has books in it.
   const deckId = exists(tab) ? tab
@@ -834,7 +841,8 @@ const LibraryDeck: React.FC<{
       // No count until membership has loaded: "0" would be a guess.
       return { id: s.id, name: s.name, icon: "shelves", mark: marks.get(s.id), cards: on, count: membershipLoaded ? on.length : null, empty: "Empty. Open it to add books.", inChat: loaded.shelfId === s.id };
     }),
-  ], [now, allCards, unfinished, shelves, cardsByShelf, marks, membershipLoaded, loaded.shelfId]);
+    ...(unsorted.length > 0 ? [{ id: LOOSE_ID, name: "Not sorted yet", icon: "inbox", cards: unsorted, count: unsorted.length }] : []),
+  ], [now, allCards, unfinished, unsorted, shelves, cardsByShelf, marks, membershipLoaded, loaded.shelfId]);
   const here = gallery.find((g) => g.id === deckId)!;
   const deckCards = here.cards;
   const inCounsel = !!shelf && loaded.shelfId === shelf.id;
@@ -887,6 +895,7 @@ const LibraryDeck: React.FC<{
     setFlying(true);
   };
   const openDeck = (id: string) => {
+    playSound("shelf-open");
     const cab = galleryRef.current?.cabinet(id);
     if (cab && canFly()) {
       takeOff.current = { seats: seatsOf(cab), cabinet: cab.getBoundingClientRect(), mark: cab.querySelector(".cc-case-mark")?.getBoundingClientRect() };
@@ -895,7 +904,8 @@ const LibraryDeck: React.FC<{
     goTo(id, true);
   };
   const closeDeck = () => {
-    if (flight.current) { if (flight.current.opening) flight.current.reverse(); return; }
+    if (flight.current) { if (flight.current.opening) { playSound("shelf-close"); flight.current.reverse(); } return; }
+    playSound("shelf-close");
     const cab = galleryRef.current?.cabinet(deckId);
     if (!cab || !canFly()) { goTo(deckId, false); requestAnimationFrame(() => galleryRef.current?.focus(deckId)); return; }
     const from = new Map<HTMLElement, DOMRect>();
@@ -937,8 +947,8 @@ const LibraryDeck: React.FC<{
 
   // One stable set of card actions, so a memoised tile does not re-render
   // (and close its open menu) every time this component does.
-  const latest = useRef({ handlers, toggleBookShelf, loadFocus });
-  latest.current = { handlers, toggleBookShelf, loadFocus };
+  const latest = useRef({ handlers, toggleBookShelf, loadFocus, cardById });
+  latest.current = { handlers, toggleBookShelf, loadFocus, cardById };
   const actions = useMemo<CardActions>(() => ({
     onInfo: setOpenId,
     onShelves: setShelvesFor,
@@ -958,6 +968,7 @@ const LibraryDeck: React.FC<{
   const toggleOn = useCallback((id: string) => {
     if (!openShelf) return;
     tick();
+    if (!latest.current.cardById.get(id)?.book.folderIds.includes(openShelf.id)) playSound("kept");
     latest.current.toggleBookShelf(id, openShelf.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf"));
   }, [openShelf]);
 
@@ -988,6 +999,7 @@ const LibraryDeck: React.FC<{
     try {
       const made = await createShelf(name);
       startAdding.current = made.id;
+      playSound("shelf-open");
       goTo(made.id, true);
       return true;
     } catch (e) {
@@ -1432,7 +1444,7 @@ const LibraryDeck: React.FC<{
               const mark = marks.get(s.id), on = shelvesBook.folderIds.includes(s.id);
               return (
                 <li key={s.id}>
-                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
+                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); if (!on) playSound("kept"); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
                     <span className="cc-deck-mark" style={mark ? { background: mark.color, color: mark.ink } : undefined} aria-hidden>
                       <span className="material-symbols-outlined">{mark?.glyph ?? "shelves"}</span>
                     </span>
@@ -1489,6 +1501,13 @@ const LibraryDeck: React.FC<{
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">Unfinished</span>
                     <span className="cc-deck-count">{unfinished.length}</span>
+                  </button>
+                )}
+                {unsorted.length > 0 && (
+                  <button type="button" className="cc-shelf-row" aria-current={deckId === LOOSE_ID || undefined} onClick={() => pickFromList(LOOSE_ID)}>
+                    <span className="cc-deck-mark" aria-hidden><span className="material-symbols-outlined text-accent">inbox</span></span>
+                    <span className="min-w-0 flex-1 truncate text-left">Not sorted yet</span>
+                    <span className="cc-deck-count">{unsorted.length}</span>
                   </button>
                 )}
               </li>

@@ -200,11 +200,9 @@ describe("Library wiring", () => {
     expect(LIBRARY).toContain("{dragOver && <VaultDropOverlay");
   });
 
-  it("offers the list as the only other view", () => {
-    expect(LIBRARY).toContain('type ViewMode = "cards" | "list";');
-    // A stored "list" is still honoured; anything else — the retired
-    // Showcase and Mind map included — lands on the cards.
-    expect(LIBRARY).toContain('return v === "list" ? v : "cards";');
+  it("shows the view switch outside every view, so none can hide it", () => {
+    expect(LIBRARY).toContain("{books.length > 0 && <LibraryViewSwitch");
+    expect(LIBRARY).not.toContain("simpleLibrary");
     expect(LIBRARY).not.toContain("LibraryShowcase");
     expect(LIBRARY).not.toContain("LibraryGraph");
   });

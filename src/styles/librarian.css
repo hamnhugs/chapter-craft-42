@@ -1,0 +1,12 @@
+/* The library's view switch and the librarian's line (docs/librarian). */
+.cc-view-switch { position: relative; order: 3; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; min-height: 46px; padding: 3px; border-radius: 0.85rem; background: hsl(var(--surface-container-high)); }
+.cc-view-switch > button { position: relative; min-width: 0; padding-inline: 0.2rem; border-radius: 0.65rem; font-size: 0.82rem; font-weight: 700; color: hsl(var(--on-surface-variant)); }
+.cc-view-switch > button[aria-checked="true"] { color: hsl(var(--accent-foreground)); }
+.cc-view-switch > button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.cc-view-thumb { position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / 3); border-radius: 0.65rem; background: hsl(var(--accent)); transform: translateX(calc(var(--at) * 100%)); transition: transform 220ms cubic-bezier(0.3, 0, 0.2, 1); }
+@media (min-width: 640px) { .cc-view-switch { order: 0; flex: none; width: 15rem; } }
+.cc-librarian-line { position: relative; display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding-inline: 0.75rem 0.25rem; overflow: hidden; border-radius: 0.85rem; font-size: 0.85rem; background: hsl(var(--surface-container-low)); }
+.cc-librarian-line button { min-height: 44px; padding-inline: 0.5rem; font-weight: 700; }
+.cc-librarian-bar { position: absolute; inset: auto 0 0; height: 2px; }
+.cc-librarian-bar > span { display: block; height: 100%; background: hsl(var(--accent)); transform-origin: 0 50%; transition: transform 300ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .cc-view-thumb, .cc-librarian-bar > span { transition: none; } }

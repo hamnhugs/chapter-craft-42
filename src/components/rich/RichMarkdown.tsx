@@ -1,6 +1,6 @@
 import React, { Suspense, createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { Token } from "./highlight";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { safeUrlTransform, safeMarkdownComponents } from "@/lib/markdownSafety";
@@ -268,23 +268,29 @@ export interface RichMarkdownProps {
   /** Given → task boxes can be ticked; called with the item's 1-based source line. */
   onToggleTask?: (line: number) => void;
   className?: string;
+  /** Chat's staged words (components/expression). Keep both stable: a new
+   *  array is a new parse. */
+  extraRehype?: Options["rehypePlugins"];
+  extraComponents?: Components;
 }
 
 /** A note, rendered. Memoised on its text: parsing runs only when the note changes. */
-export const RichMarkdown = React.memo(function RichMarkdown({ children, onToggleTask, className }: RichMarkdownProps) {
+export const RichMarkdown = React.memo(function RichMarkdown({ children, onToggleTask, className, extraRehype, extraComponents }: RichMarkdownProps) {
+  const parts = useMemo(() => (extraComponents ? { ...components, ...extraComponents } : components), [extraComponents]);
+  const rehype = useMemo(() => (extraRehype ? [...REHYPE, ...extraRehype] : REHYPE), [extraRehype]);
   const body = useMemo(
     () => (
       <ReactMarkdown
         urlTransform={safeUrlTransform}
-        components={components}
+        components={parts}
         remarkPlugins={REMARK}
-        rehypePlugins={REHYPE}
+        rehypePlugins={rehype}
         remarkRehypeOptions={{ footnoteLabel: "Footnotes", footnoteBackLabel: "Back to the text" }}
       >
         {children}
       </ReactMarkdown>
     ),
-    [children],
+    [children, parts, rehype],
   );
   return (
     <TaskCtx.Provider value={onToggleTask ?? null}>

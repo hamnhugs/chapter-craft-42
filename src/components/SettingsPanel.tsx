@@ -1,7 +1,8 @@
 import { trackAudio } from "@/lib/appAudio";
+import { expressionLevel, useExpressionLevel } from "@/lib/expression/store";
 import type { Patience } from "@/lib/turnEnd";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
-import { playSendSound } from "@/lib/sendSound";
+import { playSound, type Sound } from "@/lib/sounds";
 import { readVoiceLog } from "@/lib/voiceLog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_DOWNLOAD_URL, checkForAppUpdate, isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
@@ -51,6 +52,8 @@ import { LEAN_MODES, LEAN_MODE_INFO } from "@/lib/leanMode";
 import DeleteAccount from "@/components/DeleteAccount";
 import { validateNvidiaKey } from "@/lib/providers/nvidiaAdapter";
 import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/lib/figureModels";
+
+const HEAR: [Sound, string][] = [["open", "Your turn"], ["sent", "Sent"], ["working", "Working"], ["kept", "Saved"], ["trouble", "Did not work"], ["close", "Hands-free off"], ["shelf-open", "Shelf opens"]];
 
 // The Settings tab — every user preference in one place.
 //
@@ -138,7 +141,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
-  { s: "voice", label: "Sound when sent", anchor: "send-sound", k: "message sent noise chime beep mute earphones" },
+  { s: "voice", label: "Sounds", anchor: "sounds", k: "message sent noise chime beep mute earphones effects shelf click" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
   { s: "research", label: "Web search", anchor: "web-search", k: "tavily burplexity internet" },
   { s: "research", label: "Background quick search", anchor: "quick-search" },
@@ -154,6 +157,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "prompts", label: "Prompt library", anchor: "prompt-library", k: "presets system prompt" },
   { s: "prompts", label: "Older custom instructions", anchor: "legacy-prompt", k: "system prompt" },
   { s: "appearance", label: "Theme", anchor: "theme", k: "dark light colors" },
+  { s: "appearance", label: "Living bubbles", anchor: "living-bubbles", k: "animation emoji gif cartoon effects fonts stickers expression motion" },
   { s: "appearance", label: "Drift with the season", anchor: "seasonal", k: "hemisphere accent" },
   { s: "account", label: "Plan", anchor: "plan", k: "upgrade pro billing email" },
   { s: "account", label: "Developer API keys", anchor: "dev-keys", k: "bookworm api" },
@@ -285,6 +289,7 @@ const SettingsPanel: React.FC = () => {
     }
   };
   const { isPaid, plan } = usePlan();
+  const expression = useExpressionLevel();
   const { themeId, setThemeId, themes, season, seasonal, setSeasonal, hemispherePref, setHemispherePref, face, facePref, setFacePref } = useTheme();
   const living = themes.find((t) => t.id === themeId)?.living;
   const {
@@ -1321,14 +1326,23 @@ const SettingsPanel: React.FC = () => {
                     </select>
                   </Row>
                 )}
-                <Row id="send-sound" label="Sound when sent" description="A soft pop when your message goes, typed or spoken.">
+                <Row id="sounds" label="Sounds" description="Soft signals: your turn to talk, sent, still working, saved, and shelves opening and closing.">
                   <Switch
                     checked={sendSound}
-                    // Turning it on plays it, so you know what you chose.
-                    onCheckedChange={(on) => { voicePrefs.set("sendSound", on); if (on) playSendSound(); }}
-                    aria-label="Sound when sent"
+                    // Turning it on plays one, so you know what you chose.
+                    onCheckedChange={(on) => { voicePrefs.set("sendSound", on); if (on) playSound("open"); }}
+                    aria-label="Sounds"
                   />
                 </Row>
+                {sendSound && (
+                  <div className="flex flex-wrap gap-2 px-4 pb-4" role="group" aria-label="Hear the sounds">
+                    {HEAR.map(([kind, label]) => (
+                      <Button key={kind} variant="outline" size="sm" className="min-h-10" onClick={() => playSound(kind)}>
+                        <span className="material-symbols-outlined text-base mr-1" aria-hidden>volume_up</span>{label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <Row
                   id="hf-log"
                   label="Hands-free log"
@@ -1635,6 +1649,17 @@ const SettingsPanel: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              <Group title="Chat bubbles">
+                <Row
+                  id="living-bubbles"
+                  label="Living bubbles"
+                  description={expression === "full" ? "Bookworm's words move, the bubble changes shape, and some replies come with a little cartoon drawn for them." : expression === "calm" ? "The same colours, lettering and stickers, standing still." : "Plain bubbles."}
+                  more="Three small AI calls per reply, on the same key as your chat, choose the lettering, the bubble's mood and the cartoon. About a cent a reply on OpenRouter, two or three when there is a cartoon. They never touch the words of the answer, and free models skip them. Off means no extra calls. You can also just ask in Chat. Moving emoji: Google Noto Emoji, CC BY 4.0, modified. Old film clips: public domain, 1894 to 1907."
+                >
+                  <Choice ariaLabel="Living bubbles" value={expression} onChange={expressionLevel.set} options={[{ value: "full", label: "Full" }, { value: "calm", label: "Calm" }, { value: "off", label: "Off" }]} />
+                </Row>
+              </Group>
 
               {/* Seasonal drift is a modifier on whichever theme is chosen,
                   never a theme of its own — so it sits under the picker. */}

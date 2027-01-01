@@ -507,8 +507,10 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // And 2026-12-29: phone_screen opens the app itself; no buttons read out.
   // Re-captured 2027-01-01 (coverage): one gated line says what was read, heard
   // or talked about is recorded, and that `book_coverage` puts it right (+234).
-  const BASELINE_LENGTH = 31127;
-  const BASELINE_DIGEST = "c535b9a3";
+  // Re-captured 2027-01-01 (living bubbles): one line says the app stages the
+  // words after they are written, so no markup and no "I can't style text".
+  const BASELINE_LENGTH = 31530;
+  const BASELINE_DIGEST = "cbf52724";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

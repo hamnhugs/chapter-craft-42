@@ -39,6 +39,34 @@ const RPC = {
   admin_list_users: Array.from({ length: 6 }, (_, i) => ({ user_id: uuid(800 + i), id: uuid(800 + i), email: `a.very.long.reader.address.${i}@example-university.edu`, created_at: ago(i * 9), last_sign_in_at: ago(i), book_count: i, wiki_count: i, entry_count: i * 7, total_visits: 40 })),
 };
 
+const matching = (u) => (r) => [...u.searchParams].every(([k, v]) => {
+  if (!(k in r)) return true;
+  if (v === "is.null") return r[k] === null;
+  if (v === "not.is.null") return r[k] !== null;
+  if (v.startsWith("eq.")) return String(r[k]) === v.slice(3);
+  if (v.startsWith("in.(")) return v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")).includes(String(r[k]));
+  return true;
+});
+function write(tables, t, u, req) {
+  const body = req.postData ? JSON.parse(req.postData) : null;
+  const hit = matching(u);
+  let out = [];
+  if (req.method === "POST") {
+    const on = u.searchParams.get("on_conflict")?.split(",");
+    for (const r of [].concat(body)) {
+      const same = on && tables[t].find((x) => on.every((k) => x[k] === r[k]));
+      if (same) { if (!/ignore/.test(req.headers.Prefer ?? "")) Object.assign(same, r); continue; }
+      const row = { ...(t === "book_shelf_members" ? {} : { id: crypto.randomUUID() }), created_at: new Date().toISOString(), ...(t === "book_folders" ? { sort_index: 0 } : {}), ...r };
+      tables[t].push(row); out.push(row);
+    }
+  } else if (req.method === "PATCH") { out = tables[t].filter(hit); out.forEach((r) => Object.assign(r, body)); }
+  else if (req.method === "DELETE") {
+    out = tables[t].filter(hit); tables[t] = tables[t].filter((r) => !out.includes(r));
+    if (t === "book_folders") tables.book_shelf_members = tables.book_shelf_members.filter((m) => !out.some((s) => s.id === m.folder_id));
+  }
+  return [200, /vnd\.pgrst\.object/.test(req.headers.Accept ?? "") ? out[0] : out];
+}
+
 export function answer(url, req, opts) {
   const u = new URL(url);
   const p = u.pathname;
@@ -48,8 +76,17 @@ export function answer(url, req, opts) {
   if (p.startsWith("/rest/v1/rpc/")) return [200, RPC[p.split("/").pop()] ?? []];
   if (p.startsWith("/rest/v1/")) {
     const t = p.split("/").pop();
-    let rows = (t === "announcements" && opts.welcome ? announcements : MIN[t]) ?? [];
-    if (t === "books" && u.searchParams.get("deleted_at")?.startsWith("not")) rows = books.slice(0, 4).map((b) => ({ ...b, deleted_at: ago(2) }));
+    // `opts.tables`: tables of the caller's own that remember what is written.
+    if (opts.tables) {
+      // Dropped by migration 20260903220523; the real database refuses it too.
+      if (t === "books" && /\bfolder_id\b/.test(u.searchParams.get("select") ?? "")) return [400, { code: "42703", message: "column books.folder_id does not exist" }];
+      if (!(t in opts.tables) && opts.missing?.includes(t)) return [404, { code: "PGRST205", message: "no such table" }];
+      const mine = opts.tables[t];
+      if (req.method !== "GET" && opts.refuse?.(t, req.method)) return [503, { code: "XX000", message: "refused" }];
+      if (mine && req.method !== "GET" && req.method !== "HEAD") return write(opts.tables, t, u, req);
+    }
+    let rows = opts.tables?.[t] ? opts.tables[t].filter(matching(u)) : (t === "announcements" && opts.welcome ? announcements : MIN[t]) ?? [];
+    if (!opts.tables && t === "books" && u.searchParams.get("deleted_at")?.startsWith("not")) rows = books.slice(0, 4).map((b) => ({ ...b, deleted_at: ago(2) }));
     for (const [k, v] of u.searchParams) if (v.startsWith("eq.") && rows[0] && k in rows[0]) rows = rows.filter((r) => String(r[k]) === v.slice(3));
     const by = /^created_at\.(asc|desc)/.exec(u.searchParams.get("order") ?? "");
     if (by) rows = [...rows].sort((a, b) => (by[1] === "asc" ? 1 : -1) * (Date.parse(a.created_at) - Date.parse(b.created_at)));
@@ -104,7 +141,7 @@ async function connect(port, origin, opts) {
   const { targetId } = await ask("Target.createTarget", { url: "about:blank", browserContextId, width: 1440, height: 900, newWindow: true });
   const ws = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await new Promise((r) => (ws.onopen = r));
-  let id = 0; const pending = new Map(); const errors = [];
+  let id = 0; const pending = new Map(); const errors = [], heard = {};
   const send = (method, params = {}) => new Promise((res) => {
     const i = ++id;
     const t = setTimeout(() => { pending.delete(i); res({ error: { message: `${method} timed out` } }); }, 15000);
@@ -115,6 +152,7 @@ async function connect(port, origin, opts) {
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id) { pending.get(d.id)?.(d); pending.delete(d.id); return; }
+    for (const fn of heard[d.method] ?? []) fn(d.params);
     if (d.method === "Runtime.exceptionThrown") errors.push((d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text).slice(0, 200));
     if (d.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: false });
     if (d.method === "Fetch.requestPaused") {
@@ -139,7 +177,7 @@ async function connect(port, origin, opts) {
   await send("Page.addScriptToEvaluateOnNewDocument", { source: seed });
   const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? "eval failed"); return r.result?.result?.value; };
   return {
-    send, ev, errors,
+    send, ev, errors, on: (method, fn) => { (heard[method] ??= []).push(fn); },
     size: async (w, h, touch = false) => { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: touch }); await send("Emulation.setTouchEmulationEnabled", { enabled: touch }); },
     goto: async (hash) => { await send("Page.navigate", { url: "about:blank" }); await send("Page.navigate", { url: `${origin}/${hash}` }); for (let i = 0; i < 80; i++) { await sleep(100); if (await ev(`document.readyState === "complete" && !!document.querySelector("#root button, #root form, [role=dialog]")`).catch(() => false)) break; } await ev(`Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]).then(() => 1)`).catch(() => {}); await sleep(200); },
     until: async (expr, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(expr).catch(() => false)) return true; await sleep(60); } return false; },
