@@ -59,6 +59,12 @@ describe("when the second voice speaks", () => {
     await tick(5000); expect(h.spoken).toHaveLength(1); // not chatty
     await tick(4000); expect(texts()[1]).toBe("I'm reading the book now.");
   });
+  it("does not leave a request that is no question waiting much longer", async () => {
+    await say("in Walden tell me about the bean field");
+    for (let i = 0; i < 50 && !sent().length; i++) await tick(100);
+    await tick(2500);
+    expect(texts()).toEqual(["Okay, I'm looking now."]);
+  });
   it("a quick answer is the only thing said", async () => {
     await say(Q); await tick(2500); // sent a moment ago
     await act(async () => h.reply("He says goodbye.")); await tick(3000);

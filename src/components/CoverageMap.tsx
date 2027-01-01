@@ -71,7 +71,7 @@ const CoverageMap: React.FC<{ book: BookDocument; onOpen: (page: number) => void
                 aria-label={ch.state === "read" ? `Mark ${ch.name} as not read` : `Mark ${ch.name} as read`}
                 className="min-h-10 shrink-0 rounded-lg px-2 text-xs font-medium text-accent hover:bg-accent/10"
               >
-                {ch.state === "read" ? "Not read" : "Mark read"}
+                {ch.state === "read" ? "Mark unread" : "Mark read"}
               </button>
             </li>
           ))}

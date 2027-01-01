@@ -142,6 +142,7 @@ const HELD_MAX_MS = 5 * 60_000;   // half a sentence kept longer than this is no
 // before then shortens them (arXiv 2507.22352). A finished question is answered
 // to sooner; one that may go on gets the whole carry-on window first.
 const COMPANY_FIRST_MS = 1600;
+const COMPANY_UNSURE_MS = 2200;    // most requests: what follows is still heard once the line is over
 const COMPANY_CALL_MS = 500;      // a turn taken back at once costs no extra call
 const COMPANY_GAPS_MS = [9000, 12_000, 16_000, 22_000, 30_000]; // quiet before each update: further apart, as too much chatter is worse than none
 const SILENCE_STOP_MS = 5 * 60_000; // hands-free ends itself after this much total quiet
@@ -654,7 +655,8 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       };
       void (async () => {
         const began = Date.now();
-        const sayAt = guessTurn(text) === "done" ? COMPANY_FIRST_MS : CARRY_ON_MS + 200;
+        const ending = guessTurn(text);
+        const sayAt = ending === "done" ? COMPANY_FIRST_MS : ending === "unsure" ? COMPANY_UNSURE_MS : CARRY_ON_MS + 200;
         let opener: string | null = null, asked = false, opened = false, lines = 0;
         while (mineNow() && !co.over) {
           await new Promise((r) => window.setTimeout(r, 200));
