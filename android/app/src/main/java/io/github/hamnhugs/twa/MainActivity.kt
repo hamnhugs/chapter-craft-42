@@ -115,6 +115,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Updater.appClosed(this)
         WebHost.detach(this)
         VoiceHub.sync(this)
         super.onDestroy()
