@@ -717,12 +717,18 @@ describe("the voice tap cannot silence the app", () => {
   it("connects the destination before it builds anything that can throw", () => {
     // createMediaElementSource REROUTES the element. If this order is inverted,
     // a failure anywhere after it leaves Chat permanently mute.
-    const src = TAP.indexOf("createMediaElementSource");
-    const dest = TAP.indexOf("source.connect(ctx.destination)");
+    // The way to the speakers (gain → destination) is built first, in
+    // graph(), before any element is rerouted; the element's source then
+    // connects to it on the very next line, with nothing in between.
+    const dest = TAP.indexOf("g.connect(ctx.destination)");
     const analyser = TAP.indexOf("createAnalyser");
-    expect(src).toBeGreaterThan(-1);
-    expect(dest).toBeGreaterThan(src);
+    const src = TAP.indexOf("createMediaElementSource(el)");
+    expect(dest).toBeGreaterThan(-1);
     expect(analyser).toBeGreaterThan(dest);
+    expect(src).toBeGreaterThan(analyser);
+    const after = TAP.slice(src, src + 400);
+    expect(after).toMatch(/createMediaElementSource\(el\);\s*routed\.add\(el\);[\s\S]*?source\.connect\(g\.input\)/);
+    expect(after.slice(0, after.indexOf("source.connect"))).not.toMatch(/create(Gain|Analyser)/);
   });
 
   it("never routes the same element twice", () => {

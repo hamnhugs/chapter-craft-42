@@ -277,6 +277,8 @@ object WebHost {
                     "assistant" to AssistantService.active,
                     "phone" to JSONArray(PhoneActions.ACTIONS), "recognition" to "moonshine-tiny",
                     "programs" to FULL, "updates" to FULL, "store" to !FULL,
+                    // This app says "barge" when someone talks over the reply.
+                    "barge" to true,
                     "screen" to JSONObject().put("on", ScreenHands.instance != null).takeIf { FULL },
                 )
                 Schedules.tell(again = true)
