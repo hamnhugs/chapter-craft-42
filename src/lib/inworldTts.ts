@@ -13,6 +13,17 @@ const ANON_KEY =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt0emF5c2RrZGtvY3FoZXd3dG5uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE3MDc5NTMsImV4cCI6MjA4NzI4Mzk1M30.Kql1cXJFJ1Me2XKQj0Jkf1G-iKHiUbc0GB_24NOfsP0";
 
+/** Wake the voice's server function and open its connection before the first
+ *  sentence needs it: a cold function start and a fresh TLS handshake used to
+ *  land on the first spoken reply of a session. A CORS preflight does it
+ *  without calling Inworld or costing anything. Best effort. */
+let warmedAt = 0;
+export function warmSpeech(): void {
+  if (Date.now() - warmedAt < 60_000) return;
+  warmedAt = Date.now();
+  try { void fetch(FUNCTIONS_BASE, { method: "OPTIONS" }).catch(() => { /* still works cold */ }); } catch { /* no-op */ }
+}
+
 async function authHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const jwt = data.session?.access_token;

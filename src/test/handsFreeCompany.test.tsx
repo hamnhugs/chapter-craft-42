@@ -46,7 +46,8 @@ beforeEach(async () => {
   await act(async () => hf.start()); await tick(50);
 });
 afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.useRealTimers(); });
-const ask = async (q = Q) => { await say(q); await tick(2500); expect(sent()).toHaveLength(1); };
+// Quick pauses are always on: a finished question is sent after about a second.
+const ask = async (q = Q) => { await say(q); await tick(1000); expect(sent()).toHaveLength(1); };
 
 describe("when the second voice speaks", () => {
   it("speaks within a couple of seconds, then listens, then says what is happening", async () => {
@@ -74,7 +75,7 @@ describe("when the second voice speaks", () => {
     expect(texts()).toEqual(["Okay, I'm looking now."]);
   });
   it("a quick answer is the only thing said", async () => {
-    await say(Q); await tick(2500); // sent a moment ago
+    await say(Q); await tick(1000); // sent a moment ago
     await act(async () => h.reply("He says goodbye.")); await tick(3000);
     expect(texts().at(-1)).toBe("He says goodbye.");
     expect(texts().length).toBeLessThanOrEqual(2);

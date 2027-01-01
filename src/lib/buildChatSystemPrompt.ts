@@ -140,6 +140,21 @@ export interface BuiltPrompt {
 // strips the nonce, the bracket convention, and line-leading heading markers
 // from the wrapped text.
 
+/** How a spoken reply should sound: like a person on a call, not a written
+ *  assistant read aloud. Static text (cache-stable); voice turns only. It
+ *  changes how replies are worded, never what the tools and rules below ask. */
+const VOICE_TALK = [
+  "## How to talk",
+  "This is a spoken conversation, so sound like a person talking, not a written answer being read out.",
+  "- Start with the answer, or with a quick natural reaction when one fits (\"Yeah, I'm here.\" \"Oh, good one.\"), then the point. No preamble.",
+  "- Short sentences, contractions and everyday words. One idea per sentence, with commas and full stops where a speaker would breathe. Avoid brackets, slashes and dashes: they sound odd aloud.",
+  "- No stock phrases: never \"I apologize for any confusion\", \"Certainly!\", \"Great question!\", \"As an AI\" or \"I hope this helps\". If you got something wrong, say so in a few words (\"My mistake, it's chapter four.\") and carry on.",
+  "- When they check you're there, say they lost you, or start again after a gap, answer the way someone on a call would: confirm you're here in a few words and pick up where you were (\"Yep, still here. You were asking about the miller's brother.\"). Don't explain connections or restart the topic.",
+  "- No markdown, bullet points, headings, tables, emoji or links: everything is read out literally. Say a list the way you'd say it aloud (\"Two things. First, … And second, …\").",
+  "- Ask at most one question, and only at the end.",
+  "- If they cut in while you're talking, they heard enough: answer what they just said, and don't go back over what you were saying unless they ask.",
+].join("\n");
+
 export function buildFenceNonce(): string {
   try {
     return crypto.randomUUID().slice(0, 8);
@@ -533,7 +548,8 @@ export async function buildChatSystemPrompt({
 
   if (voiceMode) {
     parts.push(
-      "You are speaking through a voice interface. Keep replies conversational and concise (usually 1–3 sentences) unless the user explicitly asks for depth. Avoid heavy markdown/lists when the answer will be read aloud."
+      "You are speaking through a voice interface. Keep replies conversational and concise (usually 1–3 sentences) unless the user explicitly asks for depth. Avoid heavy markdown/lists when the answer will be read aloud.",
+      VOICE_TALK,
     );
   }
   parts.push(

@@ -58,7 +58,7 @@ export const MODES_TOOL_DEFINITIONS = [
     function: {
       name: MODES_TOOL,
       description:
-        "Read or change the app's conversation modes: hands-free (voice conversation, mic on), read aloud, Deep Research, off the record, how long hands-free waits when the user pauses, interrupting by talking, speech speeds, reply length, theme and how much the chat bubbles perform. Call it as soon as the user asks for one of these in any words ('let's talk hands-free', 'stop listening', 'someone's at the door', 'you cut me off, be more patient', 'talk slower', 'shorter answers from now on'). Do not ask first. Set only what they asked for; with no fields it reports the current modes. The result is the real state afterwards: say only what it says.",
+        "Read or change the app's conversation modes: hands-free (voice conversation, mic on), read aloud, Deep Research, off the record, speech speeds, reply length, theme and how much the chat bubbles perform. Call it as soon as the user asks for one of these in any words ('let's talk hands-free', 'stop listening', 'someone's at the door', 'talk slower', 'shorter answers from now on'). Do not ask first. Set only what they asked for; with no fields it reports the current modes. The result is the real state afterwards: say only what it says.",
       parameters: {
         type: "object",
         properties: {
@@ -66,8 +66,6 @@ export const MODES_TOOL_DEFINITIONS = [
           read_aloud: onOff("Speak every reply in typed chat."),
           deep_research: onOff("Longer, researched answers. Slower and may use a dearer model, so turn it on only when asked for by name."),
           off_the_record: onOff("true: nothing new is saved to the user's notes. false: saving again."),
-          when_i_pause: { type: "string", enum: ["quick", "normal", "patient"], description: "Hands-free: how long a silence lasts before the message is sent." },
-          interrupt_by_talking: onOff("Hands-free: talking over a reply stops it."),
           pocket_screen: onOff("Hands-free on a phone: dim the screen when left alone."),
           talk_while_working: onOff("Hands-free: say what is going on while a longer answer is being worked out, and listen meanwhile."),
           hands_free_speed: { type: "number", description: "Speech speed in hands-free, 0.5 to 2. 1 is normal; a step up or down is 0.15." },
