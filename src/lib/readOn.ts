@@ -23,10 +23,10 @@ const ON = [
   new RegExp(`^(?:pick up|start|continue|resume|go back to|carry on)(?: ${BOOK})?(?: from)? ${LEFT_OFF}(?: in ${BOOK})?$`),
   /^read on$/, /^read to$/, /^read$/,
 ];
-const NAMED = /^(?:continue reading|keep reading|go back to reading|resume reading|carry on reading|carry on with|continue|resume|read me|read) (.{3,80})$/;
+const NAMED = /^(?:(?:(?:go|get|take me) )?back to|continue reading|keep reading|go back to reading|resume reading|carry on reading|carry on with|continue|resume|read me|read) (.{3,80})$/;
 
 const titleKeys = (title: string): string[] => {
-  const whole = plain(title), short = plain(title.split(/[:([]| [-–—] /)[0]);
+  const whole = plain(title), short = plain(title.split(/[:;([]| [-–—] /)[0]);
   return [...new Set([whole, short].flatMap((k) => [k, k.replace(/^(?:the|a|an) /, "")]))].filter((k) => k.length >= 3);
 };
 

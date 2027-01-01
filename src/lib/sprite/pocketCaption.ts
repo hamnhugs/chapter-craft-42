@@ -39,6 +39,8 @@ export interface CaptionSignals {
   state: string;
   /** Live partial transcript of what the user is saying. */
   interim: string;
+  /** What the second voice is saying while the answer is worked out. */
+  saying?: string | null;
   /** The newest assistant message, raw, and its id. */
   assistantText: string | null;
   assistantId: string | null;
@@ -85,7 +87,8 @@ const cut = (t: string) => {
 export function resolvePocketCaption(s: CaptionSignals): PocketCaption | null {
   if (!s.handsFreeActive) return null;
 
-  if (s.state === "listening" && s.interim.trim()) {
+  if (s.saying?.trim()) return { id: `saying-${s.saying}`, text: cut(s.saying), from: "assistant" };
+  if ((s.state === "listening" || s.state === "thinking") && s.interim.trim()) {
     return { id: "interim", text: cut(s.interim), from: "user" };
   }
   if (s.state === "thinking" && s.lastUserText?.trim()) {

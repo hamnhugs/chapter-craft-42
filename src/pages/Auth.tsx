@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { socialApp } from "@/lib/socialApp";
 import { isNativeShell, nativeSignInWithGoogle } from "@/lib/nativeShell";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
@@ -114,6 +115,8 @@ const Auth: React.FC = () => {
     setLoading(false);
   };
 
+  const insideApp = isNativeShell ? null : socialApp(navigator.userAgent);
+
   const handleGoogleSignIn = async () => {
     if (isNativeShell) {
       // Google refuses sign-in inside an app WebView: the BookWorm app runs it
@@ -157,7 +160,7 @@ const Auth: React.FC = () => {
           <div className="flex flex-col gap-1">
             <h1 className="font-headline font-bold text-4xl tracking-tight text-primary">Bookworm Studio</h1>
             <p className="text-on-surface-variant">
-              {view === "up" ? "Make your free account." : view === "forgot" ? "We will email you a link to choose a new password." : "Talk to your book, hands free."}
+              {view === "up" ? "Make a free account, then add your books." : view === "forgot" ? "We will email you a link to choose a new password." : "Your books kept your place."}
             </p>
           </div>
         </header>
@@ -215,7 +218,11 @@ const Auth: React.FC = () => {
               {loading ? "One moment…" : isLogin ? "Sign in" : view === "up" ? "Create account" : "Send me the link"}
             </button>
 
-            <div className="relative py-2">
+            {insideApp ? (
+              <p className="text-sm text-on-surface-variant">
+                Google sign-in doesn’t open inside {insideApp}. Use your email here, or open bookwormstudio.com in your browser.
+              </p>
+            ) : <><div className="relative py-2">
               <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-outline-variant/20" /></div>
               <div className="relative flex justify-center text-xs uppercase tracking-[0.2em]">
                 <span className="bg-surface-container px-4 text-on-surface-variant">Or continue with</span>
@@ -238,7 +245,7 @@ const Auth: React.FC = () => {
                 </svg>
               )}
               {googleLoading ? "Opening Google…" : "Continue with Google"}
-            </button>
+            </button></>}
           </form>
         </section>
         <nav aria-label="About" className="flex flex-wrap justify-center gap-x-6 text-sm text-on-surface-variant">

@@ -1,5 +1,5 @@
 /* The plain pages: privacy, contact, delete your account. */
-@font-face { font-family: "Front Head"; src: url("fonts/bricolage-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Front Head"; src: url("fonts/bricolage-800.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 0 1.25rem 4rem; background: #0d0b26; color: #f4f0ff; font: 400 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header, main { max-width: 42rem; margin-inline: auto; }

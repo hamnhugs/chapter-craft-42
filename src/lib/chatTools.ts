@@ -1,5 +1,7 @@
 import { dayKey, readingLog } from "@/lib/readingLog";
 import { bookUse, timeSpent, worthAsking } from "@/lib/bookUse";
+import { coverage } from "@/lib/coverage/store";
+import { coverageLines, pagesFor, pagesText } from "@/lib/coverage/tell";
 import { loadLastPage } from "@/hooks/useReaderPrefs";
 import { supabase } from "@/integrations/supabase/client";
 import { tavilySearch } from "@/lib/tavilySearch";
@@ -846,6 +848,24 @@ export const CHAT_TOOL_DEFINITIONS = [
           books: { type: "array", items: { type: "string" }, description: "Book ids or exact titles. Omit for the whole library." },
           show: { type: "string", enum: ["all", "opened", "unopened", "quiet", "unused"], description: "Default all. quiet = opened once, but not used for 60 days or more." },
           limit: { type: "number", description: "Most books to return (default 40, max 80)." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "book_coverage",
+      description:
+        "Which pages and chapters of a book the user has covered, recorded page by page: read, listened to, or only talked about in Chat. action show answers 'what haven't I read', 'where did I stop', 'which chapters are left'. mark_read when they say they have already read something ('I finished chapter 3', 'I read up to page 90 on paper'); mark_not_read when they say they have not, or want to start over. Do as they say without asking first, then tell them what is recorded now.",
+      parameters: {
+        type: "object",
+        properties: {
+          book: { type: "string", description: "Book id or exact title. Omit for the book being discussed." },
+          action: { type: "string", enum: ["show", "mark_read", "mark_not_read"], description: "Default show." },
+          chapters: { type: "array", items: { type: "string" }, description: "For the mark actions: chapter ids or exact names." },
+          pages: { type: "array", items: { type: "string" }, description: "For the mark actions: pages of the file, like '12' or '1-90'." },
+          whole_book: { type: "boolean", description: "For the mark actions: all of it." },
         },
       },
     },
@@ -4004,6 +4024,38 @@ export async function executeChatTool(
               + (readingLog.storage === "account" ? "" : " These numbers are from this device only."),
           },
           event: { name, summary: `Looked up reading activity for ${rows.length} book(s)`, ok: true },
+        };
+      }
+      case "book_coverage": {
+        const bcBooks = deps.getBooks?.() ?? deps.books;
+        const focus = args.book ? null : focusBookId(bcBooks, bookContextStore.get(), deps.getActiveBookId?.() ?? deps.activeBookId);
+        const found = args.book ? resolveBookRef(deps, args.book) : { book: bcBooks.find((b) => b.id === focus) };
+        if (!("book" in found) || !found.book) {
+          return { result: { error: "error" in found ? found.error : "No book is being discussed. Pass book." }, event: { name, summary: "No book to look up", ok: false } };
+        }
+        const book = found.book;
+        const action = String(args.action ?? "show");
+        const bcNonce = fenceNonce();
+        const clean = (s: string) => sanitizeInline(s || "Untitled", bcNonce, 100);
+        await Promise.race([coverage.sync(), new Promise((r) => setTimeout(r, 3000))]);
+        if (action === "show") {
+          return { result: { record: coverageLines(book, clean) }, event: { name, summary: `Looked up what you've covered of "${clean(book.title)}"`, ok: true } };
+        }
+        if (action !== "mark_read" && action !== "mark_not_read") {
+          return { result: { error: "action must be show, mark_read or mark_not_read" }, event: { name, summary: "Nothing was changed", ok: false } };
+        }
+        const { pages, missing } = pagesFor(book, args);
+        if (pages.length === 0) {
+          return {
+            result: { error: "Nothing matched. Say which chapters, pages or whole_book.", not_found: missing, chapters: book.chapters.slice(0, 40).map((c) => ({ id: c.id, name: clean(c.name) })) },
+            event: { name, summary: "Nothing was marked", ok: false },
+          };
+        }
+        if (action === "mark_read") coverage.add(book.id, "told", pages);
+        else coverage.forget(book.id, pages);
+        return {
+          result: { changed: pagesText(pages), record_now: coverageLines(book, clean), ...(missing.length ? { not_found: missing } : {}) },
+          event: { name, summary: `Marked ${pagesText(pages)} of "${clean(book.title)}" as ${action === "mark_read" ? "read" : "not read"}`, ok: true },
         };
       }
       case "restore_book": {

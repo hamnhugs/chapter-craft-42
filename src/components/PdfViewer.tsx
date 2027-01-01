@@ -158,11 +158,21 @@ const PdfViewer: React.FC = () => {
   const phone = useMediaQuery(PHONE_QUERY);
   const { focused, enter: enterFocus, exit: exitFocus, toggle: toggleFocus } = useReaderFocus();
   useWakeLock(focused || readStatus === "playing");
+  /** A page's words, for the worm and the reading record, once the document is in hand. */
+  const wormPageText = useMemo(() => {
+    if (!isPdfBook || !numPages) return null;
+    return async (n: number) => {
+      const doc = pdfRef.current?.pdf;
+      if (!doc) return "";
+      return pdfItemsText((await (await doc.getPage(n)).getTextContent()).items);
+    };
+  }, [isPdfBook, numPages, activeBookId]);
   useReadingTimer({
     bookId: activeBookId,
     ready: isHtmlBook ? !!htmlContent : numPages > 0,
     page: isHtmlBook ? null : currentPage,
     listening: readStatus === "playing",
+    pageText: wormPageText,
     frame: iframeRef,
     frameVersion: textVersion,
   });
@@ -577,15 +587,6 @@ const PdfViewer: React.FC = () => {
     return () => { live = false; };
   }, [currentPage, numPages]);
 
-  /** For the worm: the open page's words, once the document is in hand. */
-  const wormPageText = useMemo(() => {
-    if (!isPdfBook || !numPages) return null;
-    return async (n: number) => {
-      const doc = pdfRef.current?.pdf;
-      if (!doc) return "";
-      return pdfItemsText((await (await doc.getPage(n)).getTextContent()).items);
-    };
-  }, [isPdfBook, numPages, activeBookId]);
   /** The words a wormhole starts from, lit without moving the page. */
   const showWormWords = useCallback((quote: string | null) => {
     setGlow((g) => {

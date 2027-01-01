@@ -7,13 +7,20 @@ import http from "node:http";
 import path from "node:path";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.HOME}/Work/program-launchpad/`)("playwright-core");
-const OUT = process.argv[2] || "/tmp/front-door-shots", DIST = path.resolve("dist");
+const OUT = process.argv[2] || "/tmp/front-door-shots", DIST = path.resolve(process.env.DIST || "dist");
 fs.mkdirSync(OUT, { recursive: true });
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
 const server = http.createServer((q, r) => {
   const f = path.join(DIST, path.normalize(decodeURIComponent(new URL(q.url, "http://x").pathname)));
   const file = f.startsWith(DIST) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.join(DIST, "index.html");
-  r.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+  // Jumping into a recording asks for a part of the file, as on the real host.
+  const part = /^bytes=(\d+)-(\d*)/.exec(q.headers.range ?? "");
+  if (part) {
+    const size = fs.statSync(file).size, from = Number(part[1]), to = part[2] ? Number(part[2]) : size - 1;
+    r.writeHead(206, { "content-type": TYPES[path.extname(file)], "content-range": `bytes ${from}-${to}/${size}`, "content-length": to - from + 1, "accept-ranges": "bytes" });
+    return fs.createReadStream(file, { start: from, end: to }).pipe(r);
+  }
+  r.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "accept-ranges": "bytes" });
   fs.createReadStream(file).pipe(r);
 }).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -69,6 +76,8 @@ async function visit({ signedIn = false, size = [956, 506], net = {}, reduced = 
     if (q.method() === "PATCH") for (const x of table) Object.assign(x, body);
     return send(200, one ? table[0] ?? {} : table);
   });
+  // FONTS=0 when Google Fonts can't be reached: every page load would wait for it.
+  if (process.env.FONTS === "0") await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   const page = await ctx.newPage();
   const errors = [], loaded = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -78,7 +87,8 @@ async function visit({ signedIn = false, size = [956, 506], net = {}, reduced = 
   return { ctx, page, net, errors, loaded };
 }
 const shot = (page, name, full = false) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
-const scrollsSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+// The front page clips what sticks out, so its parts are measured too.
+const scrollsSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || [...document.querySelectorAll("#front :is(.fd-leaf, .fd-leaf *, .fd-stage *, h1, .fd-cta)")].some((e) => !e.closest("svg, .fd-hole") && e.getBoundingClientRect().right > innerWidth + 1));
 
 const jobs = {
   async stranger() {
@@ -90,15 +100,15 @@ const jobs = {
       if (n === "phone" || n === "desk") await shot(v.page, `front-${n}-full`, true);
       check(`front ${n}: nothing spills sideways`, !(await scrollsSideways(v.page)));
       const cta = await v.page.locator("#front .fd-cta").first().boundingBox();
-      check(`front ${n}: Start free is on the first screen`, cta && cta.y + cta.height <= size[1], JSON.stringify(cta));
+      check(`front ${n}: the way in is on the first screen`, cta && cta.y + cta.height <= size[1], JSON.stringify(cta));
       if (n === "wide") {
         check("a stranger downloads only the small entry", v.loaded.filter((f) => f.endsWith(".js")).length <= 2, v.loaded.join(" "));
-        await v.page.getByRole("button", { name: "How did the crow" }).click();
-        check("the sample answers and turns the page", (await v.page.locator("#fd-answer").textContent()).includes("small stones") && (await v.page.locator("#fd-num").textContent()) === "2");
+        await v.page.getByLabel("Tell this page what to do").first().fill("does it cost money"); await v.page.keyboard.press("Enter"); await v.page.locator("#fd-reply").waitFor();
+        check("it answers, and lights the words on the right page", (await v.page.locator("#fd-answer").textContent()).includes("page 5") && (await v.page.locator("#p5 .fd-lit").count()) === 1);
         await shot(v.page, "front-asked");
-        await v.page.getByRole("link", { name: "Start free" }).first().click();
+        await v.page.getByRole("link", { name: "Add your book" }).first().click();
         await v.page.getByRole("button", { name: "Create account" }).waitFor();
-        check("Start free lands on making an account", !(await v.page.locator("#front").isVisible()));
+        check("Add your book lands on making an account", !(await v.page.locator("#front").isVisible()));
         await v.page.waitForTimeout(500); await shot(v.page, "auth-new");
         await v.page.goBack(); await v.page.locator("#front h1").waitFor();
         check("Back returns to the front page", await v.page.locator("#front h1").isVisible());
@@ -106,6 +116,121 @@ const jobs = {
       check(`front ${n}: no errors`, !v.errors.length, v.errors.join(" | "));
       await v.ctx.close();
     }
+  },
+  // Five books by voice: each keeps its place, two disagree, and that is saved.
+  async desk() {
+    for (const [n, size] of [["wide", [956, 506]], ["phone", [390, 844]], ["small", [320, 568]], ["desk", [1440, 900]]]) {
+      const v = await visit({ size });
+      await v.ctx.addInitScript(() => {
+        window.__said = [];
+        const speech = { cancel() { clearInterval(this.t); }, speak(u) { window.__said.push(u.text); const ws = [...u.text.matchAll(/\S+/g)]; let i = 0; setTimeout(() => { u.onstart?.(); this.t = setInterval(() => { if (i < ws.length) u.onboundary?.({ name: "word", charIndex: ws[i++].index }); else { clearInterval(this.t); u.onend?.(); } }, 40); }, 10); } };
+        window.Audio = function () { return { play: () => Promise.reject(new Error("no")), pause() {} }; }; // the device's voice
+        Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+        window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+      });
+      await v.page.goto(ORIGIN + "/");
+      const say = (t) => v.page.getByRole("link", { name: t }).click(), now = () => v.page.locator("[data-open] .fd-now").first().textContent();
+      await say("Save that"); check(`desk ${n}: nothing to save before an answer`, /Nothing to save/.test(await v.page.locator("#fd-hi").textContent()) && await v.page.locator("#fd-slip").isHidden());
+      await say("Back to Walden"); await v.page.waitForTimeout(520); await shot(v.page, `desk-${n}-reading`);
+      await v.page.locator('[data-book="war"] button').click(); await v.page.waitForTimeout(150);
+      await v.page.evaluate(() => { window.__said.length = 0; });
+      await say("Back to Walden"); await v.page.waitForTimeout(60);
+      const back = await v.page.evaluate(() => window.__said[0]);
+      check(`desk ${n}: it goes on from the word it was stopped at`, !!back && !back.startsWith("I find") && (await v.page.locator("#fd-hi").textContent()).includes("where you stopped"), back);
+      await say("Who disagrees"); await v.page.waitForTimeout(350);
+      check(`desk ${n}: two books open`, (await v.page.locator(".fd-vol[data-open]").count()) === 2);
+      await say("Save that"); await v.page.waitForTimeout(350); await shot(v.page, `desk-${n}-saved`);
+      check(`desk ${n}: saved, and fits`, await v.page.locator("#fd-slip").isVisible() && !(await scrollsSideways(v.page)));
+      check(`desk ${n}: no errors`, !v.errors.length, v.errors.join(" | "));
+      await v.ctx.close();
+    }
+  },
+  // The recordings: is the lit word the one being heard? Measured on every frame.
+  async recorded() {
+    if (!fs.existsSync(path.join(DIST, "voice"))) return console.log("--   no recordings in this build");
+    const watch = async (slow) => {
+      const v = await visit({ size: [390, 844] });
+      await v.ctx.addInitScript(() => {
+        const A = window.Audio; window.Audio = function () { return (window.__player = new A()); };
+        window.__spoke = 0; if (window.speechSynthesis) speechSynthesis.speak = (u) => { window.__spoke++; setTimeout(() => u.onend?.(), 50); };
+        window.__log = []; const f = () => { const p = window.__player, w = [...document.querySelectorAll("[data-open] .fd-w")], n = w.findIndex((x) => x.classList.contains("fd-now")); if (p && !p.paused && !p.seeking && n >= 0) window.__log.push([p.currentTime, n, p.src]); requestAnimationFrame(f); }; f();
+      });
+      if (slow) await v.ctx.route(/voice\//, async (r) => { await new Promise((ok) => setTimeout(ok, 1200)); await r.continue(); });
+      await v.page.goto(ORIGIN + "/");
+      return v;
+    };
+    const off = (log) => { const first = new Map(); for (const [t, n] of log) if (!first.has(n)) first.set(n, t); return first; };
+    for (const slow of [false, true]) {
+      const v = await watch(slow), name = slow ? "recorded, slow network" : "recorded";
+      await v.page.getByRole("link", { name: "Back to Walden" }).click();
+      await v.page.waitForFunction(() => window.__log.at(-1)?.[1] >= 9, null, { timeout: 15000 });
+      const { log, file } = await v.page.evaluate(() => ({ log: window.__log, file: window.__player.src.split("/").pop().split("#")[0] }));
+      const clip = Object.values(JSON.parse(fs.readFileSync(process.env.CLIPS || "src/front/clips.json", "utf8"))).find((c) => c.file === file);
+      const late = [...off(log)].slice(1).map(([n, t]) => Math.round(t * 1000 - clip.at[n * 2 + 1]));
+      check(`${name}: every word lights within 60 ms of being said`, late.length > 5 && late.every((x) => x >= -5 && x <= 60), late.join(" "));
+      console.log(`     ms late per word: ${late.join(" ")}`);
+      if (!slow) {
+        await v.page.locator('[data-book="war"] button').click(); await v.page.waitForTimeout(500);
+        await v.page.getByRole("link", { name: "Back to Walden" }).click();
+        const again = await v.page.waitForFunction((f) => { const l = window.__log, w = l.findLastIndex((x) => !x[2].includes(f)); return l.length > w + 12 && l[w + 1]; }, file);
+        const [t, n] = await again.jsonValue();
+        check("recorded: going back starts the sound at the same word", n >= 9 && Math.abs(t * 1000 - clip.at[n * 2 + 1]) < 250, `${t} word ${n} ${clip.at[n * 2 + 1]}`);
+      }
+      check(`${name}: the device's voice stays out of it, no errors`, !(await v.page.evaluate(() => window.__spoke)) && !v.errors.length, v.errors.join(" | "));
+      await v.ctx.close();
+    }
+    const gone = await watch(false);
+    await gone.ctx.route(/voice\//, (r) => r.abort());
+    await gone.page.getByRole("link", { name: "Back to Walden" }).click(); await gone.page.waitForFunction(() => window.__spoke > 0);
+    check("recorded: if a recording won't load, the device's voice says it", true);
+    await gone.ctx.close();
+    const stuck = await watch(false);
+    await stuck.ctx.route(/voice\//, () => {}); // never answers
+    await stuck.page.getByRole("link", { name: "Back to Walden" }).click(); await stuck.page.waitForFunction(() => window.__spoke > 0);
+    check("recorded: nor does it wait for ever", true);
+    await stuck.ctx.close();
+  },
+  // A pretend microphone and voice: ask aloud, hear it, and it listens again by itself.
+  async voice() {
+    const v = await visit({ size: [390, 844] });
+    await v.ctx.addInitScript(() => {
+      window.__said = []; window.__ears = 0; const lines = (window.__lines ?? ["is it really free", "what about paper books"]);
+      const speech = { speaking: false, cancel() {}, speak(u) { window.__said.push(u.text); setTimeout(() => { u.onstart?.(); let at = 0; for (const w of u.text.split(" ")) { u.onboundary?.({ name: "word", charIndex: at }); at += w.length + 1; } u.onend?.(); }, 30); } };
+      window.Audio = function () { return { play: () => Promise.reject(new Error("no")), pause() {} }; }; // the device's voice
+      Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+      window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+      window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__ears++; const t = lines.shift(); setTimeout(() => { if (t) this.onresult?.({ results: [Object.assign([{ transcript: t }], { isFinal: true })] }); this.onend?.(); }, 60); } abort() {} };
+    });
+    await v.page.goto(ORIGIN + "/");
+    await v.page.getByRole("button", { name: "Ask out loud" }).first().click();
+    await v.page.locator("#w-paper.fd-lit").waitFor();
+    await v.page.waitForTimeout(900);
+    const got = await v.page.evaluate(() => ({ said: window.__said.join(" "), ears: window.__ears, open: document.querySelectorAll("[data-mic][aria-pressed]").length }));
+    check("ask aloud: it answers aloud, then listens for the next one", /free/.test(got.said) && /photos/.test(got.said), JSON.stringify(got));
+    check("it stops listening after two silences", got.ears === 4 && got.open === 0, JSON.stringify(got));
+    await v.page.evaluate(() => { window.__said.length = 0; });
+    await v.page.locator("#p1 [data-hear]").click();
+    await v.page.waitForTimeout(1800);
+    const read = await v.page.evaluate(() => window.__said.join(" ").replace(/\s+/g, " "));
+    check("reading goes on from page to page, and ends", read.startsWith("One by the bed.") && read.includes("your books go with it.") && (await v.page.locator(".fd-now").count()) === 0, read.slice(0, 300));
+    check("voice: no errors", !v.errors.length, v.errors.join(" | "));
+    await v.ctx.close();
+  },
+  async edges() {
+    const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } }), p = await plain.newPage();
+    await p.goto(ORIGIN + "/");
+    check("without JavaScript the whole book can be read", (await p.locator("#p7").isVisible()) && (await p.locator("#fd-stage form").isVisible()) === false);
+    await shot(p, "front-no-script");
+    await plain.close();
+    const v = await visit({ size: [390, 844] });
+    await v.page.goto(ORIGIN + "/#p5"); await v.page.waitForTimeout(300);
+    check("a link to a page opens the book there, not the app", (await v.page.locator("#front h1").count()) === 1 && (await v.page.locator("#p5 h2").isVisible()));
+    await v.ctx.close();
+    const insta = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 400.0" }), i = await insta.newPage();
+    await i.goto(ORIGIN + "/#/auth?new=1"); await i.getByRole("button", { name: "Create account" }).waitFor();
+    check("inside Instagram: email, and no Google button that can't work", (await i.getByText("inside Instagram").isVisible()) && !(await i.getByRole("button", { name: /Google/ }).count()));
+    await i.waitForTimeout(500); await shot(i, "auth-instagram");
+    await insta.close();
   },
   async forgot() {
     const v = await visit({ size: [390, 844] });
