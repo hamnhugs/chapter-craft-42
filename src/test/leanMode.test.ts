@@ -205,7 +205,7 @@ describe("provider key selection (the blocker that shipped)", () => {
   it("every provider declares where its browser key comes from", () => {
     for (const p of allProviders()) {
       const f = providerKeyField(p);
-      expect(f === null || f === "apiKey" || f === "geminiApiKey", p).toBe(true);
+      expect(f === null || f === "apiKey" || f === "geminiApiKey" || f === "vercelApiKey", p).toBe(true);
     }
   });
 

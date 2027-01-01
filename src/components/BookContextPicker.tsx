@@ -24,7 +24,7 @@ const BookContextPicker: React.FC<{
   // was mounted never appeared, and a deleted one lingered as a phantom.
   const { books, activeBookId, applyChapterGists, shelves, loadFocus } = useApp();
   const { user } = useAuth();
-  const { selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
+  const { selectedModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = useChatSettings();
   const [gistProgress, setGistProgress] = useState<string | null>(null);
   const selection = useSyncExternalStore(bookContextStore.subscribe, bookContextStore.get);
   // The ONE mode resolution (chatBooks) — the picker must show what will
@@ -145,7 +145,7 @@ const BookContextPicker: React.FC<{
       for (const b of targets) {
         const res = await generateBookGists(
           b,
-          { model: selectedModel, keys: { apiKey, geminiApiKey, nvidiaKeyLast4 } },
+          { model: selectedModel, keys: { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } },
           (msg) => setGistProgress(`${(b.title || "Untitled").slice(0, 24)}: ${msg}`),
         );
         // Apply BEFORE surfacing any stop error: everything in res.written is

@@ -107,7 +107,7 @@ const ChatPanel: React.FC = () => {
   const { user } = useAuth();
   const starters = useStarters();
   const {
-    apiKey, nvidiaKeyLast4, geminiApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
+    apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, leanMode, savedModels, selectedModel, autoReadReplies, burplexityApiToken, accessAllNeurons, loaded,
     chatToolPermissions, voiceModel, ttsRate, handsFreeTtsRate,
     setSelectedModel, setAutoReadReplies,
   } = useChatSettings();
@@ -1435,7 +1435,7 @@ const ChatPanel: React.FC = () => {
                 ? `Ready to discuss "${selectedBook.title}". ${selectedBook.chapters.length > 0 ? `${selectedBook.chapters.length} chapter(s) loaded.` : "No chapters isolated yet."}`
                 : "Ask anything. Open a book from your Library and Chat will talk it through with you."}
             </p>
-            {loaded && (!selectedModel || !canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel })) && (
+            {loaded && (!selectedModel || !canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel })) && (
               <Button size="lg" onClick={() => openSetup()}>Wake up Bookworm</Button>
             )}
           </div>

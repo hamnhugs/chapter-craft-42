@@ -16,13 +16,19 @@ import { modelProvider, providerConfigured, providerKeyUrl, providerLabel } from
 import { formatContext, OR_CATEGORIES } from "@/lib/openrouterCatalog";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
 import { requestSettingsSection } from "@/lib/settingsNav";
+import { cachedVercelMarket, fetchVercelMarket, findTwin, toVercelMarket } from "@/lib/shops";
+import { cachedVercelCatalog } from "@/lib/vercelCatalog";
+import { checkVercel, VERCEL_CREDIT_URL, openVercel } from "@/lib/vercelAccount";
 import ConnectOpenRouter from "./ConnectOpenRouter";
+import ConnectVercel from "./ConnectVercel";
+import DollarBook from "./DollarBook";
 import ModelStage from "./ModelStage";
 import "@/styles/model-picker.css";
 
-type Source = "openrouter" | "saved" | "nvidia" | "gemini";
+type Source = "openrouter" | "vercel" | "saved" | "nvidia" | "gemini";
 const SOURCES: Array<{ id: Source; label: string }> = [
   { id: "openrouter", label: "OpenRouter" },
+  { id: "vercel", label: "Vercel" },
   { id: "saved", label: "Saved" },
   { id: "nvidia", label: "NVIDIA" },
   { id: "gemini", label: "Gemini" },
@@ -86,12 +92,15 @@ const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
 const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }> = ({ startConnect, onOpenSettings }) => {
   const { user } = useAuth();
   const s = useChatSettings();
-  const { apiKey, geminiApiKey, nvidiaKeyLast4, savedModels, selectedModel } = s;
+  const { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, savedModels, selectedModel } = s;
 
   const [market, setMarket] = useState<Market | null>(() => cachedMarket());
   const [error, setError] = useState<string | null>(null);
   const [nvidia, setNvidia] = useState<MarketModel[] | null>(null);
   const [gemini, setGemini] = useState<MarketModel[] | null>(null);
+  const [vercelRaw, setVercel] = useState<MarketModel[] | null>(() => cachedVercelMarket());
+  const [vercelError, setVercelError] = useState<string | null>(null);
+  const [credit, setCredit] = useState<{ balance: number | null } | "bad" | null>(null);
   const [otherError, setOtherError] = useState<string | null>(null);
   const [history, setHistory] = useState<UsageHistory | null>(null);
   const [account, setAccount] = useState<AccountInfo | null>(null);
@@ -110,7 +119,7 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
   const [focusId, setFocusId] = useState(selectedModel);
   /** On a narrow screen the list and the model's page take turns. */
   const [page, setPage] = useState<"list" | "model">(startConnect ? "model" : "list");
-  const [connect, setConnect] = useState(startConnect);
+  const [connect, setConnect] = useState<false | "openrouter" | "vercel">(() => !startConnect ? false : modelProvider(selectedModel) === "vercel" ? "vercel" : "openrouter");
   const [pending, setPending] = useState<MarketModel | null>(null);
   const [chosenTick, setChosenTick] = useState(0);
   const [hosts, setHosts] = useState<{ id: string; list: Host[] } | null>(null);
@@ -127,6 +136,26 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     fetchMarket(force).then(setMarket).catch((e) => setError(e?.message || "The model list didn't load."));
   }, []);
   useEffect(() => loadMarket(), [loadMarket]);
+  // Both shops' lists, whichever is open: each model's page compares them.
+  const loadVercel = useCallback((force = false) => {
+    setVercelError(null);
+    fetchVercelMarket(force).then(setVercel).catch((e) => setVercelError(e?.message || "Vercel's list didn't load."));
+  }, []);
+  useEffect(() => loadVercel(), [loadVercel]);
+  // Places and scores come from OpenRouter's list, which may land second.
+  const vercel = useMemo(() => {
+    const rows = cachedVercelCatalog()?.rows;
+    return vercelRaw && rows && market ? toVercelMarket(rows, market.models) : vercelRaw;
+  }, [vercelRaw, market]);
+  const loadCredit = useCallback(() => {
+    if (!vercelApiKey) { setCredit(null); return; }
+    void checkVercel(vercelApiKey).then((c) => setCredit(c.ok === true ? { balance: c.balance } : "bad"));
+  }, [vercelApiKey]);
+  useEffect(() => {
+    loadCredit();
+    window.addEventListener("focus", loadCredit);
+    return () => window.removeEventListener("focus", loadCredit);
+  }, [loadCredit]);
   // Nothing chosen yet: start on the most used one rather than an empty page.
   useEffect(() => {
     if (focusId || !market) return;
@@ -161,7 +190,7 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     return () => { on = false; };
   }, [category]);
 
-  const lists = useMemo(() => [market?.models ?? [], nvidia ?? [], gemini ?? []], [market, nvidia, gemini]);
+  const lists = useMemo(() => [market?.models ?? [], nvidia ?? [], gemini ?? [], vercel ?? []], [market, nvidia, gemini, vercel]);
   const current = useMemo(() => resolveSaved(selectedModel, lists), [selectedModel, lists]);
   const rows = useMemo(() => {
     const f = { q, free, vision };
@@ -171,12 +200,13 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     }
     if (source === "nvidia") return findModels(nvidia ?? [], "used", f);
     if (source === "gemini") return findModels(gemini ?? [], "used", f);
+    if (source === "vercel") return findModels(vercel ?? [], sort, f);
     const found = findModels(market?.models ?? [], sort, f);
     if (!categoryIds) return found;
     const at = new Map(categoryIds.map((id, i) => [id, i]));
     const inIt = found.filter((m) => at.has(m.id));
     return sort === "used" ? inIt.sort((a, b) => at.get(a.id)! - at.get(b.id)!) : inIt;
-  }, [source, savedModels, lists, nvidia, gemini, market, sort, q, free, vision, categoryIds]);
+  }, [source, savedModels, lists, nvidia, gemini, vercel, market, sort, q, free, vision, categoryIds]);
 
   // Looking something up on the Saved tab finds the rest of the market too,
   // so adding a model never means leaving the list it goes on.
@@ -211,12 +241,17 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     return () => { on = false; clearTimeout(t); };
   }, [m.id, m.provider, m.price, m.slug]);
 
-  const keys = { apiKey, geminiApiKey, nvidiaKeyLast4 };
+  const keys = { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 };
   const usable = providerConfigured(m.provider, keys);
+  const canConnect = m.provider === "openrouter" || m.provider === "vercel";
   const isCurrent = m.id === selectedModel;
 
+  const twin = useMemo(() => findTwin(m, market?.models ?? [], vercel ?? []), [m, market, vercel]);
+  /** Whose account the corner shows: the shop you are looking at. */
+  const shop = m.provider === "vercel" && source !== "openrouter" || source === "vercel" ? "vercel" : "openrouter";
+
   const choose = (x: MarketModel) => {
-    if (x.provider === "openrouter" && !apiKey) { setPending(x); setConnect(true); return; }
+    if ((x.provider === "openrouter" && !apiKey) || (x.provider === "vercel" && !vercelApiKey)) { setPending(x); setConnect(x.provider); return; }
     s.chooseModel(x.id);
     setChosenTick((n) => n + 1);
   };
@@ -252,8 +287,16 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     } finally { setChecking(false); }
   };
 
-  const onKey = (key: string) => {
-    s.saveApiKey(key, true);
+  const onVercelKey = async (key: string, balance: number | null) => {
+    const where = await s.saveVercelKey(key);
+    if (!where) return false;
+    setCredit({ balance });
+    connected();
+    if (where === "device") setNote({ text: "Connected on this device. Your other devices will need the key too, for now." });
+    return true;
+  };
+  const onKey = (key: string) => { s.saveApiKey(key, true); connected(); };
+  const connected = () => {
     setConnect(false);
     if (pending) {
       setFocusId(pending.id);
@@ -281,7 +324,7 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
     } else if (e.key === "Enter" && i >= 0) {
       e.preventDefault();
       setPage("model");
-      if (usable || m.provider === "openrouter") choose(m);
+      if (usable || canConnect) choose(m);
     }
   };
 
@@ -304,14 +347,26 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
         <DialogPrimitive.Description className="sr-only">
           Every model Chat can use, with its price, release date and place in OpenRouter's weekly ranking.
         </DialogPrimitive.Description>
-        {apiKey ? (
+        {shop === "vercel" ? (
+          vercelApiKey ? (
+            <button type="button" className="mp-account" data-low={(credit && credit !== "bad" && credit.balance !== null && credit.balance < 0.5) || undefined}
+              onClick={credit === "bad" ? () => { setConnect("vercel"); setPage("model"); } : nativeInfo().store ? undefined : () => openVercel(VERCEL_CREDIT_URL)}
+              title={nativeInfo().store || credit === "bad" ? undefined : "Add credit in a small window, from $1"}>
+              {credit === "bad" ? "Vercel key needs a look"
+                : credit?.balance != null ? <><b>{usd(Math.max(0, Math.floor(credit.balance * 100) / 100))}</b> left <span>· Add credit</span></>
+                : <>Vercel connected <span>· Add credit</span></>}
+            </button>
+          ) : connect ? null : (
+            <button type="button" className="mp-account" data-connect onClick={() => { setPending(null); setConnect("vercel"); setPage("model"); }}>Connect Vercel</button>
+          )
+        ) : apiKey ? (
           <button type="button" className="mp-account" data-low={low || undefined} onClick={nativeInfo().store ? undefined : topUp} title={nativeInfo().store ? undefined : "Add credit in a small window"}>
             {account?.balance !== null && account?.balance !== undefined
               ? <><b>{account.balance < 0 ? `-${usd(-account.balance)}` : usd(Math.floor(account.balance * 100) / 100)}</b> left <span>· Add credit</span></>
               : accountError ? "OpenRouter didn't answer" : <>OpenRouter connected <span>· Add credit</span></>}
           </button>
         ) : connect ? null : (
-          <button type="button" className="mp-account" data-connect onClick={() => { setPending(null); setConnect(true); setPage("model"); }}>
+          <button type="button" className="mp-account" data-connect onClick={() => { setPending(null); setConnect("openrouter"); setPage("model"); }}>
             Connect OpenRouter
           </button>
         )}
@@ -334,11 +389,11 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
             />
           </div>
           <div className="mp-filters">
-            {source === "openrouter" && SORTS.map((x) => (
+            {(source === "openrouter" || source === "vercel") && SORTS.map((x) => (
               <button key={x.id} type="button" className="mp-toggle" data-on={sort === x.id || undefined} aria-pressed={sort === x.id}
                 onClick={() => { setSort(x.id); listRef.current?.scrollTo({ top: 0 }); }}>{x.label}</button>
             ))}
-            {source === "openrouter" && <span className="mp-div" aria-hidden />}
+            {(source === "openrouter" || source === "vercel") && <span className="mp-div" aria-hidden />}
             <button type="button" className="mp-toggle" data-on={free || undefined} aria-pressed={free} onClick={() => setFree(!free)}>Free</button>
             <button type="button" className="mp-toggle" data-on={vision || undefined} aria-pressed={vision} onClick={() => setVision(!vision)}>Sees images</button>
             {source === "openrouter" && (
@@ -355,17 +410,19 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
             <React.Fragment key={r.id}>
             {more.length > 0 && i === rows.length && <p role="presentation" className="mp-more">{rows.length ? "Not on your list yet" : "Not on your list yet. Save one to add it."}</p>}
             <Row m={r} saved={savedModels.includes(r.id)} bin={source === "saved"} onToggle={toggleSaved} place={categoryIds && sort === "used" && source === "openrouter" ? i + 1 : r.rank}
-              on={r.id === focusId && !connect} current={r.id === selectedModel} sort={source === "openrouter" ? sort : "used"} onPick={pickRow} />
+              on={r.id === focusId && !connect} current={r.id === selectedModel} sort={source === "openrouter" || source === "vercel" ? sort : "used"} onPick={pickRow} />
             </React.Fragment>
           ))}
           {all.length === 0 && !typed && (
             <div className="mp-empty">
               {source === "openrouter" && error ? (
                 <><p>{error}</p><Button variant="outline" size="sm" onClick={() => loadMarket(true)}>Try again</Button></>
+              ) : source === "vercel" && vercelError ? (
+                <><p>{vercelError}</p><Button variant="outline" size="sm" onClick={() => loadVercel(true)}>Try again</Button></>
               ) : source === "gemini" && !geminiApiKey ? (
                 <p>Add a Gemini key in Settings to see Google's own list. It's free to get.</p>
               ) : otherError && (source === "nvidia" || source === "gemini") ? <p>{otherError}</p>
-              : (source === "openrouter" && !market) || (source === "nvidia" && !nvidia) || (source === "gemini" && !gemini) || (category && !categoryIds)
+              : (source === "openrouter" && !market) || (source === "vercel" && !vercel) || (source === "nvidia" && !nvidia) || (source === "gemini" && !gemini) || (category && !categoryIds)
                 ? <p role="status">Loading models…</p>
                 : category && categoryIds?.length === 0 ? <p>That category didn't load. Pick it again, or browse the full list.</p>
                 : <p>No model matches. Try fewer filters.</p>}
@@ -382,15 +439,16 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
           </button>
         ) : null}
         <p className="mp-source">
-          {market?.stale ? "Couldn't refresh. Prices are from " + new Date(market.at).toLocaleString() : "Prices per million tokens. Ranked by a week of use on OpenRouter."}
+          {market?.stale ? "Couldn't refresh. Prices are from " + new Date(market.at).toLocaleString() : source === "vercel" ? "Vercel's prices, per million tokens. Ranked by a week of use on OpenRouter." : "Prices per million tokens. Ranked by a week of use on OpenRouter."}
         </p>
       </section>
 
-      <section className="mp-model" aria-label={connect ? "Connect OpenRouter" : m.name}>
+      <section className="mp-model" aria-label={connect ? `Connect ${providerLabel(connect)}` : m.name}>
         <button type="button" className="mp-back" onClick={() => { setPage("list"); setConnect(false); }}>{sym("arrow_back")} All models</button>
         {connect ? (
           <div className="mp-scroll">
-            <ConnectOpenRouter pendingName={pending?.name ?? null} onKey={onKey} onCancel={() => { setConnect(false); setPending(null); setPage("list"); }} />
+            {connect === "vercel" ? <ConnectVercel pendingName={pending?.name ?? null} onKey={onVercelKey} onCancel={() => { setConnect(false); setPending(null); setPage("list"); }} /> :
+            <ConnectOpenRouter pendingName={pending?.name ?? null} onKey={onKey} onCancel={() => { setConnect(false); setPending(null); setPage("list"); }} />}
           </div>
         ) : (
           <>
@@ -410,7 +468,8 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
                   {mo ? (
                     <><b>{tokens(mo.week)}</b> tokens in the last 7 days
                       {mo.change !== null && <>, {Math.abs(mo.change) < 0.02 ? "level with" : <b>{mo.change > 0 ? "up" : "down"} {Math.round(Math.abs(mo.change) * 100)}%</b>} {Math.abs(mo.change) < 0.02 ? "" : "on "}the week before</>}. The chart is its last 30 days.</>
-                  ) : m.provider !== "openrouter" ? (m.note || `Runs on your ${providerLabel(m.provider)} key. ${providerLabel(m.provider)} publishes no ranking.`)
+                  ) : m.provider === "vercel" ? "Runs on your Vercel credit."
+                  : m.provider !== "openrouter" ? (m.note || `Runs on your ${providerLabel(m.provider)} key. ${providerLabel(m.provider)} publishes no ranking.`)
                   : !apiKey ? <>Connect OpenRouter to see its last 30 days of use here.</>
                   : history ? "Outside OpenRouter's daily top 50, so there is no day-by-day chart."
                   : "Usage chart loading…"}
@@ -446,6 +505,8 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
                     <p className="mp-fine">This key, all models: {usd(account.today ?? 0)} today, {usd(account.week)} this week, {usd(account.month ?? 0)} this month.</p>
                   )}
                 </div>
+
+                {canConnect && !m.free && m.price !== "varies" && <DollarBook m={m} twin={twin} basis={basis} spend={spend} onSwitch={(x) => { setSource(x.provider as Source); pickRow(x); }} />}
 
                 {m.tools === false && <p className="mp-warn">It can't use Chat's tools, so it won't save notes, search your books or open pages.</p>}
                 {m.retires && <p className="mp-warn">OpenRouter switches this model off on {fullDate(Date.parse(m.retires) / 1000)}.</p>}
@@ -487,7 +548,7 @@ const PickerBody: React.FC<{ startConnect: boolean; onOpenSettings: () => void }
               <Button variant="outline" className="mp-save" aria-pressed={savedModels.includes(m.id)} aria-label={savedModels.includes(m.id) ? `Remove ${m.name} from saved` : `Save ${m.name}`} onClick={() => toggleSaved(m)}>
                 {sym(savedModels.includes(m.id) ? "bookmark_added" : "bookmark_add")} {savedModels.includes(m.id) ? "Saved" : "Save"}
               </Button>
-              {!usable && m.provider !== "openrouter" ? (
+              {!usable && !canConnect ? (
                 <>
                   <span className="mp-fine">Needs a {providerLabel(m.provider)} key. <a href={providerKeyUrl(m.provider)} target="_blank" rel="noreferrer">Get one</a></span>
                   <Button onClick={() => { requestSettingsSection("keys"); closeModelPicker(); onOpenSettings(); }}>Add key in Settings</Button>

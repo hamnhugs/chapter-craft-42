@@ -10,6 +10,7 @@
 // Before a provider answers, and for ones that never report, the size is
 // estimated at 4 characters a token and marked as an estimate.
 
+import { fetchVercelCatalog, vercelRow } from "@/lib/vercelCatalog";
 import { STARTER_CONTEXT } from "@/lib/starter";
 import { useEffect, useSyncExternalStore } from "react";
 import { cachedMarket, baseId, fetchMarket } from "@/lib/modelMarket";
@@ -89,6 +90,7 @@ export function contextLimit(model: string): number {
   if (!model) return 0;
   const p = modelProvider(model);
   if (p === "gemini") return geminiModelInfo(localModelId(model)).contextLength ?? 0;
+  if (p === "vercel") return vercelRow(localModelId(model))?.context ?? 0;
   if (p === "starter") return STARTER_CONTEXT;
   if (p === "nvidia") return nvidiaModelInfo(localModelId(model)).contextLength ?? 0;
   const list = cachedMarket()?.models ?? [];
@@ -111,10 +113,10 @@ export function meterView(r: Reading | null, limit: number): MeterView {
 export function useContextMeter(model: string): MeterView {
   const r = useSyncExternalStore(contextMeter.subscribe, contextMeter.get, () => null);
   const limit = contextLimit(model);
-  // OpenRouter's list carries the sizes, and only the picker loads it.
+  // The shop's own list carries the sizes, and only the picker loads it.
   useEffect(() => {
-    if (!model || !r || limit || modelProvider(model) !== "openrouter") return;
-    void fetchMarket().then(emitLimits, () => { /* offline: tokens without a percentage */ });
+    if (!model || !r || limit || !["openrouter", "vercel"].includes(modelProvider(model))) return;
+    void (modelProvider(model) === "vercel" ? fetchVercelCatalog() : fetchMarket()).then(emitLimits, () => { /* offline: tokens without a percentage */ });
   }, [model, limit, r]);
   return meterView(r, limit);
 }

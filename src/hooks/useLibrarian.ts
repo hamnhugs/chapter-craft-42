@@ -13,14 +13,14 @@ import { useStructureJobs } from "@/lib/structureJobs";
 export function useLibrarian() {
   const { getBooks, getShelves, refreshShelves, loadFocus, shelves, shelvesReady } = useApp();
   const { user } = useAuth();
-  const { selectedModel, utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
+  const { selectedModel, utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
   const uid = user?.id ?? null;
   const work = useSyncExternalStore(librarian.subscribe, librarian.get);
   const mind = useSyncExternalStore(memory.subscribe, memory.get);
   const settings = useMemo(() => ({
     model: selectedModel, placeModel: utilityModel || undefined,
-    keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
-  }), [selectedModel, utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4]);
+    keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
+  }), [selectedModel, utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4]);
   const hands = useRef<Hands | null>(null);
   hands.current = uid && shelvesReady && refreshShelves ? {
     uid, settings, getBooks, getShelves, refreshShelves,

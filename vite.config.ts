@@ -33,6 +33,7 @@ const CONNECT_ORIGINS = [
   "https://api.tavily.com", // free web-search tier
   "https://openrouter.ai",
   "https://generativelanguage.googleapis.com", // Gemini — browser-direct, no relay
+  "https://ai-gateway.vercel.sh", // Vercel AI Gateway — browser-direct, no relay
   "https://queue.fal.run",
   "https://fal.media",
   "https://*.fal.media",
@@ -91,6 +92,7 @@ const PROD_CSP = [
 const PROVIDER_ORIGINS = [
   "https://openrouter.ai",
   "https://generativelanguage.googleapis.com",
+  "https://ai-gateway.vercel.sh",
   // NVIDIA is deliberately absent: it is CORS-blocked and reached only
   // through the Supabase relay, whose origin is already listed.
 ];

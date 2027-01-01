@@ -42,7 +42,7 @@ export interface Transcription {
 export interface TranscribeSettings {
   visionModel?: string;
   selectedModel?: string;
-  keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string };
+  keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string };
 }
 
 export type Transcriber = (dataUrl: string, opts: {
@@ -93,7 +93,7 @@ export function partialBody(raw: string): string {
 export function quickReadBody(provider: string, localId: string): Record<string, unknown> | undefined {
   const flash25 = /gemini-2\.5-flash/i.test(localId);
   if (provider === "gemini") return { reasoning_effort: flash25 ? "none" : "minimal" };
-  if (provider === "openrouter") return { reasoning: { effort: flash25 ? "none" : "minimal" } };
+  if (provider === "openrouter" || provider === "vercel") return { reasoning: { effort: flash25 ? "none" : "minimal" } };
   if (provider === "nvidia") return nvidiaNoThinkingBody(localId);
   return undefined;
 }
@@ -195,11 +195,15 @@ export function parseTranscription(raw: string, now = Date.now()): Transcription
  * they chose one, else a fast, cheap, strong reader on whichever key they
  * have. Null when no key can see a picture.
  */
+/** The same reader as the default on OpenRouter, under Vercel's name for it. */
+const VERCEL_PAGE_MODEL = "vercel:google/gemini-3-flash";
+
 export function pickPageModel(s: TranscribeSettings): string | null {
   const usable = (id: string | undefined) => !!id && providerConfigured(modelProvider(id), s.keys);
   if (usable(s.visionModel)) return s.visionModel!;
   if (s.keys.geminiApiKey) return namespacedId("gemini", GEMINI_STARTER_MODEL);
   if (s.keys.apiKey) return DEFAULT_FIGURE_MODEL;
+  if (s.keys.vercelApiKey) return VERCEL_PAGE_MODEL;
   if (usable(s.selectedModel)) return s.selectedModel!;
   return null;
 }
@@ -212,7 +216,7 @@ export class TranscribeError extends Error {
 }
 
 export const NO_KEY_MESSAGE =
-  "Reading a page needs an AI key that can see pictures. Add a Gemini key (free) or an OpenRouter key in Settings → API keys.";
+  "Reading a page needs an AI key that can see pictures. Add a Gemini key (free) or an OpenRouter or Vercel key in Settings → API keys.";
 
 export function makeTranscriber(settings: TranscribeSettings): Transcriber {
   return async (dataUrl, opts) => {

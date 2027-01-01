@@ -36,7 +36,7 @@ import {
 const GettingStarted: React.FC = () => {
   const ob = useOnboarding();
   const { books, setActiveTab, activeWikiId, openNotebook } = useApp();
-  const { apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel } = useChatSettings();
+  const { apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel } = useChatSettings();
   const { messages } = useChat();
   const [open, setOpen] = useState(false);
 
@@ -47,12 +47,12 @@ const GettingStarted: React.FC = () => {
 
   const items = useMemo(
     () => buildChecklist({
-      hasBrain: !!selectedModel && canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel }),
+      hasBrain: !!selectedModel && canAnswer({ apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel }),
       bookCount: books.length,
       askedCounsel: !!ob?.askedCounsel || asked,
       openedNotebook: !!ob?.openedNotebook,
     }),
-    [apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel, books.length, ob?.askedCounsel, ob?.openedNotebook, asked],
+    [apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel, books.length, ob?.askedCounsel, ob?.openedNotebook, asked],
   );
 
   // Finished: a few seconds with the tick showing, then it clears itself away.

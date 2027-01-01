@@ -86,7 +86,7 @@ onReset(dismiss);
 
 const ExpressionCrew: React.FC<Props> = ({ messages, isLoading, unseen = false }) => {
   const s = useChatSettings(), { themeId } = useTheme(), level = useExpressionLevel();
-  const keys = { selectedModel: s.selectedModel, utilityModel: s.utilityModel, apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
+  const keys = { selectedModel: s.selectedModel, utilityModel: s.utilityModel, apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, vercelApiKey: s.vercelApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
   now = { keys, messages, themeId };
 
   useEffect(() => {

@@ -17,6 +17,8 @@ import {
 import { fetchGeminiMarket, fetchMarket } from "@/lib/modelMarket";
 import { openModelPicker, useModelPicker } from "@/lib/modelPickerNav";
 import { beginOnboarding, getOnboarding, markTipSeen, noteSetup } from "@/lib/onboarding";
+import { fetchVercelMarket } from "@/lib/shops";
+import { checkVercel, looksLikeVercelKey, openVercel, VERCEL_CREDIT_URL, VERCEL_KEY_URL } from "@/lib/vercelAccount";
 import { fetchAccount } from "@/lib/openrouterAccount";
 import { looksLikeOpenRouterKey, testOpenRouterKey } from "@/lib/openrouterAuth";
 import { modelProvider, providerKeyUrl, STARTER_MODEL_ID } from "@/lib/providers/registry";
@@ -68,7 +70,7 @@ const SetupWizard: React.FC = () => {
   const { books, addBook, addChapters, loadFocus, setActiveTab } = useApp();
   const consentResolved = useConsentResolved();
   const s = useChatSettings();
-  const { apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel, loaded, chooseModel, saveApiKey, saveNvidiaKey } = s;
+  const { apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel, loaded, chooseModel, saveApiKey, saveNvidiaKey, saveVercelKey } = s;
   const first = useFirstBook();
   const picker = useModelPicker();
 
@@ -77,7 +79,7 @@ const SetupWizard: React.FC = () => {
   const onFree = modelProvider(selectedModel) === "starter";
   const starterOpen = starter ? starter.open : onFree;
   const [asking, setAsking] = useState(true);
-  const mayBeFree = !!user && loaded && (onFree || !(apiKey || nvidiaKeyLast4 || geminiApiKey));
+  const mayBeFree = !!user && loaded && (onFree || !(apiKey || nvidiaKeyLast4 || geminiApiKey || vercelApiKey));
   useEffect(() => {
     if (!mayBeFree || !user) return;
     let on = true;
@@ -87,15 +89,15 @@ const SetupWizard: React.FC = () => {
     return () => { on = false; clearTimeout(slowest); };
   }, [mayBeFree, user]);
   /** Offer them here? Not when they are already in use, or gone. */
-  const offerFree = !!starter?.open && !onFree && !(apiKey || nvidiaKeyLast4 || geminiApiKey);
+  const offerFree = !!starter?.open && !onFree && !(apiKey || nvidiaKeyLast4 || geminiApiKey || vercelApiKey);
 
   const facts = useMemo(() => ({
-    connected: !!(apiKey || nvidiaKeyLast4 || geminiApiKey),
+    connected: !!(apiKey || nvidiaKeyLast4 || geminiApiKey || vercelApiKey),
     // Used up, it no longer counts as something that answers.
     hasModel: !!selectedModel && (!onFree || starterOpen),
     hasBook: books.length > 0,
     free: onFree && starterOpen,
-  }), [apiKey, nvidiaKeyLast4, geminiApiKey, selectedModel, books.length, onFree, starterOpen]);
+  }), [apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel, books.length, onFree, starterOpen]);
 
   const [at, setAt] = useState<SetupStep>("connect");
   const [hello, setHello] = useState<{ text: string; by: string } | null>(null);
@@ -159,22 +161,31 @@ const SetupWizard: React.FC = () => {
   const [problem, setProblem] = useState<string | null>(null);
   const stopWake = useRef<AbortController | null>(null);
 
+  /** What is left to spend, in whichever shop pays for this. */
+  const askBalance = useCallback(async (): Promise<number | null> => {
+    if (apiKey) return (await fetchAccount(apiKey)).balance;
+    const c = vercelApiKey ? await checkVercel(vercelApiKey) : null;
+    return c?.ok === true ? c.balance : null;
+  }, [apiKey, vercelApiKey]);
   const loadCards = useCallback(() => {
     setLost(false);
     const list = apiKey ? fetchMarket().then((m) => brainCards(m.models))
+      // Places and scores come from OpenRouter's list. Vercel's few free models
+      // are trials, so its own monthly credit is the free way in there.
+      : vercelApiKey ? fetchMarket().catch(() => null).then(() => fetchVercelMarket()).then((l) => brainCards(l.filter((x) => !x.free)))
       : geminiApiKey ? fetchGeminiMarket(geminiApiKey).then(geminiCards)
       : Promise.resolve(nvidiaCards());
     list.then((c) => { if (c.length) setCards(c); else setLost(true); }).catch(() => setLost(true));
-  }, [apiKey, geminiApiKey]);
+  }, [apiKey, geminiApiKey, vercelApiKey]);
   // Fetched while the person is still signing in, so the choices are there.
   useEffect(() => { if (open) void fetchMarket().catch(() => { /* asked again below */ }); }, [open]);
   useEffect(() => { if (open && at === "brain") loadCards(); }, [open, at, loadCards]);
   useEffect(() => {
-    if (!open || at !== "brain" || !apiKey) return;
+    if (!open || at !== "brain" || !(apiKey || vercelApiKey)) return;
     let on = true;
-    fetchAccount(apiKey).then((a) => { if (on) setBalance(a.balance); }).catch(() => { /* the badge just points at Free */ });
+    askBalance().then((b) => { if (on) setBalance(b); }).catch(() => { /* the badge just points at Free */ });
     return () => { on = false; };
-  }, [open, at, apiKey]);
+  }, [open, at, apiKey, vercelApiKey, askBalance]);
 
   const sayWhy = (why: WakeFail, card: BrainCard) => {
     if (why === "money") { setMoney(card); return; }
@@ -191,7 +202,7 @@ const SetupWizard: React.FC = () => {
     setSlow(false);
     setWaking(card.tries[0].name);
     const timer = setTimeout(() => setSlow(true), 7000);
-    const r = await wake(card.tries, { apiKey, geminiApiKey, nvidiaKeyLast4 }, (b) => setWaking(b.name), ctl.signal);
+    const r = await wake(card.tries, { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 }, (b) => setWaking(b.name), ctl.signal);
     clearTimeout(timer);
     if (ctl.signal.aborted) return;
     setWaking(null);
@@ -200,7 +211,7 @@ const SetupWizard: React.FC = () => {
     setHello({ text: r.hello || SETUP.book.hello, by: r.brain.name });
     awake();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey, geminiApiKey, nvidiaKeyLast4, chooseModel, awake]);
+  }, [apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, chooseModel, awake]);
   useEffect(() => { if (!open) { stopWake.current?.abort(); setWaking(null); setMoney(null); setProblem(null); } }, [open]);
 
   /** The free questions: nothing to sign in to, nothing to pick. If they turn
@@ -233,20 +244,20 @@ const SetupWizard: React.FC = () => {
 
   // Watching for the money, so there is no "I've paid" button to find.
   useEffect(() => {
-    if (!open || !money || !apiKey) return;
+    if (!open || !money || !(apiKey || vercelApiKey)) return;
     let on = true;
     const look = () => {
-      fetchAccount(apiKey).then((a) => {
-        if (!on || a.balance === null || a.balance <= 0) return;
+      askBalance().then((b) => {
+        if (!on || b === null || b <= 0) return;
         on = false;
-        setBalance(a.balance);
+        setBalance(b);
         void choose(money);
       }).catch(() => { /* looks again */ });
     };
     const every = setInterval(look, 5000);
     window.addEventListener("focus", look);
     return () => { on = false; clearInterval(every); window.removeEventListener("focus", look); };
-  }, [open, money, apiKey, choose]);
+  }, [open, money, apiKey, vercelApiKey, askBalance, choose]);
 
   // Picked from the full list instead: that list has its own "in use" moment,
   // so carry on once it is closed.
@@ -321,7 +332,10 @@ const SetupWizard: React.FC = () => {
     setChecking(true);
     let ok = false;
     if (key.startsWith("nvapi-")) ok = await saveNvidiaKey(key);
-    else if (looksLikeOpenRouterKey(key) && (await testOpenRouterKey(key)).ok) { saveApiKey(key, true); ok = true; }
+    else if (looksLikeVercelKey(key)) {
+      const c = await checkVercel(key);
+      ok = (c.ok === true || c.why === "card") && !!(await saveVercelKey(key));
+    } else if (looksLikeOpenRouterKey(key) && (await testOpenRouterKey(key)).ok) { saveApiKey(key, true); ok = true; }
     setChecking(false);
     if (!ok) { setProblem(SETUP.connect.keyBad); return; }
     setDraft("");
@@ -413,6 +427,7 @@ const SetupWizard: React.FC = () => {
                     <input id="su-key" type="password" value={draft} onChange={(e) => setDraft(e.target.value)} autoComplete="off" spellCheck={false} className="mp-input" />
                     <Button type="submit" variant="outline" disabled={!draft.trim() || checking}>{SETUP.connect.keyUse}</Button>
                   </form>
+                  <p>{SETUP.connect.vercel} <a href={VERCEL_KEY_URL} target="_blank" rel="noreferrer">{SETUP.connect.vercelGo}</a></p>
                   <p>{SETUP.connect.nvidia} <a href={providerKeyUrl("nvidia")} target="_blank" rel="noreferrer">{SETUP.connect.nvidiaGo}</a></p>
                 </details>
               </>
@@ -429,7 +444,7 @@ const SetupWizard: React.FC = () => {
                   </div>
                   <p className="su-foot">
                     <button type="button" className="mp-link" onClick={() => openModelPicker()}>{SETUP.brain.all}</button>
-                    <span>{SETUP.brain.freeNote}</span>
+                    {cards.some((c) => c.kind === "free") && <span>{SETUP.brain.freeNote}</span>}
                   </p>
                 </>
               ) : lost ? (
@@ -439,7 +454,7 @@ const SetupWizard: React.FC = () => {
             {waking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span> {waking}</p>}
             {at === "brain" && !waking && money && (
               <div className="su-row">
-                {!nativeInfo().store && <Button size="lg" onClick={() => window.open("https://openrouter.ai/settings/credits", "bookworm-openrouter", "popup,width=520,height=780")}>{SETUP.brain.addMoney}</Button>}
+                {!nativeInfo().store && <Button size="lg" onClick={() => !apiKey && vercelApiKey ? openVercel(VERCEL_CREDIT_URL) : window.open("https://openrouter.ai/settings/credits", "bookworm-openrouter", "popup,width=520,height=780")}>{SETUP.brain.addMoney}</Button>}
                 {money.kind !== "free" && cards?.some((c) => c.kind === "free") && (
                   <Button size="lg" variant="outline" onClick={() => void choose(cards.find((c) => c.kind === "free")!)}>{SETUP.brain.useFree}</Button>
                 )}

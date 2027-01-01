@@ -51,7 +51,7 @@ export interface CatalogJobInput {
   getBook: () => BookDocument | undefined;
   settings: {
     model: string;
-    keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string };
+    keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string };
   };
   /** Mirror written gists into library state (DB write already happened). */
   onGists: (gistById: Record<string, string>) => void;

@@ -16,11 +16,17 @@ import type { Ask } from "./crew";
  * $0.007 to direct and $0.017 to draw. Same provider as the chat, so no new key.
  */
 type Kind = "direct" | "letter" | "draw";
-const CREW: Record<"openrouter" | "gemini", Record<Kind, string[]>> = {
+const CREW: Record<"openrouter" | "vercel" | "gemini", Record<Kind, string[]>> = {
   openrouter: {
     direct: ["anthropic/claude-sonnet-5.6", "anthropic/claude-haiku-5.5"],
     letter: ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna"],
     draw: ["anthropic/claude-sonnet-5.6", "anthropic/claude-haiku-5.5"],
+  },
+  // The same models under the same names, on the reader's Vercel credit.
+  vercel: {
+    direct: ["vercel:anthropic/claude-sonnet-5.6", "vercel:anthropic/claude-haiku-5.5"],
+    letter: ["vercel:anthropic/claude-haiku-5.5", "vercel:openai/gpt-6-luna"],
+    draw: ["vercel:anthropic/claude-sonnet-5.6", "vercel:anthropic/claude-haiku-5.5"],
   },
   gemini: { direct: ["gemini:gemini-3.5-flash-lite"], letter: ["gemini:gemini-3.5-flash-lite"], draw: ["gemini:gemini-3.5-flash-lite"] },
 };
@@ -32,7 +38,7 @@ function candidates(keys: UtilityKeys, kind: Kind): string[] {
   const chat = keys.selectedModel;
   const own = keys.utilityModel.trim();
   const { provider } = resolveModel(chat);
-  const list = own ? [own] : provider === "openrouter" || provider === "gemini" ? CREW[provider][kind] : [];
+  const list = own ? [own] : provider === "openrouter" || provider === "vercel" || provider === "gemini" ? CREW[provider][kind] : [];
   return [...list, resolveUtilityModel(own, chat)].filter((m, i, a) => !!m && a.indexOf(m) === i && !out.has(m));
 }
 
@@ -40,7 +46,7 @@ function candidates(keys: UtilityKeys, kind: Kind): string[] {
  *  requests a minute: there the bubbles run on reflexes alone. */
 export function crewAvailable(keys: UtilityKeys): boolean {
   const m = keys.selectedModel;
-  if (!m || m === STARTER_MODEL_ID || (/:free$/i.test(m) && !keys.utilityModel.trim()) || Date.now() < restUntil) return false;
+  if (!m || m === STARTER_MODEL_ID || ((/:free$/i.test(m) || /^vercel:.*-free$/i.test(m)) && !keys.utilityModel.trim()) || Date.now() < restUntil) return false;
   return providerConfigured(resolveModel(m).provider, keys);
 }
 
@@ -57,7 +63,7 @@ export function crewAsk(getKeys: () => UtilityKeys): Ask {
           model: localId, messages, signal: s, apiKey: providerKey(provider, keys),
           cacheStablePrefixCount: 1, sessionId: `bubbles-${kind}`,
           extraBody: provider === "nvidia" ? { ...nvidiaNoThinkingBody(localId), max_tokens: maxTokens }
-            : provider === "openrouter" ? { max_tokens: maxTokens, reasoning: { enabled: false } } : { max_tokens: maxTokens },
+            : provider === "openrouter" || provider === "vercel" ? { max_tokens: maxTokens, reasoning: { enabled: false } } : { max_tokens: maxTokens },
         }), { signal, idleMs: 20_000 });
         for await (const ev of stream) if (ev.type === "text") { text += ev.delta; onText?.(text); }
         if (text.trim()) { misses = 0; return text; }

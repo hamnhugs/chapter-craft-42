@@ -144,7 +144,7 @@ async function textSample(book: BookDocument): Promise<string> {
  */
 export async function generateBookSummary(
   book: BookDocument,
-  settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string } },
+  settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string } },
   onProgress?: (msg: string) => void,
 ): Promise<BookSummaryResult> {
   // ── Pre-flight: everything that should fail BEFORE any model spend ───────

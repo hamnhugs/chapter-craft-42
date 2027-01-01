@@ -523,7 +523,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveTab, openNotebook,
   } = useApp();
 
-  const { utilityModel, studioTools, autoCatalogOnUpload, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, selectedModel, setSelectedModel, savedModels, addModel, deepResearchModel, customSystemPrompt, burplexityApiToken, accessAllNeurons, maxReplySentences, autoShowMemoryImages, chatToolPermissions, visionModel, imageModelPrimary, imageModelFallback,
+  const { utilityModel, studioTools, autoCatalogOnUpload, apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, tavilyApiKey, leanMode, selectedModel, setSelectedModel, savedModels, addModel, deepResearchModel, customSystemPrompt, burplexityApiToken, accessAllNeurons, maxReplySentences, autoShowMemoryImages, chatToolPermissions, visionModel, imageModelPrimary, imageModelFallback,
     videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold,
     videoIdentityScale, videoQcEnabled, videoMotionModel,
     falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback,
@@ -531,7 +531,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Every client-visible credential in one object, so key selection is a
   // registry lookup instead of a branch each new provider must remember to
   // extend. Shipping Gemini WITHOUT this sent Google the OpenRouter key.
-  const providerKeys = { apiKey, geminiApiKey, nvidiaKeyLast4 };
+  const providerKeys = { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 };
 
   const { isPaid, loaded: planLoaded } = usePlan();
   const { presets, getActiveBodyForScope, migrate, routingEnabled: promptRoutingEnabled, plainOnRecall, routingSchemaReady } = usePromptPresets();
@@ -540,14 +540,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const librarianRef = useRef({ tidy: tidyLibrary, undo: undoTidy });
   librarianRef.current = { tidy: tidyLibrary, undo: undoTidy };
 
-  const catalogSettingsRef = useRef({ autoCatalogOnUpload: false, model: "", keys: {} as { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string } });
+  const catalogSettingsRef = useRef({ autoCatalogOnUpload: false, model: "", keys: {} as { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string } });
   catalogSettingsRef.current = {
     autoCatalogOnUpload,
     // Catalog jobs (gists, book summaries) move to the utility model only when
     // the user picked one explicitly: gist quality is measured (E2) against
     // the chat model, so the automatic cheap default does not apply here.
     model: utilityModel || selectedModel,
-    keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
+    keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
   };
   const enqueueCatalog = useMemo(() => makeCatalogEnqueuer({
     getSettings: () => catalogSettingsRef.current,
@@ -807,7 +807,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         summarizingRef.current = false;
       }
     },
-    [user, apiKey, geminiApiKey, nvidiaKeyLast4, selectedModel, utilityModel]
+    [user, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, selectedModel, utilityModel]
   );
 
   // Bind the durable Workspace store to the signed-in user so its files sync
@@ -1299,9 +1299,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nvInfo = turnProviderId === "nvidia" ? nvidiaModelInfo(turnLocalId) : null;
       // Voice replies are one to three spoken sentences; a reasoning model
       // thinking at full effort first adds seconds of silence and bills the
-      // thought. OpenRouter normalizes `reasoning.effort` across models and
-      // ignores it for models that don't reason. Deep Research keeps full effort.
-      const turnExtraBody = turnProviderId === "openrouter" && isVoice && !deepResearch
+      // thought. OpenRouter and Vercel normalize `reasoning.effort` across models and
+      // ignore it for models that don't reason. Deep Research keeps full effort.
+      const turnExtraBody = (turnProviderId === "openrouter" || turnProviderId === "vercel") && isVoice && !deepResearch
         ? { ...(nvInfo?.extraBody || {}), reasoning: { effort: "low" } }
         : nvInfo?.extraBody;
       // Read off baseHistory rather than the assembled request, which does not
@@ -1656,7 +1656,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // price, and swapping models behind the user's back is the invisible
       // routing the provider-visibility rule forbids.
       if (isBatchOnlyModel(model)) {
-        const msg = `"${model}" is a batch-pricing variant that can't answer live chat — in Settings pick "${model.replace(/:batch$/i, "")}" (same model, standard pricing) instead.`;
+        const msg = `"${model}" is a batch-pricing variant that can't answer live chat — in Settings pick "${model.replace(/:batch$/i, "").replace(/^(vercel:.*)-batch$/i, "$1")}" (same model, standard pricing) instead.`;
         toast.error(msg);
         assistantText = `❌ ${msg}`;
         updateAssistant();
@@ -2980,7 +2980,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         if (code === "credits" && modelProvider(model) === "starter") openSetup("connect");
         const escapable =
-          modelProvider(model) === "openrouter" &&
+          ["openrouter", "vercel"].includes(modelProvider(model)) &&
           !!escapeTo &&
           (code === "credits" || code === "rate_limit" || code === "auth");
         if (escapable) {
@@ -3018,7 +3018,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // foundryReady are the raw inputs computeToolGates now takes (it draws the
     // opt-in and availability distinction itself, so the pre-combined
     // forgeEnabled/runEnabled are no longer read here).
-    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, tavilyApiKey, leanMode, studioTools, booksNow, activeBookIdNow, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
+    [forgeProgramOptIn, runProgramOptIn, programEnabled, programReady, programRunnerConfigured, imageModelPrimary, imageModelFallback, plainOnRecall, promptRoutingEnabled, routingSchemaReady, apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, tavilyApiKey, leanMode, studioTools, booksNow, activeBookIdNow, chatDeepResearch, voiceDeepResearch, isPaid, planLoaded, accessAllNeurons, maxReplySentences, autoShowMemoryImages, foundryEnabled, forgeOptIn, runOptIn, foundryReady, chatToolPermissions, wikis, activeWiki, activeWikiId, activeWikis, selectedModel, savedModels, addModel, setSelectedModel, deepResearchModel, visionModel, videoModelPrimary, videoDefaultDuration, videoDefaultResolution, videoDefaultAspect, videoGenerateAudio, videoConfirmThreshold, videoIdentityScale, videoQcEnabled, videoMotionModel, falApiKey, splatModelPrimary, splatDefaultQuality, splatMaxFileMb, splatConfirmThreshold, splatMonthlyQuota, splatAutoFallback, customSystemPrompt, getActiveBodyForScope, presets, burplexityApiToken, persistMessage, updateRollingSummary, addChapter, updateChapter, removeChapter, updateBookTitle, loadChapterText, loadChapterTextStrict, loadBookFile, setActiveBookSilent,
       getBooks, getActiveBookId, getShelves, multiShelf, createShelf, renameShelf, deleteShelf, setBookShelfMembership, addBook, addChapters, removeBook, loadFocus, enqueueCatalog, trashAvailable, refreshTrash, restoreBook, setActiveTab, openNotebook]
   );
 
