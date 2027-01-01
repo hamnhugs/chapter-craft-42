@@ -623,9 +623,13 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       /** Say one line in passing, then back to thinking. */
       const sayLine = (line: string): Promise<void> => {
         if (!line || !mineNow() || co.over) return Promise.resolve();
+        // An answer whose window closed (the main model was told what had
+        // been said before it) becomes an opener instead: never two answers.
+        line = company.usable?.(line) ?? line;
         closeMic("company");
         setFsm("speaking");
         setSaying(line);
+        company.heard?.(line);
         voiceLog("said while working", line);
         co.line = new Promise<void>((resolve) => {
           optsRef.current.speak(line, { passing: true, onDone: () => resolve() });
@@ -694,7 +698,9 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
           if (co.line || co.aside || appAudioBusy() || optsRef.current.isAudioActive?.()) continue;
           if (recRef.current?.hearing() || recRef.current?.settling()) continue;
           if (!opened) {
-            if (opener === null || now - began < sayAt) continue;
+            // An answer from the book's card is said as soon as it is ready:
+            // it is the reply's start, not a filler to hold back.
+            if (opener === null || (now - began < sayAt && !company.answered?.())) continue;
             opened = true;
             await sayLine(opener);
           } else if (now - lastLine >= COMPANY_GAPS_MS[Math.min(lines, COMPANY_GAPS_MS.length - 1)]) {

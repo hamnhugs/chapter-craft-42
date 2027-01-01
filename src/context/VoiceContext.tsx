@@ -33,7 +33,9 @@ import { chapterAt, chapterQuiz } from "@/lib/chapterQuiz";
 import { recallStore } from "@/lib/recallStore";
 import { CONTINUE_READING_EVENT, lendRoom, parseReadOn, placeToContinue, readOn } from "@/lib/readOn";
 import { utilityAsk } from "@/lib/utilityAsk";
-import { makeCompanion } from "@/lib/companion";
+import { makeCompanion, type Companion } from "@/lib/companion";
+import { quickBrief } from "@/lib/quickBrief";
+import { highlightStore } from "@/lib/highlights";
 import { turnProgress } from "@/lib/turnProgress";
 import { resolveUtilityModel } from "@/lib/chatHistory";
 import { modelProvider } from "@/lib/providers/registry";
@@ -176,13 +178,23 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const spokenPart = useRef(0);
   if (readAloud.progress) spokenPart.current = readAloud.progress.index / Math.max(1, readAloud.progress.total);
 
+  /** The quick voice of the turn in progress: what it has said goes to Chat. */
+  const companionRef = useRef<Companion | null>(null);
   const handsFree = useHandsFree({
-    company: (asked) => (voicePrefs.get().company
-      ? makeCompanion(companyAsk(), asked, {
-        books: selectContextBooks(books ?? [], bookContextStore.get(), activeBookId).map((b) => b.title),
+    company: (asked) => {
+      if (!voicePrefs.get().company) { companionRef.current = null; return null; }
+      const inPlay = selectContextBooks(books ?? [], bookContextStore.get(), activeBookId);
+      // Highlights load on demand: asked for now, they are on the card from
+      // the next turn if they aren't in yet.
+      for (const b of inPlay.slice(0, 2)) void highlightStore.ensure(b.id).catch(() => { /* the card goes without */ });
+      const c = makeCompanion(companyAsk(), asked, {
+        books: inPlay.map((b) => b.title),
         before: lastReply(messages)?.text ?? "",
-      })
-      : null),
+        brief: quickBrief(inPlay, (id) => highlightStore.get(id)),
+      });
+      companionRef.current = c;
+      return c;
+    },
     working: () => !!turnProgress.get()?.voice,
     cancelTurn: abort,
     onHeard: (part) => {
@@ -195,6 +207,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     onUtterance: async (text, ctl) => (await chapterQuiz.hear(text)) ?? (await quizMe(text)) ?? (await phoneNow(text))?.line ?? sendMessage(text, {
       voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession, onSpeakable: ctl.onSpeakable,
       accompanied: voicePrefs.get().company, onTalked: (pages) => { talkedRef.current = pages; },
+      alreadySaid: () => companionRef.current?.said?.() ?? [],
     }),
     takeBack: takeBackTurn,
     onLeftover: (text) => toast("Hands-free is off. This was not sent:", {

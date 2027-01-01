@@ -227,6 +227,10 @@ interface SendOpts {
   endHandsFree?: () => void;
   /** Hands-free: someone else has already told them it is being looked at. */
   accompanied?: boolean;
+  /** Hands-free: what the quick voice has said aloud so far. Read once, just
+   *  before the request goes out; reading it stops the quick voice from
+   *  answering after that (lib/companion.ts), so the two never disagree. */
+  alreadySaid?: () => string[];
   /** Spoken turns: the pages the reply drew on. They count once it was heard. */
   onTalked?: (pages: Talked[]) => void;
   /** Called on every streamed delta with the cumulative assistant text. */
@@ -317,6 +321,10 @@ const ChatContext = createContext<ChatContextValue | null>(null);
  *  at, so a reply that opens the same way would say it twice. */
 const ACCOMPANIED_NOTE =
   "[While you work, the app has already told them you heard them and what you are doing. Say nothing between tool calls. Start your reply with the answer itself: no greeting, no \"let me check\", no \"I looked it up\".]";
+
+/** The quick voice has already spoken for you this turn (lib/companion.ts). */
+const alreadySaidNote = (lines: string[]) =>
+  `[While you worked, the quick voice already said this aloud, as you: ${JSON.stringify(lines.join(" ").slice(0, 600))}. Carry on from it: don't repeat it or greet again. If it answered them, add only what it left out, in a sentence or two, or a few words that confirm it. If any of it is wrong, correct it plainly first.]`;
 
 const MAX_TOOL_ITERATIONS = TOOL_ROUNDS_PER_REPLY;
 
@@ -1828,7 +1836,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // still matches up to the user's own words.
       const coverNonce = buildFenceNonce();
       const covered = coverageNote(contextBooks, (s) => sanitizeInline(s || "Untitled", coverNonce, 100));
-      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}\n\n${clockNote()}`;
+      let quickSaid: string[] = [];
+      try { quickSaid = opts?.alreadySaid?.() ?? []; } catch { /* a nicety */ }
+      const saidNote = quickSaid.length ? `\n\n${alreadySaidNote(quickSaid)}` : "";
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;
