@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import BookFiguresSection from "@/components/BookFiguresSection";
 import * as MenuPrimitive from "@radix-ui/react-dropdown-menu";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { BookDocument } from "@/types/library";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -26,32 +27,25 @@ import { openPassage } from "@/lib/openPassage";
 import { NO_ACTIVITY, readingLog } from "@/lib/readingLog";
 import { spanOfDays, timeSpent, idleLabel, worthAsking } from "@/lib/bookUse";
 import LibraryTidy from "@/components/LibraryTidy";
+import ShelfGallery, { type GalleryHandle, type GalleryShelf } from "@/components/ShelfGallery";
+import { canFly, Flight, seatsOf, type Flyer } from "@/lib/bookFlight";
 import { isUnfinishedPaper, paperFraction, paperMeta, paperProgressLabel } from "@/lib/paperBook";
 
 /**
- * The library as a deck builder.
+ * The library: a gallery of bookcases, and the shelf you opened.
  *
- * Three things used to live on three screens: books (the card grid), shelves
- * (their own view) and the notebook Chat writes to (a dialog that
- * interrupted every load). Here they are one panel, laid out the way a card
- * game lays out a deck:
+ * At rest there is one thing on the page, the gallery (ShelfGallery): swipe
+ * through the shelves, tap one. It opens where it stands: its books come off
+ * the planks, turn to face you and settle into a grid (lib/bookFlight.ts).
+ * Closing is the same trip backwards.
  *
- *   - One SHELF is open at a time, named at the top of the panel; "Reading
- *     now" is a shelf the app fills by itself.
- *   - The open shelf's BOOKS sit in slots — eight, because Chat takes
- *     eight books at a time.
- *   - The NOTEBOOK Chat is using sits beside the slots, and "Ask Chat"
- *     takes the shelf and that notebook to the chat. Nothing is asked on the
- *     way.
- *   - Underneath is the collection: every book.
+ * Everything else lives inside the shelf it belongs to. "All books" is a
+ * bookcase like the others, and the sorting, filters and tidying-up are in
+ * there. Putting books on a shelf happens on that shelf. Opening a shelf only
+ * looks at it; what Chat has loaded changes only through "Ask Chat".
  *
- * Tapping a card lifts it and offers what you can do with it: Info (the
- * book's profile), Read, and add to / take off the open shelf. Opening a
- * shelf only looks at it — it never changes what Chat has loaded.
- *
- * Shelves are changed from ONE button: the open shelf's name, which opens the
- * list of every shelf. There used to be a sideways-scrolling row of shelf
- * tabs here as well; it was removed at the user's request (2026-11-25).
+ * While the search box has words in it the results stand here instead, and the
+ * gallery (or the open shelf) comes back when it is cleared.
  */
 
 /** Cards mounted at once. The grid grows by this much as you near the end —
@@ -59,12 +53,18 @@ import { isUnfinishedPaper, paperFraction, paperMeta, paperProgressLabel } from 
 const PAGE = 60;
 const SORT_KEY = "vault_deck_sort";
 const DECK_KEY = "vault_deck_tab";
+/** Enough to fill any window on the way in. */
+const FIRST_ROWS = 24;
 /** The automatic tab: books in progress. Not a book_folders row. */
 const NOW_ID = "__reading_now__";
 /** The other automatic tab: paper books still being scanned. Only there when
  *  there is one. */
 const UNFINISHED_ID = "__unfinished__";
 const SLOTS = BOOK_CONTEXT_MAX_BOOKS;
+const ALL_ID = "__all__";
+/** The shelf that is open, for this visit: reading a book and coming back
+ *  finds the shelf as it was left. */
+const OPEN_KEY = "vault_deck_open";
 /** Past this many shelves the "All shelves" list gets a filter box. */
 const FILTER_SHELVES_FROM = 8;
 
@@ -150,6 +150,8 @@ interface CardActions {
   onRead: (book: BookDocument) => void;
   onAskChat: (book: BookDocument) => void;
   onToggleShelf: (book: BookDocument, shelf: OpenShelf) => void;
+  /** Choose its shelves; only where no shelf is open. */
+  onShelves: (id: string) => void;
 }
 
 const BookCardTile: React.FC<{
@@ -202,6 +204,7 @@ const BookCardTile: React.FC<{
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => setMenuOpen((v) => !v)}
           data-deck-card
+          data-book={book.id}
           data-tier={tier.id}
           data-compact={compact || undefined}
           data-paper={paper ? "open" : undefined}
@@ -290,6 +293,13 @@ const BookCardTile: React.FC<{
             <span className="material-symbols-outlined" aria-hidden>psychology</span> Ask Chat
           </button>
         </MenuPrimitive.Item>
+        {!shelf && !paper && (
+          <MenuPrimitive.Item asChild onSelect={() => actions.onShelves(book.id)}>
+            <button type="button" className="cc-btn3d" data-tone="quiet">
+              <span className="material-symbols-outlined" aria-hidden>shelves</span> Shelves
+            </button>
+          </MenuPrimitive.Item>
+        )}
         {shelf && (
           <MenuPrimitive.Item asChild onSelect={() => actions.onToggleShelf(book, shelf)}>
             <button type="button" className="cc-btn3d" data-tone="quiet">
@@ -317,7 +327,9 @@ const PickTile: React.FC<{
   /** Set for a moment when a pick was refused (the shelf is full). */
   refused: boolean;
   onToggle: (id: string) => void;
-}> = React.memo(({ card, index, picked, refused, onToggle }) => {
+  /** What picked and not picked mean here, read out. */
+  says?: [string, string];
+}> = React.memo(({ card, index, picked, refused, onToggle, says = ["going to Chat", "left out"] }) => {
   const { book, tier } = card;
   return (
     <button
@@ -328,7 +340,7 @@ const PickTile: React.FC<{
       data-picked={picked || undefined}
       data-refused={refused || undefined}
       aria-pressed={picked}
-      aria-label={`${book.title}${picked ? " — going to Chat" : " — left out"}`}
+      aria-label={`${book.title}${picked ? ` — ${says[0]}` : ` — ${says[1]}`}`}
       style={{ "--i": index } as React.CSSProperties}
       onClick={() => onToggle(book.id)}
     >
@@ -734,7 +746,6 @@ const LibraryDeck: React.FC<{
   const [shown, setShown] = useState(PAGE);
   const [looseOnly, setLooseOnly] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
-  const collectionRef = useRef<HTMLElement>(null);
 
   // Reading positions live in localStorage per book; read them once per list
   // rather than once per card per render.
@@ -751,7 +762,8 @@ const LibraryDeck: React.FC<{
     [books, cardById],
   );
   const loose = useMemo(() => cards.filter((c) => c.book.folderIds.length === 0), [cards]);
-  const showLoose = looseOnly && shelves.length > 0 && loose.length > 0;
+  // A search looks through everything, whatever was being shown before it.
+  const showLoose = !filtered && looseOnly && shelves.length > 0 && loose.length > 0;
   const [useFilter, setUseFilter] = useState<UseFilter>("all");
   const pool = showLoose ? loose : cards;
   const useCounts = useMemo(
@@ -759,7 +771,7 @@ const LibraryDeck: React.FC<{
     [pool],
   );
   // A filter that has run out of books steps aside rather than show nothing.
-  const activeUse: UseFilter = (useCounts.get(useFilter) ?? 0) > 0 ? useFilter : "all";
+  const activeUse: UseFilter = !filtered && (useCounts.get(useFilter) ?? 0) > 0 ? useFilter : "all";
   const sorted = useMemo(() => sortCards(pool.filter((c) => passesUse(c, activeUse)), sort), [pool, activeUse, sort]);
   // Books worth asking about. Never the one being read, one Chat has loaded,
   // one still being scanned, or one the user said to keep.
@@ -782,40 +794,52 @@ const LibraryDeck: React.FC<{
   );
   const openCard = openId ? cardById.get(openId) ?? null : null;
 
-  // Which tab is open. Remembered; a shelf that has since been deleted falls
-  // back to the shelf Chat has loaded, then to whatever has books in it.
+  // ── Where you are: the gallery, or inside a shelf ─────────────────────
   const [tab, setTab] = useState<string>(() => {
-    try { return localStorage.getItem(DECK_KEY) || ""; } catch { return ""; }
+    try { return sessionStorage.getItem(OPEN_KEY) || localStorage.getItem(DECK_KEY) || ""; } catch { return ""; }
   });
-  const deckId = useMemo(() => {
-    if (tab === UNFINISHED_ID && unfinished.length > 0) return tab;
-    if (tab === NOW_ID || shelves.some((s) => s.id === tab)) return tab;
-    if (loaded.shelfId && shelves.some((s) => s.id === loaded.shelfId)) return loaded.shelfId;
-    return now.length > 0 || shelves.length === 0 ? NOW_ID : shelves[0].id;
-  }, [tab, shelves, loaded.shelfId, now.length, unfinished.length]);
-  const pickTab = (id: string) => {
+  const exists = (id: string) => id === ALL_ID || (id === NOW_ID && now.length > 0) || (id === UNFINISHED_ID && unfinished.length > 0) || shelves.some((s) => s.id === id);
+  // The shelf in question. Remembered; one that is gone falls back to the
+  // shelf Chat has loaded, then to whatever has books in it.
+  const deckId = exists(tab) ? tab
+    : loaded.shelfId && exists(loaded.shelfId) ? loaded.shelfId
+    : now.length > 0 ? NOW_ID : shelves[0]?.id ?? ALL_ID;
+  const [wantsOpen, setWantsOpen] = useState(() => { try { return !!sessionStorage.getItem(OPEN_KEY); } catch { return false; } });
+  // Deleting the open shelf, or finishing its last book, lands in the gallery.
+  const mode: "gallery" | "shelf" = wantsOpen && tab === deckId ? "shelf" : "gallery";
+  const goTo = (id: string, open: boolean) => {
     setTab(id);
-    try { localStorage.setItem(DECK_KEY, id); } catch { /* private mode */ }
+    setWantsOpen(open);
+    try {
+      localStorage.setItem(DECK_KEY, id);
+      if (open) sessionStorage.setItem(OPEN_KEY, id); else sessionStorage.removeItem(OPEN_KEY);
+    } catch { /* private mode */ }
   };
-  const shelf = deckId === NOW_ID || deckId === UNFINISHED_ID ? null : shelves.find((s) => s.id === deckId) ?? null;
+  const shelf = shelves.find((s) => s.id === deckId) ?? null;
   const openShelf = useMemo<OpenShelf | null>(
     () => (shelf ? { id: shelf.id, name: shelf.name, mark: marks.get(shelf.id) } : null),
     [shelf, marks],
   );
-  const countByShelf = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const b of allBooks) for (const id of b.folderIds) m.set(id, (m.get(id) || 0) + 1);
+  const cardsByShelf = useMemo(() => {
+    const m = new Map<string, CardEntry[]>();
+    for (const c of sortCards(allCards, "recent")) for (const id of c.book.folderIds) m.set(id, [...(m.get(id) ?? []), c]);
     return m;
-  }, [allBooks]);
-  const deckCards = useMemo(
-    () => (shelf ? sortCards(allCards.filter((c) => c.book.folderIds.includes(shelf.id)), "recent") : deckId === UNFINISHED_ID ? unfinished : now),
-    [shelf, allCards, now, deckId, unfinished],
-  );
-  const inCounsel = shelf ? loaded.shelfId === shelf.id : false;
-  const deckName = shelf ? shelf.name : deckId === UNFINISHED_ID ? "Unfinished" : "Reading now";
-  const deckMark = shelf ? marks.get(shelf.id) : undefined;
+  }, [allCards]);
+  const gallery = useMemo<GalleryShelf[]>(() => [
+    ...(now.length > 0 ? [{ id: NOW_ID, name: "Reading now", icon: "local_fire_department", cards: now, count: now.length }] : []),
+    { id: ALL_ID, name: "All books", icon: "style", cards: sortCards(allCards, "recent"), count: allCards.length },
+    ...(unfinished.length > 0 ? [{ id: UNFINISHED_ID, name: "Unfinished", icon: "photo_camera", cards: unfinished, count: unfinished.length }] : []),
+    ...shelves.map((s) => {
+      const on = cardsByShelf.get(s.id) ?? [];
+      // No count until membership has loaded: "0" would be a guess.
+      return { id: s.id, name: s.name, icon: "shelves", mark: marks.get(s.id), cards: on, count: membershipLoaded ? on.length : null, empty: "Empty. Open it to add books.", inChat: loaded.shelfId === s.id };
+    }),
+  ], [now, allCards, unfinished, shelves, cardsByShelf, marks, membershipLoaded, loaded.shelfId]);
+  const here = gallery.find((g) => g.id === deckId)!;
+  const deckCards = here.cards;
+  const inCounsel = !!shelf && loaded.shelfId === shelf.id;
 
-  useEffect(() => { setShown(PAGE); }, [sort, books.length, showLoose, activeUse]);
+  useEffect(() => { setShown(PAGE); }, [sort, books.length, showLoose, activeUse, deckId]);
   useEffect(() => {
     const el = sentinel.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -824,7 +848,92 @@ const LibraryDeck: React.FC<{
     }, { rootMargin: "600px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [sorted.length]);
+  }, [sorted.length, deckCards.length, mode]);
+
+  // ── Opening and closing ───────────────────────────────────────────────
+  const stageRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef<HTMLElement>(null);
+  const galleryRef = useRef<GalleryHandle>(null);
+  const flight = useRef<Flight | null>(null);
+  /** What the bookcase looked like at the tap, for the flight that follows. */
+  const takeOff = useRef<{ seats: ReturnType<typeof seatsOf>; cabinet: DOMRect; mark?: DOMRect } | null>(null);
+  const [flying, setFlying] = useState(false);
+  /** Books put in place for the flight; the rest follow once it has landed. */
+  const room = mode === "shelf" && (takeOff.current || flying) ? FIRST_ROWS : shown;
+  const scroller = () => {
+    let el = stageRef.current?.parentElement ?? null;
+    while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    return el;
+  };
+  const fly = (opening: boolean, seats: ReturnType<typeof seatsOf>, cabinet: DOMRect, mark?: DOMRect, from?: Map<HTMLElement, DOMRect>) => {
+    const root = openRef.current, scene = galleryRef.current?.scene();
+    if (!root || !scene) return;
+    const flyers: Flyer[] = Array.from(root.querySelectorAll<HTMLElement>("[data-book]"))
+      .map((el) => ({ el, seat: seats.get(el.dataset.book!) ?? null, from: from?.get(el) }));
+    const title = root.querySelector<HTMLElement>("[data-open-title]");
+    flight.current?.cancel();
+    flight.current = new Flight({
+      opening, flyers, scene, cabinet,
+      title: title && mark ? { el: title, from: mark, plaque: galleryRef.current?.cabinet(deckId)?.querySelector<HTMLElement>("[data-plaque]") ?? null } : null,
+      fade: Array.from(root.querySelectorAll<HTMLElement>("[data-fade]")),
+      onEnd: (open) => {
+        flight.current = null;
+        // In this same frame: one later, and the books would be seen back in
+        // the open shelf for a moment after landing on the planks.
+        flushSync(() => { setFlying(false); if (!open) goTo(deckId, false); });
+        if (!open) { requestAnimationFrame(() => galleryRef.current?.focus(deckId)); }
+      },
+    });
+    setFlying(true);
+  };
+  const openDeck = (id: string) => {
+    const cab = galleryRef.current?.cabinet(id);
+    if (cab && canFly()) {
+      takeOff.current = { seats: seatsOf(cab), cabinet: cab.getBoundingClientRect(), mark: cab.querySelector(".cc-case-mark")?.getBoundingClientRect() };
+      tick(14);
+    }
+    goTo(id, true);
+  };
+  const closeDeck = () => {
+    if (flight.current) { if (flight.current.opening) flight.current.reverse(); return; }
+    const cab = galleryRef.current?.cabinet(deckId);
+    if (!cab || !canFly()) { goTo(deckId, false); requestAnimationFrame(() => galleryRef.current?.focus(deckId)); return; }
+    const from = new Map<HTMLElement, DOMRect>();
+    openRef.current?.querySelectorAll<HTMLElement>("[data-book]").forEach((el) => from.set(el, el.getBoundingClientRect()));
+    const box = scroller();
+    if (box) box.scrollTop = 0;
+    galleryRef.current?.jump(deckId);
+    tick(8);
+    fly(false, seatsOf(cab), cab.getBoundingClientRect(), cab.querySelector(".cc-case-mark")?.getBoundingClientRect(), from);
+  };
+  useLayoutEffect(() => {
+    const t = takeOff.current;
+    takeOff.current = null;
+    if (mode !== "shelf") return;
+    if (t) {
+      const box = scroller();
+      if (box) box.scrollTop = 0;
+      fly(true, t.seats, t.cabinet, t.mark);
+      // Where the keyboard and a screen reader carry on from.
+      openRef.current?.querySelector<HTMLElement>("[data-back]")?.focus({ preventScroll: true });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a flight starts only when the mode turns
+  }, [mode, deckId]);
+  useEffect(() => () => { flight.current?.cancel(); flight.current = null; }, []);
+  // A search puts results where the stage was, in the middle of a flight or not.
+  useLayoutEffect(() => { if (filtered && flight.current) { flight.current.cancel(); flight.current = null; setFlying(false); } }, [filtered]);
+
+  // ── Putting books on the shelf ────────────────────────────────────────
+  const [adding, setAdding] = useState(false);
+  const [addQuery, setAddQuery] = useState("");
+  const [shelvesFor, setShelvesFor] = useState<string | null>(null);
+  const shelvesBook = shelvesFor ? cardById.get(shelvesFor)?.book ?? null : null;
+  // The order stands still while you tap, or a book would jump from under the thumb.
+  const addable = useMemo(() => {
+    if (!adding) return [];
+    const q = addQuery.trim().toLowerCase();
+    return sortCards(allCards, "recent").filter((c) => !isUnfinishedPaper(c.book) && (!q || c.book.title.toLowerCase().includes(q)));
+  }, [adding, addQuery, allCards]);
 
   // One stable set of card actions, so a memoised tile does not re-render
   // (and close its open menu) every time this component does.
@@ -832,6 +941,7 @@ const LibraryDeck: React.FC<{
   latest.current = { handlers, toggleBookShelf, loadFocus };
   const actions = useMemo<CardActions>(() => ({
     onInfo: setOpenId,
+    onShelves: setShelvesFor,
     onRead: (book) => latest.current.handlers.onRead(book),
     onAskChat: (book) => { void latest.current.loadFocus({ kind: "books", bookIds: [book.id], neurons: { kind: "keep" } }); },
     onToggleShelf: (book, target) => {
@@ -845,14 +955,18 @@ const LibraryDeck: React.FC<{
     },
   }), []);
 
+  const toggleOn = useCallback((id: string) => {
+    if (!openShelf) return;
+    tick();
+    latest.current.toggleBookShelf(id, openShelf.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf"));
+  }, [openShelf]);
+
   // ── Shelf housekeeping ───────────────────────────────────────────────
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
-  useEffect(() => { setRenaming(false); }, [deckId]);
+  useEffect(() => { setRenaming(false); setAddQuery(""); }, [deckId, mode]);
 
-  // Every shelf as a list — the one way to change which shelf is open.
+  // Every shelf as a list, for when there are too many to swipe through.
   const [listOpen, setListOpen] = useState(false);
   const [shelfQuery, setShelfQuery] = useState("");
   const filterShelves = shelves.length > FILTER_SHELVES_FROM;
@@ -860,24 +974,31 @@ const LibraryDeck: React.FC<{
     const q = shelfQuery.trim().toLowerCase();
     return q ? shelves.filter((s) => s.name.toLowerCase().includes(q)) : shelves;
   }, [shelves, shelfQuery]);
+  const countByShelf = { get: (id: string) => cardsByShelf.get(id)?.length };
   const pickFromList = (id: string) => {
-    pickTab(id);
     setListOpen(false);
     setShelfQuery("");
+    galleryRef.current?.jump(id);
+    goTo(id, false);
   };
 
-  const commitCreate = async () => {
-    const name = newName.trim();
-    if (!name) { setCreating(false); return; }
+  /** A new shelf opens straight away, ready for its first books. */
+  const startAdding = useRef<string | null>(null);
+  const makeShelf = async (name: string) => {
     try {
       const made = await createShelf(name);
-      setNewName("");
-      setCreating(false);
-      pickTab(made.id);
+      startAdding.current = made.id;
+      goTo(made.id, true);
+      return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not create the shelf");
+      return false;
     }
   };
+  useEffect(() => {
+    setAdding(mode === "shelf" && startAdding.current === deckId);
+    if (startAdding.current === deckId) startAdding.current = null;
+  }, [mode, deckId]);
   const commitRename = async () => {
     const name = renameDraft.trim();
     setRenaming(false);
@@ -927,13 +1048,7 @@ const LibraryDeck: React.FC<{
   const deckIds = useMemo(() => deckCards.map((c) => c.book.id), [deckCards]);
   const pickLimit = Math.min(SLOTS, deckIds.length);
   // Leaving the shelf (or searching) ends the choice — it belonged to that shelf.
-  useEffect(() => { setPicking(false); setLaunching(false); }, [deckId, filtered]);
-  useEffect(() => {
-    if (!picking) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPicking(false); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [picking]);
+  useEffect(() => { setPicking(false); setLaunching(false); }, [deckId, filtered, mode]);
   useEffect(() => {
     if (!refusedId) return;
     const t = window.setTimeout(() => setRefusedId(null), 420);
@@ -987,292 +1102,349 @@ const LibraryDeck: React.FC<{
         return now.length !== picked.length || now.some((id) => !pickedSet.has(id));
       })()
     : true;
-  const toCollection = () => collectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Back out one step at a time: out of choosing, then out of the shelf.
+  const back = () => { if (picking) setPicking(false); else if (adding) setAdding(false); else closeDeck(); };
+  const backRef = useRef(back);
+  backRef.current = back;
+  useEffect(() => {
+    if (mode !== "shelf" || filtered) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[role=dialog], [role=menu]")) return;
+      if (e.target instanceof HTMLInputElement && e.target.type !== "search") return;
+      backRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, filtered]);
+  // A phone's Back button closes the shelf instead of leaving the app.
+  const backStop = useRef(false);
+  useEffect(() => {
+    if (!window.matchMedia?.("(pointer: coarse)").matches) return;
+    if (mode === "shelf" && !backStop.current) {
+      try {
+        if (!history.state?.ccShelf) history.pushState({ ...(history.state ?? {}), ccShelf: 1 }, "");
+        backStop.current = true;
+      } catch { /* a sandboxed frame: Back does what it did */ }
+    } else if (mode !== "shelf" && backStop.current) {
+      backStop.current = false;
+      try { if (history.state?.ccShelf) history.back(); } catch { /* noop */ }
+    }
+    const onPop = () => {
+      if (!backStop.current || history.state?.ccShelf) return;
+      backStop.current = false;
+      closeRef.current();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [mode]);
+  const closeRef = useRef(closeDeck);
+  closeRef.current = closeDeck;
 
-  // Empty slots fill the row out to eight. A phone shows four to a row, so
-  // there the empties stop at the end of the row the last book is on.
-  const empties = shelf ? Math.max(0, SLOTS - deckCards.length) : 0;
-  const phoneEmpties = shelf ? Math.min(empties, (4 - (deckCards.length % 4)) % 4 || 4) : 0;
-  // One plank under every row of the shelf. A phone's row holds four and a
-  // wider screen's eight, so the phone has at least as many rows; the extra
-  // planks are hidden once the screen is wide.
-  const phoneRows = Math.ceil((deckCards.length + phoneEmpties) / 4);
-  const wideRows = Math.ceil((deckCards.length + empties) / 8);
+  // One plank under every row, so the page has to know how many there are.
+  const [cols, setCols] = useState(3);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth, rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      if (!w) return;
+      setWide(w >= 420);
+      setCols(Math.max(3, Math.min(8, Math.floor(w / (w < 640 ? 6.4 * rem : 8.2 * rem)))));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [filtered]);
+  const planks = (n: number) => Array.from({ length: Math.ceil(n / cols) }, (_, i) => (
+    <span key={`plank-${i}`} className="cc-plank" data-fade style={{ gridRow: `${i + 1} / ${i + 2}` }} aria-hidden />
+  ));
+
   const finished = cards.filter((c) => c.level.maxed).length;
   const notebookNames = activeWikis.map((w) => w.name);
+  const withNotebook = notebookNames.length === 0 ? "" : ` · with ${notebookNames.length === 1 ? `“${notebookNames[0]}”` : `${notebookNames.length} notebooks`}`;
   const grid = "grid gap-x-3 gap-y-5 grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8";
+  const art = useCallback((c: CardEntry) => <CardArt book={c.book} />, []);
 
-  return (
-    <div className="flex flex-col gap-4">
-      <section aria-label="Shelves" className="cc-deck">
-        {/* The open shelf, by name. Tapping it lists every shelf. */}
-        <div className="cc-deck-bar">
+  /** Every book, with the tools for a long list. Also what a search shows. */
+  const collection = (
+    <section aria-label="Collection">
+      <div className="cc-collection-tools" data-fade>
+        {filtered ? <span className="flex-1" /> : (
+          <div className="cc-use-row" role="group" aria-label="Show books by use">
+            {USE_FILTERS.map((f) => {
+              const n = useCounts.get(f.id) ?? 0;
+              return (
+                <button key={f.id} type="button" className="cc-use-chip" data-use={f.id} aria-pressed={activeUse === f.id} disabled={n === 0} onClick={() => setUseFilter(f.id)}>
+                  <span className="material-symbols-outlined" aria-hidden>{f.icon}</span>
+                  {f.label} <span className="tabular-nums opacity-75">{n}</span>
+                </button>
+              );
+            })}
+            {shelves.length > 0 && loose.length > 0 && (
+              <button type="button" className="cc-use-chip" aria-pressed={showLoose} onClick={() => setLooseOnly((v) => !v)}>
+                <span className="material-symbols-outlined" aria-hidden>shelves</span>
+                Not on a shelf · {loose.length}
+              </button>
+            )}
+            {!filtered && tidy.length > 0 && (
+              <button type="button" className="cc-use-chip" data-tidy onClick={() => setTidyOpen(true)}>
+                <span className="material-symbols-outlined" aria-hidden>cleaning_services</span>
+                Tidy up <span className="tabular-nums opacity-75">{tidy.length}</span>
+              </button>
+            )}
+          </div>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="cc-sort" aria-label={`Sort books: ${SORTS.find((x) => x.id === sort)!.label}`}>
+              <span className="material-symbols-outlined" aria-hidden>swap_vert</span>
+              {SORTS.find((x) => x.id === sort)!.label}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            {SORTS.map((x) => (
+              <DropdownMenuItem key={x.id} className="min-h-11" onSelect={() => setSort(x.id)}>
+                <span className="material-symbols-outlined text-base mr-2" aria-hidden>{x.icon}</span>
+                <span className="flex-1">{x.label}</span>
+                {sort === x.id && <span className="material-symbols-outlined text-base text-accent" aria-label="Chosen">check</span>}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {sorted.length === 0 ? (
+        <p className="py-10 text-center text-sm text-on-surface-variant">No books match.</p>
+      ) : (
+        <div className={`${grid} pl-1.5 pt-1.5`}>
+          {sorted.slice(0, room).map((c) => (
+            <BookCardTile key={c.book.id} card={c} busy={busyByBook.get(c.book.id)} shelf={null} actions={actions} highlight={highlight} />
+          ))}
+        </div>
+      )}
+      {shown < sorted.length && <div ref={sentinel} className="h-8" aria-hidden />}
+    </section>
+  );
+
+  const slot = !!shelf && !picking && deckCards.length <= shown;
+  const line = picking
+    ? refusedId ? `Chat reads ${SLOTS} at a time. Take one out first.` : `Tap books to choose · ${picked.length} of ${pickLimit}${withNotebook}`
+    : adding ? "Tap books to put them on this shelf."
+    : deckId === ALL_ID && finished > 0 ? `${finished} finished`
+    : inCounsel ? "Chat has this shelf." : null;
+
+  /** The one thing to do with a whole shelf: in the bar where there is room,
+   *  under the thumb on a phone. */
+  const go = shelf && (adding || picking || deckCards.length > 0) && (
+    <div className="cc-open-go" data-foot={wide ? undefined : ""} data-fade>
+      {picking ? (
+        <>
+          <button type="button" className="cc-btn3d" data-tone="quiet" onClick={pickAll} disabled={launching}>
+            {allPicked ? "None" : deckIds.length > SLOTS ? `First ${SLOTS}` : "All"}
+          </button>
           <button
             type="button"
-            className="cc-deck-open"
-            data-shelf-picker
-            aria-haspopup="dialog"
-            aria-label={`Shelf: ${deckName}. Choose another shelf`}
-            title="Choose another shelf"
-            onClick={() => setListOpen(true)}
+            className="cc-btn3d cc-pick-go"
+            data-tone="accent"
+            data-size="lg"
+            disabled={picked.length === 0 || launching}
+            onClick={confirmPick}
+            aria-label={`Ask Chat about ${picked.length} book${picked.length === 1 ? "" : "s"}`}
           >
-            {shelf ? (
-              <span className="cc-deck-mark" style={deckMark ? { background: deckMark.color, color: deckMark.ink } : undefined} aria-hidden>
-                <span className="material-symbols-outlined">{deckMark?.glyph ?? "shelves"}</span>
-              </span>
-            ) : (
-              <span className="material-symbols-outlined text-[18px] text-accent" aria-hidden>{deckId === UNFINISHED_ID ? "photo_camera" : "local_fire_department"}</span>
-            )}
-            <span className="truncate">{deckName}</span>
-            {/* No count for a shelf until membership has loaded: "0" would be a guess. */}
-            {(!shelf || membershipLoaded) && <span className="cc-deck-count">{deckCards.length}</span>}
-            {inCounsel && (
-              <span className="material-symbols-outlined text-[16px] text-accent" title="Chat has this shelf" aria-label="Chat has this shelf">psychology</span>
-            )}
-            <span className="material-symbols-outlined text-[20px] text-on-surface-variant ml-auto" aria-hidden>expand_more</span>
+            <span className="material-symbols-outlined" aria-hidden>psychology</span>
+            {inCounsel && !pickedChanged ? "Open Chat" : "Ask Chat"}
+            {/* Keyed by the count so every change replays the bump. */}
+            <span key={picked.length} className="cc-pick-count" aria-hidden>{picked.length}</span>
           </button>
-          {creating ? (
-            <form onSubmit={(e) => { e.preventDefault(); void commitCreate(); }} className="shrink-0 flex">
-              <input
-                autoFocus
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onBlur={() => void commitCreate()}
-                onKeyDown={(e) => { if (e.key === "Escape") { setNewName(""); setCreating(false); } }}
-                placeholder="Shelf name"
-                aria-label="New shelf name"
-                className="h-11 w-40 rounded-xl bg-surface-container-high border border-outline-variant/40 px-3 text-sm text-foreground"
-              />
-            </form>
-          ) : (
-            <button type="button" className="cc-deck-pin" data-new onClick={() => setCreating(true)} title="New shelf">
-              <span className="material-symbols-outlined text-[20px]" aria-hidden>add</span>
-              <span className="sr-only sm:not-sr-only">New shelf</span>
-            </button>
-          )}
-        </div>
+        </>
+      ) : adding ? (
+        <button type="button" className="cc-btn3d" data-size="lg" onClick={() => setAdding(false)}>
+          <span className="material-symbols-outlined" aria-hidden>check</span> Done
+        </button>
+      ) : (
+        <button type="button" className="cc-btn3d" data-tone="accent" data-size="lg" onClick={askCounsel}>
+          <span className="material-symbols-outlined" aria-hidden>psychology</span>
+          {inCounsel ? "Open Chat" : "Ask Chat"}
+        </button>
+      )}
+    </div>
+  );
 
-        {!filtered && (
-          <div className="cc-deck-body" data-deck-body>
-            <div className="min-w-0 flex-1 flex flex-col gap-2">
-              <div className="flex items-center gap-2 min-h-[2rem]">
-                {renaming && shelf ? (
-                  <form onSubmit={(e) => { e.preventDefault(); void commitRename(); }} className="flex-1 min-w-0">
-                    <input
-                      autoFocus
-                      value={renameDraft}
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      onBlur={() => void commitRename()}
-                      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setRenaming(false); } }}
-                      aria-label="Shelf name"
-                      className="w-full max-w-xs rounded-lg bg-surface-container-high border border-outline-variant/40 px-2 py-1 text-sm font-bold text-foreground"
+  return (
+    <div>
+      {filtered ? collection : (
+        <div ref={stageRef} className="cc-stage" data-flying={flying || undefined}>
+          <ShelfGallery
+            ref={galleryRef}
+            shelves={gallery}
+            at={deckId}
+            onAt={(id) => { if (mode === "gallery" && id !== deckId && exists(id)) startTransition(() => goTo(id, false)); }}
+            onOpen={openDeck}
+            onCreate={makeShelf}
+            onList={() => setListOpen(true)}
+            art={art}
+            tick={tick}
+            covered={mode === "shelf"}
+          />
+          {mode === "shelf" && (
+            <section ref={openRef} className="cc-open" data-open-shelf={deckId} aria-label={here.name} style={{ "--cols": cols } as React.CSSProperties}>
+              <header className="cc-open-bar">
+                <span className="cc-open-bar-back" data-fade aria-hidden />
+                <button type="button" className="cc-open-icon" data-back data-fade aria-label={picking ? "Stop choosing" : adding ? "Done adding" : "Back to the shelves"} onClick={back}>
+                  <span className="material-symbols-outlined" aria-hidden>{picking || adding ? "close" : "arrow_back"}</span>
+                </button>
+                <div className="min-w-0 flex-1">
+                  {renaming && shelf ? (
+                    <form onSubmit={(e) => { e.preventDefault(); void commitRename(); }}>
+                      <input
+                        autoFocus
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onBlur={() => void commitRename()}
+                        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setRenaming(false); } }}
+                        aria-label="Shelf name"
+                        className="h-11 w-full max-w-xs rounded-xl bg-surface-container-high border border-outline-variant/40 px-3 font-bold text-foreground"
+                      />
+                    </form>
+                  ) : (
+                    <h2 className="cc-open-title" data-open-title>
+                      <span className="cc-case-mark" style={here.mark ? { background: here.mark.color, color: here.mark.ink } : undefined} aria-hidden>
+                        <span className="material-symbols-outlined">{here.mark?.glyph ?? here.icon}</span>
+                      </span>
+                      <span className="truncate">{here.name}</span>
+                      {here.count !== null && <span className="cc-case-count">{here.count}</span>}
+                    </h2>
+                  )}
+                  {line && <p className="cc-open-line" data-fade data-refused={refusedId ? true : undefined} aria-live="polite">{line}</p>}
+                </div>
+                {wide && !renaming && go}
+                {shelf && !picking && !adding && !renaming && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button type="button" className="cc-open-icon" data-fade aria-label={`More for shelf ${shelf.name}`} title="Shelf options">
+                          <span className="material-symbols-outlined" aria-hidden>more_horiz</span>
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-60">
+                        <DropdownMenuItem onSelect={() => { setRenameDraft(shelf.name); setRenaming(true); }}>
+                          <span className="material-symbols-outlined text-base mr-2" aria-hidden>edit</span> Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={deckCards.length === 0} onSelect={summarizeBooks}>
+                          <span className="material-symbols-outlined text-base mr-2" aria-hidden>summarize</span>
+                          <span className="flex flex-col">
+                            <span>Summarize its books</span>
+                            <span className="text-[11px] text-on-surface-variant">Helps Chat find the right chapter. Uses your AI key.</span>
+                          </span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => void removeShelf()} className="text-destructive focus:text-destructive">
+                          <span className="material-symbols-outlined text-base mr-2" aria-hidden>delete</span> Delete shelf
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
+              </header>
+
+              {deckId === ALL_ID ? (
+                <>
+                  {collection}
+                  <div data-fade>
+                    <LibraryTidy
+                      userId={user?.id ?? null}
+                      books={tidy}
+                      softDelete={softDelete}
+                      open={tidyOpen}
+                      onOpenChange={setTidyOpen}
+                      onRead={handlers.onRead}
+                      onRemove={handlers.onRemove}
+                      art={(b) => <CardArt book={b} />}
                     />
-                  </form>
-                ) : picking ? (
-                  <p className="cc-pick-line flex-1 min-w-0 truncate text-xs font-bold text-foreground" data-refused={refusedId ? true : undefined} aria-live="polite">
-                    {refusedId
-                      ? `Chat reads ${SLOTS} at a time — take one out first.`
-                      : `Tap books to choose · ${picked.length} of ${pickLimit}`}
-                  </p>
-                ) : (
-                  <p className="flex-1 min-w-0 truncate text-xs text-on-surface-variant">
-                    {shelf
-                      ? deckCards.length === 0
-                        ? "Empty shelf. Tap a book below, then “Add to " + shelf.name + "”."
-                        : deckCards.length > SLOTS
-                          ? `${deckCards.length} books. Chat reads ${SLOTS} at a time — Ask Chat lets you pick which.`
-                          : `${deckCards.length} of ${SLOTS} — the books Chat reads together.`
-                      : deckId === UNFINISHED_ID
-                        ? "Paper books you are still scanning."
-                      : now.length === 0
-                        ? "Books you have started show up here by themselves."
-                        : "Filled in for you: the books you are part-way through."}
-                  </p>
-                )}
-                {picking && (
-                  <button type="button" className="cc-btn3d shrink-0" data-tone="quiet" data-size="sm" onClick={pickAll}>
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden>{allPicked ? "remove_done" : "done_all"}</span>
-                    {allPicked ? "None" : deckIds.length > SLOTS ? `First ${SLOTS}` : "All"}
-                  </button>
-                )}
-                {shelf && !renaming && !picking && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button type="button" className="cc-tap-44 shrink-0 w-9 h-9 grid place-items-center rounded-lg text-on-surface-variant hover:text-foreground hover:bg-surface-container-highest" aria-label={`More for shelf ${shelf.name}`} title="Shelf options">
-                        <span className="material-symbols-outlined text-[20px]" aria-hidden>more_horiz</span>
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="min-w-60">
-                      <DropdownMenuItem onSelect={() => { setRenameDraft(shelf.name); setRenaming(true); }}>
-                        <span className="material-symbols-outlined text-base mr-2" aria-hidden>edit</span> Rename
-                      </DropdownMenuItem>
-                      <DropdownMenuItem disabled={deckCards.length === 0} onSelect={summarizeBooks}>
-                        <span className="material-symbols-outlined text-base mr-2" aria-hidden>summarize</span>
-                        <span className="flex flex-col">
-                          <span>Summarize its books</span>
-                          <span className="text-[11px] text-on-surface-variant">Helps Chat find the right chapter. Uses your AI key.</span>
-                        </span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => void removeShelf()} className="text-destructive focus:text-destructive">
-                        <span className="material-symbols-outlined text-base mr-2" aria-hidden>delete</span> Delete shelf
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
-              {(deckCards.length > 0 || empties > 0) && (
+                  </div>
+                </>
+              ) : adding && shelf ? (
+                <>
+                  {allCards.length > 12 && (
+                    <input
+                      type="search"
+                      value={addQuery}
+                      onChange={(e) => setAddQuery(e.target.value)}
+                      placeholder="Find a book"
+                      aria-label="Find a book to add"
+                      className="h-11 w-full max-w-sm rounded-xl bg-surface-container-high border border-outline-variant/40 px-3 text-sm text-foreground"
+                    />
+                  )}
+                  <div className="cc-open-rows" data-picking role="group" aria-label={`Books to put on ${shelf.name}`}>
+                    {planks(Math.min(addable.length, shown))}
+                    {addable.slice(0, shown).map((c, i) => (
+                      <PickTile key={c.book.id} card={c} index={Math.min(i, 12)} picked={c.book.folderIds.includes(shelf.id)} refused={false} onToggle={toggleOn} says={["on this shelf", "not on this shelf"]} />
+                    ))}
+                  </div>
+                  {addable.length === 0 && <p className="py-8 text-center text-sm text-on-surface-variant">{addQuery.trim() ? `No book called “${addQuery.trim()}”.` : "Add a book to your library first."}</p>}
+                  {shown < addable.length && <div ref={sentinel} className="h-8" aria-hidden />}
+                </>
+              ) : deckCards.length === 0 ? (
+                <div className="cc-open-none" data-fade>
+                  <p>{here.count === null ? "Getting its books…" : "Nothing on this shelf yet."}</p>
+                  {here.count !== null && (
+                    <button type="button" className="cc-btn3d" data-tone="accent" data-size="lg" onClick={() => setAdding(true)}>
+                      <span className="material-symbols-outlined" aria-hidden>add</span> Add books
+                    </button>
+                  )}
+                </div>
+              ) : (
                 <div
-                  className="cc-shelf-rows grid grid-cols-4 sm:grid-cols-8 gap-x-2.5 pt-1.5 pl-1.5"
+                  className="cc-open-rows"
                   data-picking={picking || undefined}
                   data-launching={launching || undefined}
                   role={picking ? "group" : undefined}
-                  aria-label={picking ? `Books on ${shelf?.name} — tap to choose which go to Chat` : undefined}
+                  aria-label={picking ? `Books on ${here.name}. Tap to choose which go to Chat` : undefined}
                 >
-                  {Array.from({ length: phoneRows }, (_, i) => (
-                    <span key={`plank-${i}`} className="cc-plank" style={{ gridRow: `${i + 1} / ${i + 2}` }} data-phone-only={i >= wideRows || undefined} aria-hidden />
-                  ))}
-                  {deckCards.map((c, i) => (picking ? (
-                    <PickTile key={c.book.id} card={c} index={i} picked={pickedSet.has(c.book.id)} refused={refusedId === c.book.id} onToggle={togglePick} />
+                  {planks(Math.min(deckCards.length, room) + (slot ? 1 : 0))}
+                  {deckCards.slice(0, room).map((c, i) => (picking ? (
+                    <PickTile key={c.book.id} card={c} index={Math.min(i, 12)} picked={pickedSet.has(c.book.id)} refused={refusedId === c.book.id} onToggle={togglePick} />
                   ) : (
                     <BookCardTile key={c.book.id} card={c} compact busy={busyByBook.get(c.book.id)} shelf={openShelf} actions={actions} />
                   )))}
-                  {!picking && Array.from({ length: empties }, (_, i) => (
-                    <button
-                      key={`empty-${i}`}
-                      type="button"
-                      onClick={toCollection}
-                      className="cc-slot"
-                      data-wide={i >= phoneEmpties || undefined}
-                      aria-label={`Empty slot — choose a book to add to ${shelf?.name}`}
-                    >
+                  {slot && (
+                    <button type="button" className="cc-open-slot" data-fade aria-label={`Add books to ${here.name}`} onClick={() => setAdding(true)}>
                       <span className="material-symbols-outlined" aria-hidden>add</span>
+                      Add
                     </button>
-                  ))}
+                  )}
                 </div>
               )}
-            </div>
+              {deckId !== ALL_ID && !adding && shown < deckCards.length && <div ref={sentinel} className="h-8" aria-hidden />}
 
-            {/* The one button that takes these books to Chat; the line under it names the notebook that goes along.
-                A shelf only: "Reading now" is a view of what's in progress, not
-                something to hand to Chat. */}
-            {shelf && picking && (
-            <div className="cc-deck-go" data-picking>
-              <button
-                type="button"
-                className="cc-btn3d cc-pick-go w-full"
-                data-tone="accent"
-                data-size="lg"
-                disabled={picked.length === 0 || launching}
-                onClick={confirmPick}
-                aria-label={`Ask Chat about ${picked.length} book${picked.length === 1 ? "" : "s"}`}
-              >
-                <span className="material-symbols-outlined" aria-hidden>psychology</span>
-                {inCounsel && !pickedChanged ? "Open Chat" : "Ask Chat"}
-                {/* Keyed by the count so every change replays the bump. */}
-                <span key={picked.length} className="cc-pick-count" aria-hidden>{picked.length}</span>
-              </button>
-              <button type="button" className="cc-btn3d w-full" data-tone="quiet" data-size="sm" disabled={launching} onClick={() => setPicking(false)}>
-                Cancel
-              </button>
-            </div>
-            )}
-            {shelf && !picking && (
-            <div className="cc-deck-go">
-              <button type="button" className="cc-btn3d w-full" data-tone="accent" data-size="lg" disabled={deckCards.length === 0} onClick={askCounsel}>
-                <span className="material-symbols-outlined" aria-hidden>psychology</span>
-                {inCounsel ? "Open Chat" : "Ask Chat"}
-              </button>
-              <p className="text-[11px] text-center text-on-surface-variant leading-snug">
-                {deckCards.length === 0
-                  ? "Add a book first."
-                  : inCounsel
-                    ? "Chat has this shelf."
-                    : notebookNames.length === 0
-                      ? "Takes this shelf to the chat."
-                      : `Takes this shelf and ${notebookNames.length === 1 ? `the notebook “${notebookNames[0]}”` : `${notebookNames.length} notebooks`} to the chat.`}
-              </p>
-            </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {!filtered && (
-        <LibraryTidy
-          userId={user?.id ?? null}
-          books={tidy}
-          softDelete={softDelete}
-          open={tidyOpen}
-          onOpenChange={setTidyOpen}
-          onRead={handlers.onRead}
-          onRemove={handlers.onRemove}
-          art={(b) => <CardArt book={b} />}
-        />
+              {!wide && go}
+            </section>
+          )}
+        </div>
       )}
 
-      <section aria-label="Collection" ref={collectionRef} className="scroll-mt-3">
-        <div className="cc-banner mb-4 flex-wrap">
-          <span className="material-symbols-outlined text-primary" aria-hidden>style</span>
-          <span>{filtered ? "Matches" : "All books"}</span>
-          <span className="text-xs font-semibold text-on-surface-variant">
-            {sorted.length}
-            <span className="hidden sm:inline">{!filtered && !showLoose && finished > 0 ? ` · ${finished} finished` : ""}</span>
-          </span>
-          <div className="w-full sm:w-auto sm:ml-auto flex items-center gap-1">
-          <div className="ml-auto flex items-center gap-1" role="group" aria-label="Sort books">
-            {SORTS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                aria-pressed={sort === s.id}
-                onClick={() => setSort(s.id)}
-                title={`Sort by ${s.label}`}
-                aria-label={`Sort by ${s.label}`}
-                className={`cc-tap-44 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                  sort === s.id ? "bg-accent/20 text-accent" : "text-on-surface-variant hover:text-foreground hover:bg-surface-container-highest"
-                }`}
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden>{s.icon}</span>
-                <span className="hidden sm:inline">{s.label}</span>
-              </button>
-            ))}
-          </div>
-          </div>
-        </div>
-        <div className="cc-use-row" role="group" aria-label="Show books by use">
-          {USE_FILTERS.map((f) => {
-            const n = useCounts.get(f.id) ?? 0;
-            return (
-              <button key={f.id} type="button" className="cc-use-chip" data-use={f.id} aria-pressed={activeUse === f.id} disabled={n === 0} onClick={() => setUseFilter(f.id)}>
-                <span className="material-symbols-outlined" aria-hidden>{f.icon}</span>
-                {f.label} <span className="tabular-nums opacity-75">{n}</span>
-              </button>
-            );
-          })}
-          {shelves.length > 0 && loose.length > 0 && (
-            <button type="button" className="cc-use-chip" aria-pressed={showLoose} onClick={() => setLooseOnly((v) => !v)}>
-              <span className="material-symbols-outlined" aria-hidden>shelves</span>
-              Not on a shelf · {loose.length}
-            </button>
-          )}
-          {!filtered && tidy.length > 0 && (
-            <button type="button" className="cc-use-chip" data-tidy onClick={() => setTidyOpen(true)}>
-              <span className="material-symbols-outlined" aria-hidden>cleaning_services</span>
-              Tidy up <span className="tabular-nums opacity-75">{tidy.length}</span>
-            </button>
-          )}
-        </div>
-        {sorted.length === 0 ? (
-          <p className="py-10 text-center text-sm text-on-surface-variant">No books match.</p>
-        ) : (
-          <div className={`${grid} pl-1.5 pt-1.5`}>
-            {sorted.slice(0, shown).map((c) => (
-              <BookCardTile key={c.book.id} card={c} busy={busyByBook.get(c.book.id)} shelf={openShelf} actions={actions} highlight={highlight} />
-            ))}
-          </div>
-        )}
-        {shown < sorted.length && <div ref={sentinel} className="h-8" aria-hidden />}
-      </section>
+      {/* Which shelves one book is on. */}
+      <Sheet open={!!shelvesBook} onOpenChange={(o) => { if (!o) setShelvesFor(null); }}>
+        <SheetContent side="bottom" className="cc-shelf-sheet max-h-[80dvh]" onOpenAutoFocus={(e) => e.preventDefault()}>
+          <SheetTitle className="font-headline text-lg text-foreground truncate pr-8">{shelvesBook?.title}</SheetTitle>
+          <SheetDescription className="text-xs text-on-surface-variant">{shelves.length > 0 ? "Tap the shelves it belongs on." : "You have no shelves yet. Swipe to the end of the gallery to make one."}</SheetDescription>
+          <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain -mx-2">
+            {shelvesBook && shelves.map((s) => {
+              const mark = marks.get(s.id), on = shelvesBook.folderIds.includes(s.id);
+              return (
+                <li key={s.id}>
+                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
+                    <span className="cc-deck-mark" style={mark ? { background: mark.color, color: mark.ink } : undefined} aria-hidden>
+                      <span className="material-symbols-outlined">{mark?.glyph ?? "shelves"}</span>
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-left">{s.name}</span>
+                    <span className={`material-symbols-outlined ${on ? "text-accent" : "opacity-40"}`} aria-hidden>{on ? "check_circle" : "add_circle"}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </SheetContent>
+      </Sheet>
 
       <Sheet open={listOpen} onOpenChange={(o) => { setListOpen(o); if (!o) setShelfQuery(""); }}>
         <SheetContent
@@ -1284,7 +1456,7 @@ const LibraryDeck: React.FC<{
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <SheetTitle className="font-headline text-lg text-foreground">Shelves</SheetTitle>
-          <SheetDescription className="sr-only">Every shelf. Choose one to open it.</SheetDescription>
+          <SheetDescription className="sr-only">Every shelf. Choose one to go to it.</SheetDescription>
           {filterShelves && (
             <input
               type="search"
@@ -1298,12 +1470,17 @@ const LibraryDeck: React.FC<{
           <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain -mx-2">
             {!shelfQuery.trim() && (
               <li>
-                <button type="button" className="cc-shelf-row" aria-current={deckId === NOW_ID || undefined} onClick={() => pickFromList(NOW_ID)}>
+                {now.length > 0 && <button type="button" className="cc-shelf-row" aria-current={deckId === NOW_ID || undefined} onClick={() => pickFromList(NOW_ID)}>
                   <span className="cc-deck-mark" aria-hidden>
                     <span className="material-symbols-outlined text-accent">local_fire_department</span>
                   </span>
                   <span className="min-w-0 flex-1 truncate text-left">Reading now</span>
                   <span className="cc-deck-count">{now.length}</span>
+                </button>}
+                <button type="button" className="cc-shelf-row" aria-current={deckId === ALL_ID || undefined} onClick={() => pickFromList(ALL_ID)}>
+                  <span className="cc-deck-mark" aria-hidden><span className="material-symbols-outlined text-accent">style</span></span>
+                  <span className="min-w-0 flex-1 truncate text-left">All books</span>
+                  <span className="cc-deck-count">{allBooks.length}</span>
                 </button>
                 {unfinished.length > 0 && (
                   <button type="button" className="cc-shelf-row" aria-current={deckId === UNFINISHED_ID || undefined} onClick={() => pickFromList(UNFINISHED_ID)}>

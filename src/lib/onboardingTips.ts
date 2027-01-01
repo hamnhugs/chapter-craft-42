@@ -30,7 +30,7 @@ export const TAB_TIPS: Record<TipId, TabTip> = {
     name: "Library tour",
     steps: [
       { title: "Your books live here", body: "Tap Add books and pick a file. A YouTube link works too.", target: tourTarget("add-books") },
-      { title: "Tap a book", body: "Then you can read it, or ask me about it." },
+      { title: "Tap a book", body: "Read it, or ask me about it. If it is on a shelf, tap the shelf first." },
     ],
   },
   chat: {

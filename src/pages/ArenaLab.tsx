@@ -252,12 +252,16 @@ const LAB_MEMBERS: Record<number, number[]> = { 0: [0], 12: [0], 14: [0], 4: [1]
 const LibraryLab: React.FC = () => {
   const real = useApp();
   React.useState(seedActivity);
-  const [shelves, setShelves] = React.useState<BookFolder[]>(() => LAB_SHELVES.map((name, i) => ({
+  // `&many`: a library far bigger than most, for timing the gallery.
+  const many = window.location.hash.includes("many");
+  const [shelves, setShelves] = React.useState<BookFolder[]>(() => (many ? Array.from({ length: 40 }, (_, i) => `${LAB_SHELVES[i % 4]} ${i + 1}`) : LAB_SHELVES).map((name, i) => ({
     id: `lab-shelf-${i}`, user_id: "lab", name, sort_index: i, created_at: "", updated_at: "",
   })));
-  const [books, setBooks] = React.useState<BookDocument[]>(() => fixtureBooks().map((b, i) => ({
-    ...b, folderIds: (LAB_MEMBERS[i] ?? []).map((s) => `lab-shelf-${s}`),
-  })));
+  const [books, setBooks] = React.useState<BookDocument[]>(() => {
+    const some = fixtureBooks();
+    if (many) return Array.from({ length: 600 }, (_, i) => ({ ...some[i % some.length], id: `lab-book-${i}`, folderIds: [`lab-shelf-${i % 40}`, `lab-shelf-${(i * 7) % 11}`] }));
+    return some.map((b, i) => ({ ...b, folderIds: (LAB_MEMBERS[i] ?? []).map((s) => `lab-shelf-${s}`) }));
+  });
   const [tab, setTab] = React.useState<typeof real.activeTab>("library");
   const value = useMemo(() => ({
     ...real,
