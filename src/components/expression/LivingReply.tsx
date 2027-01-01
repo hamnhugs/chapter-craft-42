@@ -8,7 +8,7 @@ import { Conductor } from "@/lib/expression/conductor";
 import { readable, themeInk } from "@/lib/expression/palette";
 import { oneFeel } from "@/lib/expression/reflex";
 import { findPhrase } from "@/lib/expression/stageWords";
-import { spokenCue, useExpressionLevel, usePerformance } from "@/lib/expression/store";
+import { spokenCue, stageMemory, useExpressionLevel, usePerformance } from "@/lib/expression/store";
 import { loadVoice } from "@/lib/expression/voices";
 import { useReveal, type Hold } from "@/lib/expression/useReveal";
 import { useTheme } from "@/context/ThemeContext";
@@ -40,13 +40,15 @@ const Performed: React.FC<Props & { moves: boolean }> = ({ id, text, writing, re
   // Live means it happened in front of you: scrolling back to an old reply, or
   // coming back to the tab, must not set everything off again.
   const [live] = useState(!restored && (writing || show.live));
-  const [conductor] = useState(() => new Conductor(live && moves));
+  const [conductor] = useState(() => new Conductor(live && moves, stageMemory(id).played));
   conductor.live = live && moves;
   const box = useRef<HTMLDivElement>(null), skin = useRef<SkinHandle>(null);
   const { themeId, face } = useTheme();
 
   const holds = useMemo<Hold[]>(() => show.words.filter((w) => w.beat > 0).slice(0, 2).map((w) => ({ at: findPhrase(text.toLowerCase(), w.say), ms: w.beat })).filter((h) => h.at > 0), [show.words, text]);
-  const { shown, arriving } = useReveal(text, writing, live && moves, holds);
+  const { shown, arriving } = useReveal(text, writing, live && moves, holds, stageMemory(id).shown);
+  conductor.showing(shown);
+  useEffect(() => { if (writing || arriving) stageMemory(id).shown = shown.length; }, [id, shown, writing, arriving]);
 
   // Before the Director has answered, and when there is none: the punctuation.
   const reflex = useMemo(() => (live && !show.direction ? oneFeel(shown) : null), [live, show.direction, shown]);

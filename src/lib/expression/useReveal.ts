@@ -20,8 +20,8 @@ export function nextCut(text: string, from: number, want: number): number {
   return i;
 }
 
-export function useReveal(text: string, writing: boolean, on: boolean, holds: Hold[]): { shown: string; arriving: boolean } {
-  const [cut, setCut] = useState(() => (on && writing ? 0 : text.length));
+export function useReveal(text: string, writing: boolean, on: boolean, holds: Hold[], already = 0): { shown: string; arriving: boolean } {
+  const [cut, setCut] = useState(() => (on && writing ? Math.min(already, text.length) : text.length));
   const started = useRef(on && writing);
   const live = useRef({ text, writing, holds });
   live.current = { text, writing, holds };
@@ -31,9 +31,10 @@ export function useReveal(text: string, writing: boolean, on: boolean, holds: Ho
   const running = on && started.current;
 
   useEffect(() => {
-    if (!running) return;
+    // Turned off half way (Calm, Off): everything there is, at once.
+    if (!running) { at.current = live.current.text.length; setCut(at.current); setFading(false); return; }
     setFading(true);
-    let last = performance.now(), quiet = 0;
+    let last = performance.now(), quiet = 0, endRate = 0;
     const t = setInterval(() => {
       const { text: full, writing: more, holds: hs } = live.current;
       const now = performance.now(), dt = Math.min(0.12, (now - last) / 1000);
@@ -48,8 +49,10 @@ export function useReveal(text: string, writing: boolean, on: boolean, holds: Ho
       quiet = 0;
       if (document.hidden) { at.current = full.length; setCut(at.current); return; }
       if (now < rest.current) return;
-      const aim = Math.min(900, Math.max(46, behind / (more ? 0.5 : 0.35)));
-      speed.current += (aim - speed.current) * 0.3;
+      // All of it is here: whatever is left is out in little over half a second.
+      if (!more && !endRate) endRate = Math.max(110, behind / 0.55);
+      if (endRate && !more) speed.current = Math.max(speed.current, endRate);
+      else speed.current += (Math.max(46, behind / 0.5) - speed.current) * 0.3;
       let to = nextCut(full, at.current, Math.round(at.current + speed.current * dt));
       const hold = hs.find((h) => h.at >= at.current && h.at < to && !used.current.has(h.at));
       if (hold && hold.at > at.current) to = hold.at;
@@ -59,5 +62,5 @@ export function useReveal(text: string, writing: boolean, on: boolean, holds: Ho
     return () => clearInterval(t);
   }, [running]);
 
-  return running || fading ? { shown: text.slice(0, cut), arriving: true } : { shown: text, arriving: false };
+  return on && (running || fading) ? { shown: text.slice(0, cut), arriving: true } : { shown: text, arriving: false };
 }

@@ -58,6 +58,19 @@ function write(): void {
   while (all.length) { try { localStorage.setItem(KEY, JSON.stringify(all)); return; } catch { all = all.slice(Math.ceil(all.length / 2)); } }
 }
 
+/** Told when the chat is emptied or changes hands, before it is. */
+const resets = new Set<() => void>();
+export const onReset = (f: () => void): void => { resets.add(f); };
+
+/** How far a reply had got, and which words have had their moment, for when its
+ *  bubble is rebuilt half way through (another tab and back). */
+const memory = new Map<string, { shown: number; played: Set<string> }>();
+export function stageMemory(id: string | undefined): { shown: number; played: Set<string> } {
+  let m = id ? memory.get(id) : undefined;
+  if (!m) { m = { shown: 0, played: new Set() }; if (id) { memory.set(id, m); if (memory.size > 80) memory.delete(memory.keys().next().value!); } }
+  return m;
+}
+
 export const performances = {
   get(id: string | undefined): Performance { load(); return (id && perf.get(id)) || NOTHING; },
   set(id: string, change: Partial<Performance>, rawFlick?: unknown): void {
@@ -83,14 +96,17 @@ export const performances = {
     return out.slice(-6);
   },
   /** Each account keeps its own: an aside quotes what was said. */
+  /** Chat left the screen: coming back finds it all standing where it stood. */
+  settle(): void { for (const [id, p] of perf) if (p.live) { perf.set(id, { ...p, live: false }); listeners.get(id)?.forEach((l) => l()); } },
   setUser(uid: string | null): void {
     const key = uid ? `cc-living-bubbles:${uid}` : "cc-living-bubbles";
     if (key === KEY) return;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; write(); }
+    resets.forEach((f) => f());
     KEY = key; loaded = false; perf.clear(); rawFlicks.clear();
     listeners.forEach((s) => s.forEach((l) => l()));
   },
-  clear(): void { if (saveTimer) clearTimeout(saveTimer); saveTimer = null; perf.clear(); rawFlicks.clear(); listeners.forEach((s) => s.forEach((l) => l())); try { localStorage.removeItem(KEY); } catch { /* fine */ } },
+  clear(): void { resets.forEach((f) => f()); if (saveTimer) clearTimeout(saveTimer); saveTimer = null; perf.clear(); rawFlicks.clear(); listeners.forEach((s) => s.forEach((l) => l())); try { localStorage.removeItem(KEY); } catch { /* fine */ } },
 };
 
 export function usePerformance(id: string | undefined): Performance {

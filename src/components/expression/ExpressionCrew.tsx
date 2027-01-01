@@ -1,13 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { useTheme } from "@/context/ThemeContext";
 import type { ChatMessage } from "@/context/ChatContext";
 import { crewAsk, crewAvailable } from "@/lib/expression/askCrew";
 import { animate, direct, letter, type Ask, type Scene } from "@/lib/expression/crew";
 import { findPhrase } from "@/lib/expression/stageWords";
-import { expressionLevel, performances } from "@/lib/expression/store";
+import { onReset, performances, useExpressionLevel } from "@/lib/expression/store";
 import { readJson, type WordAct } from "@/lib/expression/score";
 import { warmVoices } from "@/lib/expression/voices";
+import type { UtilityKeys } from "@/lib/utilityAsk";
 import { wormGesture } from "@/lib/wormGesture";
 
 /**
@@ -28,6 +29,7 @@ const sentenceEnd = (s: string) => Math.max(s.lastIndexOf(". "), s.lastIndexOf("
 export function stageReply(ask: Ask, scene: () => Scene, id: string, userId: string | undefined, ctl: AbortController) {
   let lettered = 0, directed = false, busy = false;
   const push = (fresh: WordAct[], base: number, pass: WordAct[][]) => {
+    if (ctl.signal.aborted) return;
     pass[base] = fresh;
     performances.set(id, { words: pass.flat(), live: true });
   };
@@ -57,9 +59,10 @@ export function stageReply(ask: Ask, scene: () => Scene, id: string, userId: str
       let raw: unknown = null;
       try {
         const flick = await animate(async (job) => { const t = await ask(job); raw = readJson(t); return t; }, scene(), film, ctl.signal);
+        if (ctl.signal.aborted) return;
         performances.set(id, { flick, drawing: false }, flick ? raw : undefined);
         if (flick) wormGesture("present");
-      } catch (e) { performances.set(id, { drawing: false }); quiet(e); }
+      } catch (e) { if (!ctl.signal.aborted) performances.set(id, { drawing: false }); quiet(e); }
     }).catch(quiet);
   };
   return (done: boolean) => {
@@ -71,41 +74,50 @@ export function stageReply(ask: Ask, scene: () => Scene, id: string, userId: str
 }
 const quiet = (e: unknown) => { if (!(e instanceof DOMException && e.name === "AbortError")) console.info("[expression]", e instanceof Error ? e.message : e); };
 
+interface Now { keys: UtilityKeys; messages: ChatMessage[]; themeId: string }
+/** Outside the component: looking at another tab half way through a reply must
+ *  not call the crew in twice. */
+let now: Now | null = null;
+let job: { id: string; step: (done: boolean) => void; ctl: AbortController; over: boolean } | null = null;
+/** Every reply still being staged; the last one may yet be drawing. */
+const calls = new Set<AbortController>();
+const dismiss = () => { calls.forEach((c) => c.abort()); calls.clear(); job = null; };
+onReset(dismiss);
+
 const ExpressionCrew: React.FC<Props> = ({ messages, isLoading, unseen = false }) => {
-  const s = useChatSettings(), { themeId, face } = useTheme();
+  const s = useChatSettings(), { themeId } = useTheme(), level = useExpressionLevel();
   const keys = { selectedModel: s.selectedModel, utilityModel: s.utilityModel, apiKey: s.apiKey, geminiApiKey: s.geminiApiKey, nvidiaKeyLast4: s.nvidiaKeyLast4 };
-  const now = useRef({ keys, messages, themeId, face });
-  now.current = { keys, messages, themeId, face };
-  const job = useRef<{ id: string; step: (done: boolean) => void; ctl: AbortController; over: boolean } | null>(null);
+  now = { keys, messages, themeId };
 
   useEffect(() => {
     const last = messages[messages.length - 1];
-    const open = job.current && !job.current.over ? job.current : null;
-    if (open && (!isLoading || last?.id !== open.id)) {
-      open.over = true;
-      const m = messages.find((x) => x.id === open.id);
-      if (m?.content) open.step(true); else open.ctl.abort();
+    if (job && (level === "off" || (messages.length > 0 && !messages.some((m) => m.id === job!.id)))) { const id = job.id; dismiss(); performances.set(id, { drawing: false }); }
+    if (level === "off") return;
+    if (job && !job.over && (!isLoading || last?.id !== job.id)) {
+      job.over = true;
+      if (messages.find((x) => x.id === job!.id)?.content) job.step(true); else dismiss();
     }
     if (!isLoading || !last?.id || last.role !== "assistant" || last.displayOnly || last.restored || !last.content) return;
-    if (job.current?.id !== last.id) {
-      if (unseen || document.hidden || expressionLevel.get() === "off" || !crewAvailable(keys)) return;
+    if (job?.id !== last.id) {
+      if (unseen || document.hidden || !crewAvailable(keys)) return;
       const id = last.id, you = [...messages].reverse().find((m) => m.role === "user");
       const scene = (): Scene => {
-        const c = now.current, m = c.messages.find((x) => x.id === id);
-        const h = new Date().getHours();
-        return { asked: you?.content ?? "", reply: plainText(m?.content ?? ""), past: performances.past(), setting: `${c.themeId} theme, ${h < 6 ? "deep night" : h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}` };
+        const c = now!, h = new Date().getHours();
+        return { asked: you?.content ?? "", reply: plainText(c.messages.find((x) => x.id === id)?.content ?? ""), past: performances.past(), setting: `${c.themeId} theme, ${h < 6 ? "deep night" : h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}` };
       };
       warmVoices();
+      // The reply before this one may still be drawing its film: let it finish.
       const ctl = new AbortController();
+      calls.add(ctl); if (calls.size > 3) calls.delete(calls.values().next().value!);
       performances.set(id, { live: true });
-      job.current = { id, ctl, over: false, step: stageReply(crewAsk(() => now.current.keys), scene, id, you?.id, ctl) };
+      job = { id, ctl, over: false, step: stageReply(crewAsk(() => now!.keys), scene, id, you?.id, ctl) };
     }
-    job.current.step(false);
-    // `keys` is read through the ref; only these two drive the work.
+    job.step(false);
+    // `keys` is read when it is needed; only these drive the work.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, isLoading, unseen]);
+  }, [messages, isLoading, unseen, level]);
 
-  useEffect(() => () => job.current?.ctl.abort(), []);
+  useEffect(() => () => performances.settle(), []);
   return null;
 };
 export default ExpressionCrew;

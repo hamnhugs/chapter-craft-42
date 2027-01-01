@@ -1,6 +1,7 @@
 // The real signed-in app with a scripted model: a streamed answer, and the crew
 // (Director, Letterer, Animator) answering at believable speeds beside it.
 //   npx vite build && node docs/living-bubbles/live.mjs <shots dir>
+//   LEAVE=1200 goes to the Library and back while the reply is being written
 //   W=956 H=506 THEME=aurora SCENES=0,1 CALM=1 CREW=off|broken CPU=6 AT=800,2000,4000
 import fs from "node:fs";
 import path from "node:path";
@@ -56,6 +57,12 @@ try {
     await sleep(200);
     const t0 = Date.now(), from = await tab.ev("performance.now()");
     await tab.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    if (E.LEAVE) { // off to the Library half way through, and back
+      const go = (name) => tab.ev(`[...document.querySelectorAll("[aria-label=${name}]")].find((e) => e.offsetParent)?.click()`);
+      await sleep(+E.LEAVE); await go("Library"); await sleep(1200); await go("Chat"); await sleep(250);
+      const got = await tab.ev(`[...document.querySelectorAll("[data-chat-log] .message-bubble-ai")].pop()?.textContent.length ?? 0`);
+      check(got > 60, `back from the Library the words are still there (${got} characters)`);
+    }
     for (const t of at) { await sleep(Math.max(0, t0 + t - Date.now())); await tab.shot(path.join(out, `${n}-${String(t).padStart(5, "0")}.png`)); }
     const r = await tab.ev(`(() => { const b = [...document.querySelectorAll("[data-chat-log] .message-bubble-ai")].pop(); const log = document.querySelector("[data-chat-log]"); const g = window.__gaps.filter(([t]) => t > ${from}).map((x) => x[1]).sort((a, b) => a - b);
       return { text: (() => { const c = b?.cloneNode(true); c?.querySelectorAll("[aria-hidden]").forEach((e) => e.remove()); return c?.textContent ?? ""; })(), words: document.querySelectorAll(".xw").length, skin: document.querySelectorAll("[data-living]").length, film: document.querySelectorAll(".lb-screen").length, sticker: document.querySelectorAll(".lb-sticker").length, calls: window.__calls.map((c) => c.who + "@" + c.model), atEnd: log ? Math.round(log.scrollHeight - log.scrollTop - log.clientHeight) : null, wide: document.documentElement.scrollWidth - innerWidth, p50: g[g.length >> 1], p95: g[Math.floor(g.length * .95)], max: g.at(-1), shift: window.__shift }; })()`);

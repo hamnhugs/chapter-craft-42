@@ -21,18 +21,26 @@ interface Stage { words: WordAct[]; conductor: Conductor; move: boolean; energy:
 const StageCtx = createContext<Stage | null>(null);
 
 const wordsOf = (s: string) => s.split(/(\s+)/).filter(Boolean);
+/** Letters as people count them. Joined and marked scripts (Arabic, Hindi...),
+ *  flags and family emoji fall apart when split: those move as whole words. */
+const WHOLE = /[\p{M}\u200d\u{1F1E6}-\u{1F1FF}\p{Emoji_Modifier}]|[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Mongolian}]/u;
 /** More than this and letters would be confetti: move the words instead. */
 const MAX_LETTERS = 34;
 
 const ActedWord: React.FC<{ act: WordAct; children: string }> = ({ act, children }) => {
   const stage = useContext(StageCtx)!;
+  const stageNow = useRef(stage);
+  stageNow.current = stage;
   const ref = useRef<HTMLSpanElement>(null);
   const [acting, setActing] = useState(0);
   const [face, setFace] = useState(() => voiceReady(act.voice));
   const { themeId, face: light } = useTheme();
   const plan = useRef<Plan | null>(null), born = useRef(performance.now());
-  const text = String(children);
-  const by = act.by === "all" ? "all" : act.by === "word" || Array.from(text).length > MAX_LETTERS ? "word" : "letter";
+  const text = String(children), key = `${act.say}#${act.nth}#${text}`;
+  // A mark draws itself once, however often React rebuilds the word.
+  const [draws] = useState(() => stage.move && !stage.conductor.played.has(`mark ${key}`));
+  useEffect(() => { const t = setTimeout(() => stageNow.current.conductor.played.add(`mark ${key}`), 950); return () => clearTimeout(t); }, [key]);
+  const by = act.by === "all" ? "all" : act.by === "word" || WHOLE.test(text) || Array.from(text).length > MAX_LETTERS ? "word" : "letter";
   const pieces = useMemo(() => wordsOf(text).map((w) => (/^\s+$/.test(w) ? w : by === "letter" ? Array.from(w) : [w])), [text, by]);
   const count = by === "all" ? 1 : pieces.reduce((n, p) => n + (typeof p === "string" ? 0 : p.length), 0);
 
@@ -49,9 +57,9 @@ const ActedWord: React.FC<{ act: WordAct; children: string }> = ({ act, children
     const el = ref.current;
     if (!el || !moves) return;
     return stage.conductor.add({
-      el, text, done: false,
+      el, text, key, done: false,
       play: () => {
-        plan.current = act.move ? planMove(act.move, count, act.ms) : planAct(act.act!, count, stage.energy, act.ms);
+        plan.current = act.move ? planMove(act.move, count, act.ms) : planAct(act.act!, count, stageNow.current.energy, act.ms);
         setActing((n) => n + 1);
         return plan.current.ms;
       },
@@ -63,14 +71,14 @@ const ActedWord: React.FC<{ act: WordAct; children: string }> = ({ act, children
     const el = ref.current, p = plan.current;
     if (!acting || !el || !p) return;
     const parts = by === "all" ? [el] : Array.from(el.querySelectorAll<HTMLElement>("[data-l]"));
-    const fresh = performance.now() - born.current < 320;
+    const fresh = !stageNow.current.conductor.read(text);
     // Waiting its turn, a letter nobody has read yet stays away; one that is
     // already on the page stays put, then winds up and goes.
     const running = parts.map((n, i) => { const k = fresh ? p.part(i) : fromTheLine(p.part(i)); return n.animate(k.frames, { duration: k.ms, delay: k.delay, easing: k.easing, fill: fresh ? "backwards" : "none" }); });
-    const hit = p.hit ? setTimeout(() => stage.conductor.hit(el, p.hit!.force), p.hit.at + (fresh ? 0 : WIND_UP)) : null;
+    const hit = p.hit ? setTimeout(() => stageNow.current.conductor.hit(el, p.hit!.force), p.hit.at + (fresh ? 0 : WIND_UP)) : null;
     const end = setTimeout(() => setActing(0), p.ms + WIND_UP + 60);
     return () => { running.forEach((a) => a.cancel()); clearTimeout(end); if (hit) clearTimeout(hit); };
-  }, [acting, by, stage]);
+  }, [acting, by]);
 
   const style = useMemo((): React.CSSProperties => {
     const ink = themeInk(), ground = stage.ground ?? ink.bubbleBg;
@@ -78,7 +86,8 @@ const ActedWord: React.FC<{ act: WordAct; children: string }> = ({ act, children
     const v = face && act.voice !== "plain" ? VOICE_FACE[act.voice] : null;
     const size = Math.min(1.9, act.size) * (v ? v.k : 1);
     return {
-      ...(c1 && c2 ? { backgroundImage: `linear-gradient(95deg, ${c1}, ${c2})`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" } : c1 ? { color: c1 } : null),
+      // Letters lifted out of a gradient would be holes: one colour while moving.
+      ...(c1 && c2 && !(acting && by !== "all") ? { backgroundImage: `linear-gradient(95deg, ${c1}, ${c2})`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" } : c1 ? { color: c1 } : null),
       ...(v ? { fontFamily: `"${v.family}", ${v.fallback}`, fontWeight: v.weight } : act.weight ? { fontWeight: act.weight } : null),
       ...(size !== 1 ? { fontSize: `${Math.round(size * 100) / 100}em`, lineHeight: 1 } : null),
       ...(act.italic ? { fontStyle: "italic" } : null),
@@ -87,10 +96,10 @@ const ActedWord: React.FC<{ act: WordAct; children: string }> = ({ act, children
     };
     // The theme decides the colours: dress again when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, face, stage.ground, themeId, light]);
+  }, [act, face, stage.ground, themeId, light, !!acting, by]);
 
   return (
-    <span ref={ref} className="xw" data-mark={act.mark ?? undefined} data-whole={by === "all" ? "" : undefined} data-drawn={stage.move ? "" : undefined} style={style}>
+    <span ref={ref} className="xw" data-mark={act.mark ?? undefined} data-whole={by === "all" ? "" : undefined} data-drawn={draws ? "" : undefined} style={style}>
       {acting && by !== "all" ? (
         <>
           <span className="xw-read">{text}</span>

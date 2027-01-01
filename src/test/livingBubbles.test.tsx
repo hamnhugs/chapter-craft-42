@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseBody, parseDirection, parseLettering, readJson, oneEmoji, ACTS, STILL, SHAPES } from "@/lib/expression/score";
 import { parseFlick, sample, shotAt } from "@/lib/expression/flick";
@@ -6,7 +8,7 @@ import { parsePath } from "@/lib/expression/flickPath";
 import { fromTheLine, planAct } from "@/lib/expression/acts";
 import { Membrane, PAD } from "@/lib/expression/membrane";
 import { findPhrase } from "@/lib/expression/stageWords";
-import { nextCut } from "@/lib/expression/useReveal";
+import { nextCut, useReveal } from "@/lib/expression/useReveal";
 import { readLines, type Ask } from "@/lib/expression/crew";
 import { oneFeel } from "@/lib/expression/reflex";
 import { performances } from "@/lib/expression/store";
@@ -133,6 +135,56 @@ describe("words", () => {
   });
 });
 
+describe("the reveal", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const long = "The enormous whale sang all night long. ".repeat(200);
+  const mount = async (first: { text: string; writing: boolean; on: boolean }) => {
+    let out = { shown: "", arriving: false };
+    const Probe = (p: typeof first) => { out = useReveal(p.text, p.writing, p.on, []); return null; };
+    const root = createRoot(document.createElement("div"));
+    const show = (p: typeof first) => act(async () => { root.render(<Probe {...p} />); });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await show(first);
+    return { show, pass, get: () => out };
+  };
+  it("gives the whole reply at once when it is calmed half way, and keeps it", async () => {
+    const r = await mount({ text: long, writing: true, on: true });
+    await r.pass(120);
+    expect(r.get().shown.length).toBeLessThan(long.length);
+    await r.show({ text: long, writing: true, on: false });
+    expect(r.get()).toEqual({ shown: long, arriving: false });
+    await r.show({ text: long + "End.", writing: false, on: false }); await r.pass(3000);
+    expect(r.get().shown).toBe(long + "End.");
+    await r.show({ text: long + "End.", writing: false, on: true }); await r.pass(3000);
+    expect(r.get().shown).toBe(long + "End.");
+  });
+  it("is never long behind a reply that came all at once", async () => {
+    const r = await mount({ text: "The", writing: true, on: true });
+    await r.show({ text: long, writing: false, on: true });
+    await r.pass(900);
+    expect(r.get().shown).toBe(long);
+    await r.pass(900);
+    expect(r.get().arriving).toBe(false);
+  });
+});
+
+describe("one conductor", () => {
+  it("plays a word once, even when React builds it again", async () => {
+    vi.useFakeTimers();
+    const c = new Conductor(true), play = vi.fn(() => 100), el = document.createElement("span");
+    document.body.append(el); el.getBoundingClientRect = () => ({ height: 10, bottom: 50, top: 40 }) as DOMRect;
+    const off = c.add({ el, text: "whale", key: "whale#1", done: false, play });
+    await vi.advanceTimersByTimeAsync(500); off();
+    c.add({ el, text: "whale", key: "whale#1", done: false, play });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(play).toHaveBeenCalledTimes(1);
+    c.showing("a **loud whale** swam"); await vi.advanceTimersByTimeAsync(400);
+    expect(c.read("loud whale")).toBe(true); expect(c.read("shark")).toBe(false);
+    c.stop(); vi.useRealTimers();
+  });
+});
+
 describe("the reply itself", () => {
   const md = "The **loud whale** swam.\n\n- one `whale` in code\n- a [whale link](https://a.b)\n\n| whale | x |\n|---|---|\n| 1 | 2 |\n\nAnother whale, a third whale.";
   const show = (words: unknown[], arriving: boolean) => { const d = document.createElement("div"); d.innerHTML = renderToStaticMarkup(<StagedMarkdown words={parseLettering({ words }).words} conductor={new Conductor(false)} arriving={arriving} move energy={1} ground={null}>{md}</StagedMarkdown>); return d; };
@@ -173,6 +225,15 @@ describe("the crew at work", () => {
     expect(p.drawing).toBe(false);
     expect(p.words.map((w) => w.say)).toEqual(["loud", "Melville"]);
     expect(performances.get("u1").react).toBe("🤯");
+  });
+  it("writes nothing down after the chat is cleared", async () => {
+    let answer: (s: string) => void = () => {};
+    const ctl = new AbortController();
+    const step = stageReply(({ system }) => new Promise((r) => { if (system.includes("You are the Director")) answer = r; }), () => ({ asked: "", reply: long, past: [], setting: "" }), "m3", undefined, ctl);
+    step(true); await settle();
+    ctl.abort(); performances.clear();
+    answer('{"feel":"glee","aside":"secret"}'); await settle(); await settle();
+    expect(performances.get("m3").direction).toBeNull();
   });
   it("leaves a plain reply when every model fails", async () => {
     const step = stageReply(async () => { throw new Error("402"); }, () => ({ asked: "", reply: long, past: [], setting: "" }), "m2", undefined, new AbortController());

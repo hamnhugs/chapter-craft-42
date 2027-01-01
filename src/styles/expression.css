@@ -34,9 +34,6 @@ html:root[data-theme] [data-living="1"].message-bubble-ai::before { display: non
 .xw[data-whole] { display: inline-block; }
 .xw-word { display: inline-block; white-space: nowrap; }
 .xw-l { display: inline-block; white-space: pre; transform-origin: 50% 80%; }
-/* A gradient word is a hole the gradient shows through; letters that are
-   lifted out of it have to carry their own. */
-.xw[style*="background-clip: text"] .xw-l { background: inherit; -webkit-background-clip: text; background-clip: text; }
 .xw-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; user-select: none; }
 
 .xw[data-mark="underline"], .xw[data-mark="highlight"], .xw[data-mark="strike"] { background-repeat: no-repeat; }

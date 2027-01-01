@@ -41,8 +41,10 @@ const FlickScreen: React.FC<{ flick: Flick; play: boolean }> = ({ flick, play })
     timer.current = setInterval(() => {
       const now = performance.now();
       // Away or scrolled off: the film waits where it is.
-      if (!document.hidden && seen(canvas.current)) at += Math.min(80, now - last);
+      const gone = document.hidden || !seen(canvas.current);
+      if (!gone) at += Math.min(80, now - last);
       last = now;
+      if (gone) return;
       if (at >= flick.ms * rounds) { stop(); paint(rest); return; }
       // A slow phone gets fewer pictures a second, not a slow app. The lines
       // only wobble eight times a second anyway.
