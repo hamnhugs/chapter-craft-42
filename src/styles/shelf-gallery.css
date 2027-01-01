@@ -8,8 +8,9 @@
 .cc-stage > * { grid-area: 1 / 1; min-width: 0; }
 
 /* ── The gallery ──────────────────────────────────────────────────────── */
+/* The opposite of .cc-vault-main's own margins (index.css). */
 .cc-gallery { align-self: start; margin-inline: -1rem; }
-@media (min-width: 641px) { .cc-gallery { margin-inline: -1.5rem; } }
+@media (min-width: 640.02px) and (min-height: 480.02px) { .cc-gallery { margin-inline: -1.5rem; } }
 .cc-stage:not([data-flying]) > .cc-gallery[data-covered] { visibility: hidden; }
 .cc-gallery-scene { position: relative; isolation: isolate; }
 .cc-stage[data-flying] .cc-gallery-scene { will-change: transform, opacity; }
