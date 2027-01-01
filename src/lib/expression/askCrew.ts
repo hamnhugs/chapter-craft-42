@@ -9,22 +9,26 @@ import type { Ask } from "./crew";
 /**
  * Which model each of the crew is, and how it is asked.
  *
- * Small and quick beats clever: a Director who answers in a second is in the
- * scene, one who answers in six is a review of it. Same provider as the chat,
- * so no new key. Checked against OpenRouter's list on 2027-01-01.
+ * Chosen by rehearsal (docs/living-bubbles/rehearse.mjs, 254 calls on
+ * 2027-01-01). Lettering has to be there while the words are still coming, and
+ * the small model does it well. Directing and drawing are where the wit is: the
+ * bigger model answered sooner than the small one and was far funnier. About
+ * $0.007 to direct and $0.017 to draw. Same provider as the chat, so no new key.
  */
-const CREW: Record<"openrouter" | "gemini", Record<"fast" | "draw", string[]>> = {
+type Kind = "direct" | "letter" | "draw";
+const CREW: Record<"openrouter" | "gemini", Record<Kind, string[]>> = {
   openrouter: {
-    fast: ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna"],
-    draw: ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna"],
+    direct: ["anthropic/claude-sonnet-5.6", "anthropic/claude-haiku-5.5"],
+    letter: ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna"],
+    draw: ["anthropic/claude-sonnet-5.6", "anthropic/claude-haiku-5.5"],
   },
-  gemini: { fast: ["gemini:gemini-3.5-flash-lite"], draw: ["gemini:gemini-3.5-flash-lite"] },
+  gemini: { direct: ["gemini:gemini-3.5-flash-lite"], letter: ["gemini:gemini-3.5-flash-lite"], draw: ["gemini:gemini-3.5-flash-lite"] },
 };
 /** Models that failed this session: the next one on the list is asked instead. */
 const out = new Set<string>();
 let misses = 0, restUntil = 0;
 
-function candidates(keys: UtilityKeys, kind: "fast" | "draw"): string[] {
+function candidates(keys: UtilityKeys, kind: Kind): string[] {
   const chat = keys.selectedModel;
   const own = keys.utilityModel.trim();
   const { provider } = resolveModel(chat);

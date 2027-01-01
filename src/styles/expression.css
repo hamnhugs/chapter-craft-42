@@ -15,6 +15,7 @@ html:root[data-theme] [data-living="1"]:is(.message-bubble-ai, .message-bubble-u
 }
 html:root[data-theme] [data-living="1"].message-bubble-ai::before { display: none; }
 .lb-skin { position: absolute; z-index: -1; pointer-events: none; }
+.lb-skin[data-moving] { will-change: transform; }
 .lb-fill { position: absolute; inset: 0; box-sizing: border-box; background-clip: border-box !important; background-origin: content-box !important; }
 .lb-tint { position: absolute; inset: 0; background: linear-gradient(160deg, color-mix(in oklab, var(--skin-tint) 20%, transparent), color-mix(in oklab, var(--skin-tint) 9%, transparent) 70%); }
 .lb-line, .lb-glow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
@@ -61,6 +62,7 @@ html:root[data-theme] [data-living="1"].message-bubble-ai::before { display: non
   filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 2px 2px rgb(0 0 0 / .35));
 }
 .lb-sticker-you { right: auto; left: 18px; rotate: -10deg; }
+.lb-sticker[data-now] { will-change: transform; }
 .lb-sticker[data-now] { animation: lb-slap 560ms 240ms cubic-bezier(.3,0,.2,1) backwards; }
 @keyframes lb-slap {
   0% { opacity: 0; transform: translate(14px, -46px) scale(2.3) rotate(34deg); }
@@ -88,6 +90,7 @@ html:root[data-theme] [data-living="1"].message-bubble-ai::before { display: non
   background: #17151c; border: 1px solid rgb(255 255 255 / .13);
   box-shadow: 0 1px 0 rgb(255 255 255 / .16) inset, 0 10px 22px -12px rgb(0 0 0 / .65); cursor: pointer;
 }
+.lb-screen canvas { will-change: transform; }
 .lb-screen canvas { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 7px; background: #0d0b12; }
 .lb-screen-title { display: flex; align-items: center; gap: .3rem; height: 23px; padding: 0 3px; font-size: 11px; font-weight: 600; letter-spacing: .01em; color: #cfc8d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lb-screen-title .material-symbols-outlined { font-size: 14px; }

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { ChatMarkdown, RichMarkdown } from "@/components/rich/RichMarkdown";
-import { planAct, planMove, type Plan } from "@/lib/expression/acts";
+import { fromTheLine, planAct, planMove, WIND_UP, type Plan } from "@/lib/expression/acts";
 import { Conductor } from "@/lib/expression/conductor";
 import { readable, themeInk } from "@/lib/expression/palette";
 import type { WordAct } from "@/lib/expression/score";
@@ -64,11 +64,11 @@ const ActedWord: React.FC<{ act: WordAct; children: string }> = ({ act, children
     if (!acting || !el || !p) return;
     const parts = by === "all" ? [el] : Array.from(el.querySelectorAll<HTMLElement>("[data-l]"));
     const fresh = performance.now() - born.current < 320;
-    const running = parts.map((n, i) => { const k = p.part(i); return n.animate(k.frames, { duration: k.ms, delay: k.delay, easing: k.easing, // Waiting its turn, a letter nobody has read yet stays away; one that is
-    // already on the page stays put until it moves.
-    fill: fresh ? "backwards" : "none" }); });
-    const hit = p.hit ? setTimeout(() => stage.conductor.hit(el, p.hit!.force), p.hit.at) : null;
-    const end = setTimeout(() => setActing(0), p.ms + 60);
+    // Waiting its turn, a letter nobody has read yet stays away; one that is
+    // already on the page stays put, then winds up and goes.
+    const running = parts.map((n, i) => { const k = fresh ? p.part(i) : fromTheLine(p.part(i)); return n.animate(k.frames, { duration: k.ms, delay: k.delay, easing: k.easing, fill: fresh ? "backwards" : "none" }); });
+    const hit = p.hit ? setTimeout(() => stage.conductor.hit(el, p.hit!.force), p.hit.at + (fresh ? 0 : WIND_UP)) : null;
+    const end = setTimeout(() => setActing(0), p.ms + WIND_UP + 60);
     return () => { running.forEach((a) => a.cancel()); clearTimeout(end); if (hit) clearTimeout(hit); };
   }, [acting, by, stage]);
 

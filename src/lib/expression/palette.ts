@@ -33,7 +33,7 @@ export function themeInk(): ThemeInk {
   // Film stock: always a light stage with dark ink, tinted by the theme. A lit
   // screen in a dark room is what makes it read as a screen.
   const roles: Record<string, string> = {
-    paper: at(0.945, 0.028, second.h), ink: at(0.24, 0.035, second.h), bone: at(0.965, 0.02, 90), night: at(0.19, 0.045, second.h),
+    paper: at(0.945, 0.028, second.h), ink: at(0.24, 0.035, second.h), bone: at(0.965, 0.02, 90), night: at(0.19, 0.05, 275),
     shade: at(0.72, 0.05, second.h), accent: live(accent), second: live(second, 0.58),
   };
   for (const [k, v] of Object.entries(HUES)) roles[k] = at(v.l, v.c, v.h);

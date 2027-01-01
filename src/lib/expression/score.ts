@@ -124,7 +124,11 @@ export function readJson(raw: string): unknown {
       lastSafe = i + 1; safeStack = [...stack];
     }
   }
-  return lastSafe > 0 ? tryParse(s.slice(from, lastSafe) + safeStack.reverse().join("")) : null;
+  // Ended inside a string or a stray quote: keep what was whole. When nothing
+  // nested was, cut back comma by comma to the last complete pair.
+  if (lastSafe > 0) return tryParse(s.slice(from, lastSafe) + safeStack.reverse().join(""));
+  for (let end = s.lastIndexOf(","), n = 0; end > from && n < 12; end = s.lastIndexOf(",", end - 1), n++) { const got = tryParse(`${s.slice(from, end)}}`); if (got) return got; }
+  return null;
 }
 function tryParse(s: string): unknown {
   try { return JSON.parse(s); } catch { /* next */ }

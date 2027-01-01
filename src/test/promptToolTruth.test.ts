@@ -508,7 +508,7 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Re-captured 2027-01-01 (living bubbles): one line says the app stages the
   // words after they are written, so no markup and no "I can't style text".
   const BASELINE_LENGTH = 31296;
-  const BASELINE_DIGEST = "6b3ea001";
+  const BASELINE_DIGEST = "e0c9bfbe";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

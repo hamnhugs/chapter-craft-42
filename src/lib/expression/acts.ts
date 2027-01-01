@@ -65,6 +65,20 @@ export function planAct(act: Act, n: number, e: number, msIn: number | null): Pl
   }
 }
 
+/**
+ * For a word that has already been read. Entrances begin with the word gone,
+ * and a word must not blink out from under the eye: so it winds up first. It
+ * leaps to where the entrance starts, in full view, and comes in from there.
+ */
+export const WIND_UP = 190;
+export function fromTheLine(part: Part): Part {
+  const first = part.frames[0], o = Number(first.opacity ?? 1);
+  if (o >= 0.9) return part;
+  const ms = part.ms + WIND_UP, at = (t: number) => (WIND_UP + t * part.ms) / ms, last = part.frames.length - 1;
+  const own = part.frames.map((f, i) => ({ ...f, offset: at(typeof f.offset === "number" ? f.offset : last ? i / last : 1), ...(typeof f.opacity === "number" ? { opacity: Math.max(0.55, f.opacity) } : null) }));
+  return { ...part, ms, frames: [{ ...REST, ...(first.filter ? { filter: "blur(0px)" } : null), offset: 0, easing: OUT }, ...own] };
+}
+
 /** A movement the Letterer made up. */
 export function planMove(frames: Frame[], n: number, ms: number | null): Plan {
   const dur = ms ?? 900, step = Math.min(45, 500 / Math.max(1, n));

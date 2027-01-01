@@ -5,7 +5,9 @@
 //     --only wombat,whale       just these scenes
 //     --draw claude-sonnet-5-6  who draws (default claude-haiku-5-5)
 //     --fast claude-haiku-5-5   who directs and letters
+//     --direct claude-sonnet-5-6  who directs, if not --fast
 //     --from /tmp/r1.json       keep that run's direction, draw the films again
+//     --past "clip: what|…"     what was played lately
 //     --skip letter             direct and draw only
 //
 // The model is the local `claude` command, in an empty folder with no tools and
@@ -27,22 +29,24 @@ const bundle = path.join(tmp, "crew.mjs");
 await build({
   stdin: { contents: `export * from "@/lib/expression/crew"; export * from "@/lib/expression/score"; export * from "@/lib/expression/flick"; export { findPhrase } from "@/lib/expression/stageWords";`, resolveDir: ROOT, loader: "ts" },
   bundle: true, format: "esm", outfile: bundle, alias: { "@": path.join(ROOT, "src") }, logLevel: "error",
+  plugins: fs.existsSync(path.join(ROOT, "src/lib/expression/clips.ts")) ? [] : [{ name: "no-clips", setup(b) { b.onResolve({ filter: /\/clips$/ }, () => ({ path: "clips", namespace: "none" })); b.onLoad({ filter: /.*/, namespace: "none" }, () => ({ contents: "export const CLIPS = [], clipById = () => null;" })); } }],
 });
 const crew = await import(pathToFileURL(bundle).href);
 
-const MODEL = { fast: arg("fast", "claude-haiku-5-5"), draw: arg("draw", "claude-haiku-5-5") };
+const MODEL = { direct: arg("direct", "claude-sonnet-5-6"), letter: arg("letter", "claude-haiku-5-5"), draw: arg("draw", "claude-sonnet-5-6") };
+const modelFor = (tag, kind) => MODEL[kind];
 const log = [];
 function asker(tag) {
   return ({ system, user, maxTokens, kind }) => new Promise((done, fail) => {
     const t0 = Date.now();
-    const p = spawn("claude", ["-p", "--model", MODEL[kind], "--effort", "low", "--system-prompt", system, "--setting-sources", "", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"], { cwd: stage, env: { ...process.env, MAX_THINKING_TOKENS: "0" } });
+    const p = spawn("claude", ["-p", "--model", modelFor(tag, kind), "--effort", "low", "--system-prompt", system, "--setting-sources", "", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"], { cwd: stage, env: { ...process.env, MAX_THINKING_TOKENS: "0" } });
     let out = "", err = "";
     p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (err += d));
     p.on("close", () => {
       try {
         const r = JSON.parse(out), u = r.usage;
         const think = u.output_tokens_details?.thinking_tokens ?? 0;
-        log.push({ tag, model: MODEL[kind], ms: r.duration_api_ms, wall: Date.now() - t0, in: u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens, out: u.output_tokens - think, think, cost: r.total_cost_usd, over: u.output_tokens - think > maxTokens, raw: r.result });
+        log.push({ tag, model: modelFor(tag, kind), ms: r.duration_api_ms, wall: Date.now() - t0, in: u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens, out: u.output_tokens - think, think, cost: r.total_cost_usd, over: u.output_tokens - think > maxTokens, raw: r.result });
         done(r.result ?? "");
       } catch (e) { fail(new Error(`${tag}: ${err || out.slice(0, 200) || e}`)); }
     });
@@ -61,7 +65,7 @@ const scenes = JSON.parse(fs.readFileSync(path.join(HERE, "scenes.json"), "utf8"
 const results = [];
 
 async function rehearse(s) {
-  const scene = { asked: s.asked, reply: s.reply, past: [], setting: "Bookworm Studio, evening" };
+  const scene = { asked: s.asked, reply: s.reply, past: arg("past", "").split("|").filter(Boolean), setting: "Bookworm Studio, evening" };
   const was = before?.find((b) => b.id === s.id);
   const r = { ...s, lettering: [] };
   const say = plain(s.reply), hay = soft(say);
@@ -91,9 +95,9 @@ async function rehearse(s) {
   }
   results.push(r);
   console.log(`\n== ${s.id}${s.quiet ? " (quiet)" : ""}`);
-  const d = r.direction ?? {};
+  const d = r.direction ?? {}; if (d.clip && d.clip !== "none") console.log(`  CLIP ${d.clip}`);
   console.log(`  ${d.feel} | ${JSON.stringify(d.body)} | ${d.tint} ${d.outline} e${d.energy} | react ${d.react} sticker ${d.sticker}\n  aside: ${d.aside}\n  film: ${d.film}\n  cue: ${d.cue} ${d.cue && d.cue !== "none" ? (crew.findPhrase(hay, d.cue) >= 0 ? "(found)" : "(NOT FOUND)") : ""}`);
-  if (!was) for (const w of r.lettering) console.log("  " + JSON.stringify(w) + (crew.findPhrase(hay, String(w.say ?? "")) >= 0 ? "" : "   NOT FOUND"));
+  if (!was) for (const w of r.lettering) console.log("  " + JSON.stringify(w) + (!w.say || crew.findPhrase(hay, w.say.replace(/[*_]/g, "")) >= 0 ? "" : "   NOT FOUND"));
   if (r.film) console.log("  " + JSON.stringify(r.film));
 }
 
@@ -109,6 +113,6 @@ for (const k of ["direct", "letter", "draw"]) {
   console.log(`${k.padEnd(7)}${l[0].model}  n ${l.length}  mean ${mean(l.map((x) => x.ms))} ms  worst ${Math.max(...l.map((x) => x.ms))} ms  in ${mean(l.map((x) => x.in))}  out ${mean(l.map((x) => x.out))} (most ${Math.max(...l.map((x) => x.out))}, over the limit ${l.filter((x) => x.over).length})  thinking ${mean(l.map((x) => x.think))}  $${(l.reduce((a, x) => a + x.cost, 0) / l.length).toFixed(4)} each`);
 }
 const films = results.filter((r) => r.film), sum = (k) => results.reduce((a, r) => a + (r[k] ?? 0), 0);
-console.log(`films ${films.filter((r) => r.film.ok).length}/${films.length} read, quotes found ${sum("found")}/${sum("words")}, quiet scenes given a film or sticker: ${results.filter((r) => r.quiet && r.parsed && (r.parsed.film || r.parsed.sticker)).map((r) => r.id).join(", ") || "none"}`);
+console.log(`films ${films.filter((r) => r.film.ok).length}/${films.length} read, quotes found ${sum("found")}/${sum("words")}, quiet scenes given a film or sticker: ${results.filter((r) => r.quiet && r.parsed && (r.parsed.film || r.parsed.clip || r.parsed.sticker)).map((r) => r.id).join(", ") || "none"}`);
 if (arg("out")) fs.writeFileSync(arg("out"), JSON.stringify({ scenes: results, log }, null, 1));
 fs.rmSync(tmp, { recursive: true, force: true });

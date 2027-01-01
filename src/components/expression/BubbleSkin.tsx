@@ -73,12 +73,16 @@ const BubbleSkin = React.forwardRef<SkinHandle, Props>(function BubbleSkin({ bod
       const dt = (now - loop.current.last) / 1000;
       loop.current.last = now;
       const s = state.current;
-      if (document.hidden) { loop.current.id = 0; return; }
+      if (document.hidden) { loop.current.id = 0; if (root.current) delete root.current.dataset.moving; return; }
       if (s.speaking) { const v = readVoice() ?? syntheticVoice(now / 1000); skin.voice(v.level); } else skin.voice(0);
       skin.step(dt);
       draw.current();
       loop.current.id = s.speaking || !skin.settled() ? requestAnimationFrame(skinLoop) : 0;
+      if (!loop.current.id && root.current) delete root.current.dataset.moving;
     };
+    // On a sheet of its own while it moves, so the words in front of it are not
+    // painted again every frame.
+    if (root.current) root.current.dataset.moving = "";
     loop.current.id = requestAnimationFrame(skinLoop);
   };
 

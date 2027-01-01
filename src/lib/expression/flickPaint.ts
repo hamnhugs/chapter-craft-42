@@ -45,7 +45,7 @@ function mix(a: string, b: string, t: number): string {
 
 /** The colours of one shot. `line` is the pen: dark round anything lit, pale
  *  only where a dark thing (or a bare line) would be lost on a dark ground. */
-interface Look { ground: string; dark: boolean; ink: (c: string | null) => string | null; line: (fill: string | null) => string }
+interface Look { ground: string; dark: boolean; ink: (c: string | null) => string | null; /** As the colour OF a thing: an ink-black pupil stays black at night. */ paint: (c: string | null) => string | null; line: (fill: string | null) => string }
 const VIVID: Record<string, number> = { gold: 0.45, rose: 0.5, leaf: 0.5, sky: 0.45, accent: 0.4, second: 0.4, warm: 0.45, cool: 0.45, glow: 0.3, blood: 0.15 };
 function lookOf(p: Palette, bg: string): Look {
   // A role at full strength is a colour for a thing. Filling the whole screen
@@ -58,12 +58,12 @@ function lookOf(p: Palette, bg: string): Look {
     if (c === "glass") return "rgba(214,238,246,.3)";
     return c[0] === "#" ? c : p.roles[c] ?? p.roles.accent;
   };
-  return { ground, dark, ink, line: (fill) => (dark && (!fill || (fill[0] === "#" && lum(fill) < 0.22)) ? p.roles.bone : p.roles.ink) };
+  return { ground, dark, ink, paint: (c) => (c === "ink" ? p.roles.ink : ink(c)), line: (fill) => (dark && (!fill || (fill[0] === "#" && lum(fill) < 0.22)) ? p.roles.bone : p.roles.ink) };
 }
 /** The same colours seen across the room. */
 function farLook(l: Look): Look {
   const back = (c: string | null, t: number) => (c ? mix(c, l.ground, t) : null);
-  return { ...l, ink: (c) => back(l.ink(c), 0.42), line: (f) => back(l.line(f), 0.62) as string };
+  return { ...l, ink: (c) => back(l.ink(c), 0.42), paint: (c) => back(l.paint(c), 0.42), line: (f) => back(l.line(f), 0.62) as string };
 }
 
 // ---- pencil ----------------------------------------------------------------
@@ -147,9 +147,10 @@ const ACT: Record<WormMood, Partial<WormParams> & { beat?: (t: number) => Partia
   scared: { stretch: 0.8, girth: 1.06, mouthSmile: -0.5, mouthOpen: 0.25, mouthWide: 0.8, lidL: -0.55, lidR: -0.55, browL: -0.6, browR: -0.6, beat: (t) => ({ headTilt: Math.sin(t * 50) * 0.06, lookX: Math.sin(t * 7) }) },
   dead:   { baseAngle: UP + 1.35, curl: 0.15, lidL: 1, lidR: 1, mouthSmile: -0.2, mouthOpen: 0.15, antennaLag: 0.8 },
   read:   { baseAngle: UP - 0.1, glasses: 1, lidL: 0.15, lidR: 0.15, lookY: -0.8, headTilt: 0.2, beat: (t) => ({ lookX: Math.sin(t * 2.4) * 0.8 }) },
-  smug:   { mouthSmile: 0.8, mouthWide: 0.3, lidL: 0.55, lidR: 0.55, browL: -0.35, browR: 0.1, headTilt: -0.22, stretch: 1.1, curl: -0.2 },
+  smug:   { mouthSmile: 0.8, mouthWide: 0.3, lidL: 0.55, lidR: 0.55, browL: -0.52, browR: 0, headTilt: -0.22, stretch: 1.1, curl: -0.2 },
   dance:  { mouthSmile: 1, lidL: 0.9, lidR: 0.9, beat: (t) => ({ baseAngle: UP + 0.28 * Math.sin(t * 9), curl: -1.1 * Math.sin(t * 9), headTilt: 0.3 * Math.sin(t * 9 + 1), stretch: 1.02 + 0.13 * Math.abs(Math.cos(t * 9)) }) },
   bow:    { mouthSmile: 0.8, lidL: 1, lidR: 1, beat: (t) => { const u = Math.sin(clamp((t - 0.15) / 1.3, 0, 1) * Math.PI); return { baseAngle: UP + 0.55 * u, curl: 0.3 + 1.5 * u }; } },
+  wink:   { mouthSmile: 1, mouthWide: 0.3, lidL: 0, lidR: 1, browL: -0.5, headTilt: 0.2, stretch: 1.06 },
   dizzy:  { mouthOpen: 0.3, mouthWide: 0.9, mouthSmile: -0.3, lidL: 0.5, lidR: -0.3, browL: -0.5, browR: 0.3, beat: (t) => ({ baseAngle: UP + 0.22 * Math.sin(t * 4), headTilt: 0.35 * Math.cos(t * 4), lookX: Math.cos(t * 9), lookY: Math.sin(t * 9) }) },
 };
 
@@ -508,11 +509,11 @@ function drawActor(ctx: CanvasRenderingContext2D, a: Actor, i: number, m: Moment
   } else if (a.kind === "prop") {
     if (!a.far) { ctx.save(); ctx.globalAlpha *= 0.16; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.ellipse(0, 1, Math.abs(a.size) * 0.34, Math.abs(a.size) * 0.045 + 0.6, 0, 0, 6.3); if (a.at.y > 70) ctx.fill(); ctx.restore(); }
     if (a.size < 0) ctx.scale(-1, 1);
-    a.parts.forEach((q, j) => { const fill = ink(q.fill); drawOutline(ctx, q.outline, { upTo, fill, line: look.line(fill), ink: a.far ? q.ink * 0.7 : q.ink, seed: seed + i * 31 + j, frame, amp: clamp(Math.abs(a.size) / 90, 0.25, 0.6) }); });
+    a.parts.forEach((q, j) => { const fill = look.paint(q.fill); drawOutline(ctx, q.outline, { upTo, fill, line: look.line(fill), ink: a.far ? q.ink * 0.7 : q.ink, seed: seed + i * 31 + j, frame, amp: clamp(Math.abs(a.size) / 90, 0.25, 0.6) }); });
     if (a.label && upTo > 0.9) {
       let fs = a.label.h; ctx.font = `${fs}px ${p.display}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      const w = ctx.measureText(a.label.text).width; if (w > a.label.w) fs *= a.label.w / w;
-      ctx.font = `${Math.max(3, fs)}px ${p.display}`; ctx.fillStyle = a.label.ink === "ink" ? p.roles.ink : p.roles.bone; ctx.fillText(a.label.text, a.label.x, a.label.y);
+      const q = ctx.measureText(a.label.text), w = Math.max(q.width, q.actualBoundingBoxLeft + q.actualBoundingBoxRight); if (w > a.label.w * 0.88) fs *= (a.label.w * 0.88) / w; // script faces lean out of their box
+      ctx.font = `${fs}px ${p.display}`; ctx.fillStyle = a.label.ink === "ink" ? p.roles.ink : p.roles.bone; ctx.fillText(a.label.text, a.label.x, a.label.y);
     }
   } else if (a.kind === "text") {
     const size = fitText(ctx, a.text, a.size, p.display, 148);
@@ -527,7 +528,7 @@ function drawActor(ctx: CanvasRenderingContext2D, a: Actor, i: number, m: Moment
     ctx.fillStyle = fill; ctx.fillText(shown, 0, 0);
   } else {
     ctx.translate(-a.pivot.x, -a.pivot.y);
-    const fill = ink(a.fill), line = a.stroke === null ? null : a.stroke === "ink" ? look.line(fill) : ink(a.stroke);
+    const fill = look.paint(a.fill), line = a.stroke === null ? null : a.stroke === "ink" ? look.line(fill) : ink(a.stroke);
     drawOutline(ctx, a.outline, { to: a.to, morph: clamp(ch("morph", 0), 0, 1), upTo, fill, line, ink: a.ink, seed: seed + i * 31, frame, amp: 0.6 });
   }
   ctx.restore();
@@ -583,6 +584,11 @@ function drawShot(ctx: CanvasRenderingContext2D, shot: Shot, index: number, t: n
   const cam = (c: Parameters<typeof sample>[1], r: number) => sample(shot.cam, c, t, r);
   const z = clamp(cam("s", 1), 0.4, 6) * (1 + (index ? 0.06 * Math.exp(-sec * 13) : 0));
   ctx.translate(80 + (rnd(seed, Math.floor(sec * 30)) - 0.5) * quake, 50 + Math.sin(sec * 75) * quake * 0.5);
+  // Going in close must not cut the star's head off.
+  let star: Actor | null = null;
+  for (const a of shot.cast) if (a.kind === "worm" && a.size > 45 && a.size > (star?.size ?? 0)) star = a;
+  if (star) { const top = 50 + (star.at.y + sample(star.keys, "y", t, 0) - star.size - 50 - cam("y", 0)) * z; if (z > 1.02 && top < 4) ctx.translate(0, Math.min(34, 4 - top)); }
+  if (shot.fit < 1) { ctx.translate(0, 38); ctx.scale(shot.fit, shot.fit); ctx.translate(0, -38); }
   ctx.scale(z, z); ctx.rotate((cam("r", 0) * Math.PI) / 180); ctx.translate(-80 - cam("x", 0), -50 - cam("y", 0));
   let floor: (() => void) | null = null;
   if (shot.ground) {

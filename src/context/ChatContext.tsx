@@ -1,4 +1,5 @@
 import { asksForProgram } from "@/lib/phoneTool";
+import { performances } from "@/lib/expression/store";
 import { programTurn } from "@/lib/phoneProgramTool";
 import { screenTurn } from "@/lib/phoneScreenTool";
 import { screenLinked, useScreenLinked } from "@/lib/phone/screenLink";
@@ -801,6 +802,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     userIdRef.current = user?.id ?? null;
     contextMeter.setUser(user?.id ?? null);
+    performances.setUser(user?.id ?? null);
     void chatStats.load(user?.id ?? null);
     workspaceStore.setUser(user?.id ?? null);
   }, [user]);
@@ -826,6 +828,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     summaryBackoffRef.current = { failures: 0, retryAtLength: 0 };
     chatStats.clear();
     contextMeter.clear(uid);
+    performances.clear();
     if (uid) try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
   }, []);
 
@@ -927,6 +930,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     cursorRef.current = null;
     summaryRef.current = { summary: "", covered: 0 };
     contextMeter.clear(uid);
+    performances.clear();
     try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
     chatStats.clear();
     void chatStats.load(null);

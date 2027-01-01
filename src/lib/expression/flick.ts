@@ -14,7 +14,7 @@ import { alignRing, densify, ellipsePoints, outlineOfPiece, parsePath, PLACES, P
  */
 export const STAGE_W = 160;
 export const STAGE_H = 100;
-const MAX_SHOTS = 4, MAX_CAST = 40, MAX_KEYS = 14, MAX_MS = 9000;
+const MAX_SHOTS = 4, MAX_CAST = 40, MAX_KEYS = 14, MAX_MS = 9000, LONGEST = 5400;
 
 export type Ease = "linear" | "in" | "out" | "io" | "back" | "bounce" | "elastic" | "step";
 const EASES: Ease[] = ["linear", "in", "out", "io", "back", "bounce", "elastic", "step"];
@@ -33,10 +33,10 @@ const LIMIT: Record<Channel, [number, number]> = {
 };
 
 export interface Key { t: number; ease: Ease; v: Partial<Record<Channel, number>> }
-export type WormMood = "happy" | "laugh" | "awe" | "shock" | "sad" | "cry" | "sly" | "angry" | "think" | "sleep" | "proud" | "love" | "scared" | "dead" | "read" | "smug" | "dance" | "bow" | "dizzy";
-export const WORM_MOODS: WormMood[] = ["happy", "laugh", "awe", "shock", "sad", "cry", "sly", "angry", "think", "sleep", "proud", "love", "scared", "dead", "read", "smug", "dance", "bow", "dizzy"];
+export type WormMood = "happy" | "laugh" | "awe" | "shock" | "sad" | "cry" | "sly" | "angry" | "think" | "sleep" | "proud" | "love" | "scared" | "dead" | "read" | "smug" | "dance" | "bow" | "dizzy" | "wink";
+export const WORM_MOODS: WormMood[] = ["happy", "laugh", "awe", "shock", "sad", "cry", "sly", "angry", "think", "sleep", "proud", "love", "scared", "dead", "read", "smug", "dance", "bow", "dizzy", "wink"];
 /** Words models reach for that are one of ours by another name. */
-const MOOD_ALIAS: Record<string, WormMood> = { surprised: "shock", surprise: "shock", amazed: "awe", wonder: "awe", excited: "happy", joy: "happy", smile: "happy", crying: "cry", sleeping: "sleep", tired: "sleep", asleep: "sleep", reading: "read", thinking: "think", curious: "think", fear: "scared", afraid: "scared", nervous: "scared", mad: "angry", grumpy: "angry", confused: "dizzy", faint: "dead", calm: "happy", dancing: "dance", laughing: "laugh" };
+const MOOD_ALIAS: Record<string, WormMood> = { surprised: "shock", surprise: "shock", amazed: "awe", wonder: "awe", excited: "happy", joy: "happy", smile: "happy", crying: "cry", sleeping: "sleep", tired: "sleep", asleep: "sleep", reading: "read", thinking: "think", curious: "think", fear: "scared", afraid: "scared", nervous: "scared", mad: "angry", grumpy: "angry", confused: "dizzy", faint: "dead", calm: "happy", dancing: "dance", winking: "wink", laughing: "laugh" };
 const moodOf = (v: unknown): WormMood => { const s = String(v).toLowerCase().trim(); return WORM_MOODS.find((m) => m === s) ?? MOOD_ALIAS[s] ?? "happy"; };
 
 /** How something comes on or goes off, so a model can say "drop" and get a
@@ -69,6 +69,8 @@ export interface Shot {
   card: string | null;
   /** How this shot takes over from the one before. */
   cut: "cut" | "iris" | "page" | "fade";
+  /** Under 1: step back this far, so that a worm on top of something keeps its head. */
+  fit: number;
 }
 export interface Flick { title: string; shots: Shot[]; ms: number; seed: number }
 
@@ -134,6 +136,18 @@ function propParts(name: string, size: number, fill: string | null): Part[] {
   return p.parts.map(([d, f, ink]) => ({ outline: outlineOfPiece(d, k), fill: f === "*" ? fill ?? p.dflt : f, ink: (ink ?? 1.5) * Math.min(1.15, Math.max(0.45, size / 46)) }));
 }
 
+/** Bookworm has no hands, and a borrowed one is a horror. */
+const HANDS = /[\u{1F44A}-\u{1F450}\u{1F446}-\u{1F449}\u{1F4AA}\u{1F590}\u{1F595}\u{1F596}\u{1F64C}\u{1F64F}\u{1F90C}\u{1F90F}\u{1F918}-\u{1F91F}\u{1F932}\u261D\u270A-\u270D]/u;
+
+/** Where the property room has the same thing as an emoji, ours goes on: one
+ *  glossy little picture among inked ones looks like a hole in the film. */
+const DRAWN: Record<string, string> = {
+  "👻": "ghost", "🐋": "whale", "🐳": "whale", "📖": "openbook", "📕": "book", "📗": "book", "📘": "book", "📙": "book", "📚": "stack", "🕯": "candle", "🚪": "door", "🛏": "bed", "🪞": "mirror", "🪟": "window",
+  "🌍": "earth", "🌎": "earth", "🌏": "earth", "🌙": "moon", "🌕": "fullmoon", "☀": "sun", "🌞": "sun", "🪐": "planet", "⭐": "star", "❤": "heart", "👑": "crown", "🏆": "trophy", "🚀": "rocket", "🐟": "fish", "🐠": "fish",
+  "🐦": "bird", "🐈": "cat", "🐱": "cat", "🔑": "key", "🗝": "key", "🎈": "balloon", "💡": "bulb", "🏠": "house", "🏰": "castle", "🪦": "grave", "🌳": "tree", "🌲": "pine", "🌵": "cactus", "☁": "cloud", "🪙": "coin", "🔭": "telescope",
+  "🔍": "magnifier", "🔎": "magnifier", "🪶": "quill", "☂": "umbrella", "☔": "umbrella", "⏰": "clock", "🕰": "clock", "☕": "cup", "✉": "letter", "💌": "letter", "🥚": "egg", "📦": "box", "🪜": "ladder", "⛵": "ship", "🪨": "boulder", "⛰": "mountain", "🏔": "mountain", "📄": "page",
+};
+
 const BLANK = { keys: [] as Key[], pivot: { x: 0, y: 0 }, stroke: null, ink: 1.5, idle: null, enter: null, exit: null };
 function placeActors(name: string): Actor[] {
   const p = PLACES[name], out: Actor[] = [];
@@ -171,10 +185,12 @@ function parseActor(raw: unknown): Actor | null {
       ...base, kind: "worm", mood: moodOf(raw.worm), at: at ?? { x: 80, y: 84 }, size: num(raw.size, 12, 190, 76),
       then: turns.map((v) => first(v, moodOf)).filter((v): v is { v: WormMood; t: number } => !!v).map(({ v, t }) => ({ mood: v, t })).sort((x, y) => x.t - y.t),
       wears: (Array.isArray(raw.wears) ? raw.wears : [raw.wears]).filter((w): w is string => typeof w === "string" && w in WEARS).slice(0, 2),
-      holds: str(raw.holds, 4) || null, balloon: b && { text: b.v, t: b.t, thought: !says },
+      holds: HANDS.test(String(raw.holds)) ? null : str(raw.holds, 4) || null, balloon: b && { text: b.v.replace(/\*/g, ""), t: b.t, thought: !says },
       flip: raw.face === "left" || (raw.face !== "right" && (at?.x ?? 80) > 92),
     };
   }
+  const same = raw.prop === undefined && typeof (raw.text ?? raw.emoji) === "string" ? DRAWN[String(raw.text ?? raw.emoji).replace(/\uFE0F/g, "").trim()] : undefined;
+  if (same) return parseActor({ ...raw, text: undefined, emoji: undefined, fill: undefined, prop: same, at: [at?.x ?? 80, (at?.y ?? 50) + num(raw.size, 8, 140, 24) * 0.5] });
   const named = typeof raw.prop === "string" ? raw.prop.toLowerCase().replace(/[^a-z]/g, "") : null;
   if (named) {
     if (named in PROPS) {
@@ -215,20 +231,42 @@ function parseActor(raw: unknown): Actor | null {
     }
     from = a; to = b;
   } else to = null;
+  // Some draw round (0,0) and say where with "at"; some draw in place and say
+  // "at" as well. The second kind must not be moved twice.
+  const mid = centre(from);
+  if (at && Math.hypot(mid.x, mid.y) > 30 && Math.hypot(mid.x - at.x, mid.y - at.y) < 40) base.at = { x: 0, y: 0 };
   const pv = Array.isArray(raw.pivot) ? { x: num(raw.pivot[0], -200, 360, 0), y: num(raw.pivot[1], -200, 300, 0) } : centre(from);
   const bare = base.fill === null && base.stroke === null;
   return { ...base, kind: "shape", outline: from, to, pivot: pv, stroke: bare ? "ink" : base.stroke ?? (raw.stroke === undefined && base.ink > 0 ? "ink" : null) };
+}
+
+/** {"worm":"sleep","fx":"zzz"} means both. */
+const aura = (r: unknown): unknown[] => (isObj(r) && r.worm !== undefined && r.fx !== undefined && Array.isArray(r.at) ? [{ fx: r.fx, at: [num(r.at[0], 0, 160, 80) + 8, num(r.at[1], 0, 110, 84) - num(r.size, 12, 190, 76) * 0.85], n: 12 }] : []);
+
+/** There is one Bookworm. Asked for twice on the same spot (once to come on,
+ *  once to act), it is one worm with everything both had; a small second one
+ *  elsewhere is a reflection or a dream, and may stay. */
+function onlyOnce(cast: Actor[]): Actor[] {
+  const out: Actor[] = [];
+  for (const a of cast) {
+    const i = a.kind === "worm" ? out.findIndex((b) => b.kind === "worm" && Math.hypot(b.at.x - a.at.x, b.at.y - a.at.y) < 14) : -1, b = out[i];
+    if (a.kind === "worm" && b?.kind === "worm") { out.splice(i, 1); out.push({ ...a, mood: b.mood, then: a.mood === b.mood ? a.then : [{ t: a.enter?.t ?? 0.4, mood: a.mood }, ...a.then].sort((x, y) => x.t - y.t), wears: a.wears.length ? a.wears : b.wears, holds: a.holds ?? b.holds, balloon: a.balloon ?? b.balloon, enter: b.enter, keys: a.keys.length ? a.keys : b.keys }); }
+    else out.push(a);
+  }
+  return out;
 }
 
 function parseShot(raw: unknown): Shot | null {
   if (!isObj(raw)) return null;
   const card = str(raw.card, 60) || null;
   const castRaw = Array.isArray(raw.cast) ? raw.cast : Array.isArray(raw.shapes) ? raw.shapes : [];
-  const own = castRaw.slice(0, MAX_CAST).map(parseActor).filter((a): a is Actor => !!a);
+  const own = onlyOnce(castRaw.slice(0, MAX_CAST).flatMap((r) => [r, ...aura(r)]).map(parseActor).filter((a): a is Actor => !!a));
   if (!card && !own.length) return null;
   const at = typeof raw.place === "string" && raw.place in PLACES ? raw.place : null, place = at ? PLACES[at] : null;
-  const g = isObj(raw.ground) ? { y: num(raw.ground.y, 10, 100, 84), fill: colour(raw.ground.fill, "shade") ?? "shade" } : place?.floor ? { y: place.y, fill: place.floor } : null;
+  const g = isObj(raw.ground) ? { y: num(raw.ground.y, 10, 100, 84), fill: raw.ground.fill === "ink" ? "shade" : colour(raw.ground.fill, "shade") ?? "shade" } : place?.floor ? { y: place.y, fill: place.floor } : null;
+  const tall = Math.min(4, ...own.map((a) => (a.kind === "worm" && !a.keys.some((k) => k.v.y !== undefined) ? a.at.y - a.size * 0.97 : 4)));
   return {
+    fit: Math.max(0.66, 84 / (88 - tall)),
     ms: num(raw.ms, 500, 5000, 2000), bg: place?.bg ?? colour(raw.bg, "paper") ?? "paper", ground: g, cam: parseKeys(raw.cam),
     cast: at && own.length ? [...placeActors(at), ...own] : own, card, cut: pick(raw.cut, ["cut", "iris", "page", "fade"] as const, "cut"),
   };
@@ -254,6 +292,11 @@ export function parseFlick(raw: unknown): Flick | null {
     shots.push(shot);
   }
   if (!shots.length) return null;
+  // The last picture is the one that is kept: nobody slips out at the end of it.
+  for (const a of shots[shots.length - 1].cast) if (a.exit && a.exit.t >= 0.7) a.exit = null;
+  // A cutaway in a conversation, not a screening: a slow one is played quicker.
+  const quick = Math.min(1, LONGEST / ms);
+  if (quick < 1) { ms = 0; for (const s of shots) { s.ms = Math.round(s.ms * quick); ms += s.ms; } }
   const title = str(raw.title, 60) || "A short film";
   return { title, shots, ms, seed: seedOf(title + ms) };
 }

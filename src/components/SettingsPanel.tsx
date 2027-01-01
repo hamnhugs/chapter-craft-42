@@ -1627,7 +1627,7 @@ const SettingsPanel: React.FC = () => {
                   id="living-bubbles"
                   label="Living bubbles"
                   description={expression === "full" ? "Bookworm's words move, the bubble changes shape, and some replies come with a little cartoon drawn for them." : expression === "calm" ? "The same colours, lettering and stickers, standing still." : "Plain bubbles."}
-                  more="Three small AI calls per reply, on the same key as your chat, choose the lettering, the bubble's mood and the cartoon. They cost a fraction of a cent, never touch the words of the answer, and are skipped on free models. Off means no extra calls. You can also just ask in Chat."
+                  more="Three small AI calls per reply, on the same key as your chat, choose the lettering, the bubble's mood and the cartoon. About a cent a reply on OpenRouter, two or three when there is a cartoon. They never touch the words of the answer, and free models skip them. Off means no extra calls. You can also just ask in Chat. Moving emoji: Google Noto Emoji, CC BY 4.0, modified. Old film clips: public domain, 1894 to 1907."
                 >
                   <Choice ariaLabel="Living bubbles" value={expression} onChange={expressionLevel.set} options={[{ value: "full", label: "Full" }, { value: "calm", label: "Calm" }, { value: "off", label: "Off" }]} />
                 </Row>

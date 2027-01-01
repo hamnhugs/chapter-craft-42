@@ -23,7 +23,7 @@ export interface Performance {
 }
 const NOTHING: Performance = { direction: null, words: [], flick: null, react: null, drawing: false, live: false };
 
-const KEY = "cc-living-bubbles";
+let KEY = "cc-living-bubbles";
 const KEEP = 60;
 type Saved = { id: string; d?: unknown; w?: unknown; f?: unknown; r?: string | null };
 
@@ -50,12 +50,12 @@ function load(): void {
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 function save(): void {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    let all: Saved[] = [...perf].filter(([, p]) => p.direction || p.words.length || p.react).map(([id, p]) => ({ id, d: p.direction ?? undefined, w: p.words.length ? p.words : undefined, f: rawFlicks.get(id), r: p.react ?? undefined })).slice(-KEEP);
-    // Full storage: the oldest half goes, never the chat's own settings.
-    while (all.length) { try { localStorage.setItem(KEY, JSON.stringify(all)); return; } catch { all = all.slice(Math.ceil(all.length / 2)); } }
-  }, 800);
+  saveTimer = setTimeout(() => { saveTimer = null; write(); }, 800);
+}
+function write(): void {
+  let all: Saved[] = [...perf].filter(([, p]) => p.direction || p.words.length || p.react).map(([id, p]) => ({ id, d: p.direction ?? undefined, w: p.words.length ? p.words : undefined, f: rawFlicks.get(id), r: p.react ?? undefined })).slice(-KEEP);
+  // Full storage: the oldest half goes, never the chat's own settings.
+  while (all.length) { try { localStorage.setItem(KEY, JSON.stringify(all)); return; } catch { all = all.slice(Math.ceil(all.length / 2)); } }
 }
 
 export const performances = {
@@ -82,7 +82,15 @@ export const performances = {
     for (const p of [...perf.values()].slice(-10)) { if (p.flick) out.push(`film: ${p.flick.title}`); if (p.direction?.clip) out.push(`clip: ${p.direction.clip}`); if (p.direction?.aside) out.push(`aside: ${p.direction.aside}`); }
     return out.slice(-6);
   },
-  clear(): void { perf.clear(); rawFlicks.clear(); try { localStorage.removeItem(KEY); } catch { /* fine */ } },
+  /** Each account keeps its own: an aside quotes what was said. */
+  setUser(uid: string | null): void {
+    const key = uid ? `cc-living-bubbles:${uid}` : "cc-living-bubbles";
+    if (key === KEY) return;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; write(); }
+    KEY = key; loaded = false; perf.clear(); rawFlicks.clear();
+    listeners.forEach((s) => s.forEach((l) => l()));
+  },
+  clear(): void { if (saveTimer) clearTimeout(saveTimer); saveTimer = null; perf.clear(); rawFlicks.clear(); listeners.forEach((s) => s.forEach((l) => l())); try { localStorage.removeItem(KEY); } catch { /* fine */ } },
 };
 
 export function usePerformance(id: string | undefined): Performance {

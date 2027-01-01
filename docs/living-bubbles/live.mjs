@@ -8,7 +8,7 @@ import { serve, launch, openTab, MIN, sleep } from "../screen-fit/browser.mjs";
 
 const E = process.env, out = process.argv[2] ?? "."; fs.mkdirSync(out, { recursive: true });
 const W = +(E.W ?? 390), H = +(E.H ?? 844), at = (E.AT ?? "700,1700,3000,4500,7000,10000").split(",").map(Number);
-const lab = JSON.parse(fs.readFileSync(new URL("./lab.json", import.meta.url))), scenes = (E.SCENES ?? "0").split(",").map((i) => lab[+i]);
+const read = (f) => JSON.parse(fs.readFileSync(new URL(f, import.meta.url))), lab = [...read("./films.json"), ...read("./lab.json")], scenes = (E.SCENES ?? "0").split(",").map((i) => lab[+i]);
 const fake = `
   window.__calls = []; const scenes = ${JSON.stringify(scenes)}, mode = ${JSON.stringify(E.CREW ?? "on")}, real = window.fetch; let turn = -1;
   const enc = new TextEncoder(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +36,7 @@ let bad = 0; const check = (ok, what) => { if (!ok) bad++; console.log(ok ? "ok 
 try {
   const tab = await openTab(chrome.port, site.origin, { signedIn: true, theme: E.THEME ?? "bookworm-studio", seen: ["setup_wizard_done", "cc_reel_moved", "cc_reader_tap_hint"] });
   if (!E.CALM) await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-  await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: fake + (E.CREW === "off" ? 'localStorage.setItem("chat_expression","off");' : "") });
+  await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: fake + (E.CREW === "off" ? 'try { localStorage.setItem("chat_expression","off"); } catch {}' : "") });
   await tab.size(W, H, W < 500);
   await tab.goto("#/");
   await tab.until(`!!document.querySelector("[aria-label=Chat]")`, 8000);
@@ -44,7 +44,12 @@ try {
   if (!await tab.until(`!!document.querySelector("textarea")`, 8000)) throw new Error("no composer: " + tab.errors.join(" / "));
   await sleep(1500);
   if (E.CPU) await tab.send("Emulation.setCPUThrottlingRate", { rate: +E.CPU });
+  if (E.CSS) await tab.ev(`document.head.insertAdjacentHTML("beforeend", "<style>" + ${JSON.stringify(E.CSS ?? "")} + "</style>")`);
   await tab.ev(`(() => { window.__gaps = []; let last = performance.now(); const f = () => { const n = performance.now(); window.__gaps.push([n, n - last]); last = n; requestAnimationFrame(f); }; requestAnimationFrame(f); window.__shift = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__shift += e.value; }).observe({ type: "layout-shift", buffered: false }); })()`);
+  if (E.PROFILE) { await tab.send("Profiler.enable"); await tab.send("Profiler.setSamplingInterval", { interval: 500 }); await tab.send("Profiler.start"); }
+  const trace = [];
+  if (E.TRACE_KINDS) { tab.on("Tracing.dataCollected", (p) => trace.push(...p.value)); await tab.send("Tracing.start", { transferMode: "ReportEvents", categories: "devtools.timeline,disabled-by-default-devtools.timeline" }); }
+  const m0 = E.PROFILE && (await tab.send("Performance.enable"), (await tab.send("Performance.getMetrics")).result.metrics);
   for (let n = 0; n < scenes.length; n++) {
     await tab.ev(`document.querySelector("textarea").focus()`);
     await tab.send("Input.insertText", { text: scenes[n].asked });
@@ -52,15 +57,29 @@ try {
     const t0 = Date.now(), from = await tab.ev("performance.now()");
     await tab.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     for (const t of at) { await sleep(Math.max(0, t0 + t - Date.now())); await tab.shot(path.join(out, `${n}-${String(t).padStart(5, "0")}.png`)); }
-    const r = await tab.ev(`(() => { const b = [...document.querySelectorAll(".lb-reply")].pop(); const log = document.querySelector("[data-chat-log]"); const g = window.__gaps.filter(([t]) => t > ${from}).map((x) => x[1]).sort((a, b) => a - b);
-      return { text: b?.innerText ?? "", words: document.querySelectorAll(".xw").length, skin: document.querySelectorAll("[data-living]").length, film: document.querySelectorAll(".lb-screen").length, sticker: document.querySelectorAll(".lb-sticker").length, calls: window.__calls.map((c) => c.who + "@" + c.model), atEnd: log ? Math.round(log.scrollHeight - log.scrollTop - log.clientHeight) : null, wide: document.documentElement.scrollWidth - innerWidth, p50: g[g.length >> 1], p95: g[Math.floor(g.length * .95)], max: g.at(-1), shift: window.__shift }; })()`);
+    const r = await tab.ev(`(() => { const b = [...document.querySelectorAll("[data-chat-log] .message-bubble-ai")].pop(); const log = document.querySelector("[data-chat-log]"); const g = window.__gaps.filter(([t]) => t > ${from}).map((x) => x[1]).sort((a, b) => a - b);
+      return { text: (() => { const c = b?.cloneNode(true); c?.querySelectorAll("[aria-hidden]").forEach((e) => e.remove()); return c?.textContent ?? ""; })(), words: document.querySelectorAll(".xw").length, skin: document.querySelectorAll("[data-living]").length, film: document.querySelectorAll(".lb-screen").length, sticker: document.querySelectorAll(".lb-sticker").length, calls: window.__calls.map((c) => c.who + "@" + c.model), atEnd: log ? Math.round(log.scrollHeight - log.scrollTop - log.clientHeight) : null, wide: document.documentElement.scrollWidth - innerWidth, p50: g[g.length >> 1], p95: g[Math.floor(g.length * .95)], max: g.at(-1), shift: window.__shift }; })()`);
     const plain = (s) => s.replace(/[*_#`]/g, "").replace(/\s+/g, " ").trim();
     check(plain(r.text).includes(plain(scenes[n].reply.split("\n")[0])), `reply ${n} says what the model wrote`);
-    if (E.CREW !== "off" && E.CREW !== "broken") check(r.words > 0 && r.sticker > 0, `reply ${n} is staged (${r.words} words, ${r.sticker} stickers, ${r.film} films)`);
+    if (E.CREW !== "off" && E.CREW !== "broken") check(r.words > 0 && (r.sticker > 0 || (scenes[n].direction.sticker ?? "none") === "none"), `reply ${n} is staged (${r.words} words, ${r.sticker} stickers, ${r.film} films)`);
     check(r.wide <= 0, `nothing wider than the screen (${r.wide})`);
     console.log(JSON.stringify({ ...r, text: undefined }));
   }
-  const before = await tab.ev("window.__calls.length"); await sleep(4000);
+  if (E.TRACE_KINDS) {
+    const done = new Promise((r) => tab.on("Tracing.tracingComplete", r)); await tab.send("Tracing.end"); await done;
+    const sum = {}; for (const e of trace) if (e.ph === "X" && e.dur) { const k = `${e.name}`; (sum[k] ??= [0, 0])[0] += e.dur / 1000; sum[k][1]++; }
+    for (const [k, [ms, n]] of Object.entries(sum).sort((a, b) => b[1][0] - a[1][0]).slice(0, 26)) console.log(String(Math.round(ms)).padStart(8), "ms", String(n).padStart(6), k);
+  }
+  if (E.PROFILE) {
+    const m1 = (await tab.send("Performance.getMetrics")).result.metrics, get = (m, k) => m.find((x) => x.name === k)?.value ?? 0;
+    console.log("seconds:", ["TaskDuration", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration"].map((k) => `${k} ${(get(m1, k) - get(m0, k)).toFixed(2)}`).join("  "));
+    const { profile } = (await tab.send("Profiler.stop")).result, self = new Map(), byId = new Map(profile.nodes.map((x) => [x.id, x]));
+    profile.samples.forEach((id, i) => { const f = byId.get(id).callFrame, k = `${f.functionName || "?"} ${f.url.split("/").pop()}:${f.lineNumber}:${f.columnNumber}`; self.set(k, (self.get(k) ?? 0) + profile.timeDeltas[i] / 1000); });
+    for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 18)) console.log(String(Math.round(v)).padStart(7), "ms", k);
+  }
+  const before = await tab.ev("window.__calls.length"), t1 = await tab.ev("performance.now()"); await sleep(4000);
+  const idle = await tab.ev(`(() => { const g = window.__gaps.filter(([t]) => t > ${t1}).map((x) => x[1]).sort((a, b) => a - b); return { p50: g[g.length >> 1], p95: g[Math.floor(g.length * .95)] }; })()`);
+  console.log("at rest", JSON.stringify(idle));
   check(await tab.ev("window.__calls.length") === before, "no more calls once it is done");
   check(tab.errors.length === 0, `no page errors ${tab.errors.join(" / ")}`);
   await tab.close();

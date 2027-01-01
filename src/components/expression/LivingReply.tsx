@@ -122,10 +122,12 @@ const Performed: React.FC<Props & { moves: boolean }> = ({ id, text, writing, re
 };
 
 /** What Bookworm thinks but does not say, pencilled under the bubble. */
-export const ReplyAside: React.FC<{ id: string | undefined }> = ({ id }) => {
+export const ReplyAside: React.FC<{ id: string | undefined; onShow?: () => void }> = ({ id, onShow }) => {
   const level = useExpressionLevel(), show = usePerformance(id);
   const aside = show.direction?.aside;
   useEffect(() => { if (aside && level !== "off") void loadVoice("hand"); }, [aside, level]);
+  // It turns up after the reply has stopped growing: bring it into view.
+  useEffect(() => { if (aside && show.live && level !== "off") onShow?.(); }, [aside, show.live, level]); // eslint-disable-line react-hooks/exhaustive-deps
   if (level === "off" || !aside) return null;
   return <p className="lb-aside" data-now={show.live && level === "full" ? "" : undefined}><span className="sr-only">Bookworm thinks: </span>{aside}</p>;
 };
@@ -134,7 +136,7 @@ export const ReplyAside: React.FC<{ id: string | undefined }> = ({ id }) => {
 export const YourSticker: React.FC<{ id: string | undefined }> = ({ id }) => {
   const level = useExpressionLevel(), show = usePerformance(id);
   if (level === "off" || !show.react) return null;
-  return <><span className="sr-only">Bookworm reacted {show.react}</span><Sticker emoji={show.react} now={show.live && level === "full"} you /></>;
+  return <><span className="sr-only">Bookworm reacted {show.react}</span><span className="contents" aria-hidden><Sticker emoji={show.react} now={show.live && level === "full"} you /></span></>;
 };
 
 export default LivingReply;

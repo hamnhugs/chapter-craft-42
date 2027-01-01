@@ -1675,7 +1675,7 @@ const ChatPanel: React.FC = () => {
                 <BookmarkPlus className="w-3.5 h-3.5" />
               </button>
             </div>
-            {msg.role === "assistant" && <ReplyAside id={msg.id} />}
+            {msg.role === "assistant" && <ReplyAside id={msg.id} onShow={() => rowActs.current.followTail(70)} />}
             {/* Plugin cards: what Chat read or changed, drawn by the plugin.
                 UNDER the reply, so a card sits beneath the sentence about it. */}
             {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (

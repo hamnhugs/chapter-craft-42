@@ -36,7 +36,7 @@ const FlickScreen: React.FC<{ flick: Flick; play: boolean }> = ({ flick, play })
   const stop = useCallback(() => { if (timer.current) clearInterval(timer.current); timer.current = null; setRunning(false); }, []);
   const run = useCallback((rounds: number) => {
     stop();
-    let at = 0, last = performance.now();
+    let at = 0, last = performance.now(), skip = 0;
     setRunning(true);
     timer.current = setInterval(() => {
       const now = performance.now();
@@ -44,7 +44,12 @@ const FlickScreen: React.FC<{ flick: Flick; play: boolean }> = ({ flick, play })
       if (!document.hidden && seen(canvas.current)) at += Math.min(80, now - last);
       last = now;
       if (at >= flick.ms * rounds) { stop(); paint(rest); return; }
+      // A slow phone gets fewer pictures a second, not a slow app. The lines
+      // only wobble eight times a second anyway.
+      if (skip > 0) { skip--; return; }
       paint(at % flick.ms, at < IRIS_MS ? at / IRIS_MS : 1);
+      const cost = performance.now() - now;
+      if (cost > 9) skip = cost > 22 ? 2 : 1;
     }, 33);
   }, [flick, paint, rest, stop]);
 

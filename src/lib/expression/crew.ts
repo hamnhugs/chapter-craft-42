@@ -1,5 +1,6 @@
 import { parseDirection, parseLettering, readJson, ACTS, MARKS, SHAPES, VOICES, type Direction, type Lettering, type WordAct } from "./score";
 import { ENTRANCES, FX_KINDS, parseFlick, ROLES, WORM_MOODS, type Flick } from "./flick";
+import { CLIPS } from "./clips";
 import { PLACES, PROPS, WEARS } from "./flickPath";
 
 /**
@@ -16,7 +17,7 @@ import { PLACES, PROPS, WEARS } from "./flickPath";
  * can do is in score.ts and flick.ts: numbers, names from a list, and quotes
  * that only work if the reply really says that.
  */
-export type Ask = (job: { system: string; user: string; maxTokens: number; kind: "fast" | "draw"; onText?: (soFar: string) => void; signal?: AbortSignal }) => Promise<string>;
+export type Ask = (job: { system: string; user: string; maxTokens: number; kind: "direct" | "letter" | "draw"; onText?: (soFar: string) => void; signal?: AbortSignal }) => Promise<string>;
 
 export interface Scene {
   /** What the person said. */
@@ -44,25 +45,30 @@ export const DIRECTOR = `You are the Director. ${WHO}
 
 You decide how Bookworm's speech bubble FEELS for this reply, the way Weebo in Flubber used her little screen: a second voice. It never repeats the line. It reacts, teases, confesses or winces beside it. Look for the subtext: what does Bookworm feel but not say?
 
-First decide the room. If the person is grieving, upset, ill or worried, if a story ends in someone's death and the person is hurt by it, if something failed, or if it is a one-line practical answer: the room is QUIET. Otherwise it is open.
-Quiet: every dial at 0.2 or less, a calm tint or none, sticker none, react none, film none. An aside only if it is plain and kind and would comfort the person; never wry, never a lesson, never about Bookworm being sad. Usually none.
+First decide the room. If the person is grieving, upset, ill or worried, if a story ends in someone's death and the person is hurt by it, if something failed, or if it is a one-line practical answer: the room is QUIET. Otherwise it is open; merely tired, teasing, shouting for joy or discussing a dark book is open.
+Quiet: every dial at 0.2 or less, a calm tint or none, sticker none, react none, film none, clip none. An aside only if it is plain and kind and would comfort the person; never wry, never a lesson, never about Bookworm being sad. Usually none.
 If the person asked for no effects: everything none, every dial 0.
 
 Answer with one JSON object and nothing else:
-{"room":"open|quiet","feel":"one or two words","body":{"like":"${Object.keys(SHAPES).join("|")}","spikes":0-1,"puff":0-1,"wave":0-1,"droop":0-1,"shiver":0-1,"swell":-1..1},"tint":"${TINTS} or #hex or none","outline":"solid|dashed|double","energy":0-1,"react":"emoji or none","sticker":"emoji or none","aside":"text or none","film":"text or none","cue":"exact words or none"}
+{"room":"open|quiet","feel":"one or two words","body":{"like":"${Object.keys(SHAPES).join("|")}","spikes":0-1,"puff":0-1,"wave":0-1,"droop":0-1,"shiver":0-1,"swell":-1..1},"tint":"${TINTS} or #hex or none","outline":"solid|dashed|double","energy":0-1,"react":"emoji or none","sticker":"emoji or none","aside":"text or none","show":"film|clip|nothing","film":"text or none","clip":"id or none","cue":"exact words or none"}
 
 body: start from "like", then set only the dials that make the exact shape you mean. spikes = shouting, puff = thought or dream, wave = music, unease, water, droop = sad or tired, shiver = fear, cold, held-in fury, swell = pride or warmth (negative = shy, small). Most replies want small dials (0.1 to 0.35). Save 0.7 and up for real drama, and use it when the drama is real: a person shouting for joy gets a bubble that shouts back.
 outline: solid nearly always; dashed = whispered or secret, double = emphatic or official.
 react: your emoji for what the PERSON just said, stuck on their bubble. Only when it earns one, about one time in three.
 sticker: one emoji on Bookworm's own bubble. Specific beats generic: for a whale chapter 🐋 or 🫧, never 😊 and not 📚.
-aside: what Bookworm mutters after the line, at most 9 words, first person. About every other open reply; otherwise "none". It must give away something: a vanity, a small lie, a fear, a grudge, a tenderness. Good: "I once lost a staring contest to a bookmark." "I skipped the battle scenes. Tell no one." "I have been practising that sentence." Bad, because anyone could say it: "I love this question." "Fascinating stuff." "I could talk about this all day."
-film: a brief for a silent cartoon of 2 to 4 seconds, drawn by the Animator, starring Bookworm. Use it for about half of open replies, whenever this reply has a picture in it.
-  It has ONE idea and a turn: what we expect, then what happens instead. Write it as two beats and a last picture: "First ... Then ... Last picture: ...". One place, one or two big props, one change of face. It must be understood with the sound off and without reading: no signs, clipboards, captions, documents or numbers that carry the joke.
+aside: what Bookworm mutters after the line, at most 9 words, first person. About every other open reply; otherwise "none". It must give away something: a vanity, a small lie, a fear, a grudge, a tenderness, and it must belong to THIS reply. Good: "I skipped the battles. The battles know." "Please ask how long I practised that." "Mine is smaller. We don't discuss it." "That chapter still owes me an apology." "...I checked under the bed." Change the shape every time; do not start with "I once" and do not end with "never again". Bad, because anyone could say it: "I love this question." "Fascinating stuff."
+show: what goes up on the little screen. An IDEA or a picture in the words wants a film. A FEELING (amazed at a huge number, triumphant, caught out, fed up, taking a bow, no idea) wants a clip: it is instant, and funnier than any drawing of the same feeling. A plain explanation wants nothing. Of ten open replies about four get a film, three a clip, three nothing. Look at <past>: if the last two shown were films, this one is a clip or nothing; if the last was a clip, a film or nothing. Then fill in that one and leave the other "none".
+film: a brief for a silent cartoon of 2 to 4 seconds, drawn by the Animator, starring Bookworm.
+  It has ONE idea and a turn: what we expect, then what happens instead. Write it as two beats and a last picture: "First ... Then ... Last picture: ...", at most 45 words. One place, one or two big props, one change of face. It must be understood with the sound off and without reading: no signs, clipboards, captions, documents or numbers that carry the joke. Someone who has just read the reply must see at once what it is about: if it is about the Sun, there is a sun.
+  What can be drawn: Bookworm in any mood, with a hat or costume; furniture, books, houses, weather, planets, ships, whales, fish, birds, cats, ghosts; any emoji. An animal with no emoji is played by Bookworm. No arms or hands, no crowds, no writing, nothing that needs fine detail or an exact gesture.
   Ways in: take a phrase literally; give Bookworm the job of the thing described; make it the wrong size; let the thing have feelings; let Bookworm try it and fail; show a true idea as one surprising picture (not every film is a joke).
+  Hats are for a job in the reply, not a habit: most films need none.
   Good: for "the octopus tastes with its arms": "First Bookworm, in a chef's hat, licks a book and beams. Then a tentacle slides in, pats the same book and recoils. Last picture: both stare at the book, appalled."
   Good: for "most of an iceberg is under water": "First Bookworm stands proudly on a tiny ice cube of a hill. Then the view sinks and the hill goes down and down, enormous. Last picture: very small worm, very large secret."
   If <past> holds a film worth a callback, bring it back changed. Never the same joke twice.
-cue: the exact words in the reply the film belongs to, without any asterisks.`;
+clip: instead of a film, a real silent-film moment from before 1910, by its id. It plays at once, so it is a REACTION: a deadpan punch line to what was just said, never an illustration of the subject. Choose the one whose face is exactly Bookworm's face now; the more solemn the reply, the funnier the cut. Never one that <past> shows as "clip: id".
+  ${CLIPS.map((c) => `${c.id} (${c.says})`).join("; ")}.
+cue: the exact words in the reply the film or clip belongs to, without any asterisks.`;
 
 export const LETTERER = `You are the Letterer. ${WHO}
 
@@ -75,7 +81,7 @@ none = the person asked for no effects. Then write nothing more.
 play = everything else. Then one line per piece of lettering, in the order the words appear. Only "say" is required, leave out whatever you do not need:
 {"say":"exact words copied from the reply","act":"${ACTS.join("|")}","by":"letter|word|all","ms":200-2500,"color":"${TINTS} or #hex","color2":"second colour for a gradient","voice":"${VOICES.filter((v) => v !== "plain").join("|")}","size":0.8-1.9,"weight":200-900,"italic":true,"space":0-0.3,"mark":"${MARKS.join("|")}","beat":0-900,"nth":1}
 
-"say": 1 to 4 words, copied letter for letter from <bookworm> without * or _ marks. Never from <person>, never code, a table, a link or a page reference. Choose the few words that carry the picture or the joke, not whole sentences. "nth" only if those words appear more than once.
+"say": 1 to 4 words, copied letter for letter from <bookworm> without * or _ marks. What only <person> said is not on this page: never quote it. Never code, a table, a link or a page reference. Choose the few words that carry the picture or the joke, not whole sentences. "nth" only if those words appear more than once.
 "by": "letter" when each letter should move by itself (best for one word), "all" when the phrase moves as one body.
 "beat" holds the words back that many milliseconds: only for a punch line, at most one per reply.
 "voice" changes the typeface: hand = handwritten note, shout = poster, elegant = old title card, machine = typewriter, comic, spooky, pixel = old computer, gothic = old bible, west, kid, future, chisel = carved stone. One or two voices per reply, where the word calls for that face.
@@ -94,24 +100,24 @@ export const ANIMATOR = `You are the Animator. ${WHO}
 Turn the Director's brief into a tiny film, in the spirit of an old one-reel cartoon: one clear idea, strong poses, a cut on the joke, a last picture worth keeping. The screen is 260 pixels wide, so everything is FEW, BIG and simple. The inked wobbly line, shading, squash and stretch, film grain and theme colours are added for you.
 
 Answer with one JSON object on one line and nothing else. The stage is 160 wide, 100 high, y down, the floor at about 84.
-{"title":"at most 6 words","shots":[SHOT, ...]}   2 shots, 3 if the joke needs it. 1300 to 2200 ms each.
+{"title":"at most 6 words","shots":[SHOT, ...]}   2 shots of 1500 to 2200 ms, or 3 shorter ones if the joke needs it; the whole film under 5 seconds.
 SHOT = {"ms":1600,"place":"${Object.keys(PLACES).join("|")}","cut":"cut|iris|page|fade","cam":KEYS,"cast":[ACTOR, ...]}   2 to 5 actors, the first is furthest back.
   "place" paints a whole background and floor. For a plain one use "bg":COLOR and "ground":{"y":84,"fill":COLOR} instead: good for a close-up or a punch line.
 COLOR = ${ROLES.join(" ")} or #hex.
 
 ACTOR is one of:
- {"worm":MOOD,"at":[x,y of its tail],"size":height}   Bookworm, already drawn and acting. 75 to 95 high is normal, 30 to 50 only when being tiny is the point. It is about half as wide as it is high, head at the top. MOOD = ${WORM_MOODS.join(" ")}.
+ {"worm":MOOD,"at":[x,y of its tail],"size":height}   Bookworm, already drawn and acting. 75 to 95 high is normal, 30 to 50 only when being tiny is the point, 170 with at y 170 is a close-up of its face (never draw its face yourself). It is about half as wide as it is high, head at the top. MOOD = ${WORM_MOODS.join(" ")}.
    "then":["shock",0.5]   its face and body change at that moment of the shot. This is where the comedy is: every film needs at least one.
    "wears":"${Object.keys(WEARS).join("|")}"   a costume tells the joke faster than words.
-   "holds":"one emoji"   "says":["at most 3 words",0.5]   "thinks":["one emoji or 2 words",0.3]   At most one balloon in the film, and only if it makes it funnier.
+   "holds":"one emoji"   a thing, never a hand.   "says":["at most 3 words",0.5]   "thinks":["one emoji or 2 words",0.3]   At most one balloon in the film, and only if it makes it funnier.
    It looks at whatever came on last. Moving "x" in keys makes it crawl.
  {"prop":NAME,"at":[x,y of the middle of its foot],"size":height,"fill":COLOR,"label":"short word"}   drawn for you. NAME = ${Object.keys(PROPS).join(" ")}.
    Standing things have y 84 to 88. Things in the air have a smaller y.
- {"text":"one emoji or a word","at":[x,y centre],"size":8 to 90,"fill":COLOR}   an emoji for anything that is not a prop.
+ {"text":"one emoji or a word","at":[x,y centre],"size":8 to 90,"fill":COLOR}   an emoji for anything that is not a prop, above all animals and food. Never stand in a plain circle or box for an animal.
  {"circle":[cx,cy,r]} {"ellipse":[cx,cy,rx,ry]} {"rect":[x,y,w,h,round]} {"line":[x1,y1,x2,y2,...]} {"path":"M..C..Z"}   your own drawing, with "fill":COLOR,"stroke":COLOR,"ink":line width, and optionally "to":"M..Z", a shape it morphs into. For the one thing only this film needs.
  {"fx":"${FX_KINDS.join("|")}","at":[x,y],"n":10 to 50}   rays = sunburst behind something grand, pow = comic hit, pages and letters fly up.
 Every actor can have:
- "enter":"${ENTRANCES.join("|")}" or ["drop",0.3]   how it comes on, and when (0 to 1 of the shot). Before that it is not there. "exit":["up",0.8] likewise.
+ "enter":"${ENTRANCES.join("|")}" or ["drop",0.3]   how it comes on, and when (0 to 1 of the shot). Before that it is not there. Use it for what ARRIVES; what belongs to the scene is simply there from the start. "exit":["up",0.8] likewise.
  "keys":[[time 0 to 1,{channels}],...]   only for what enter and then cannot do. Channels: x y (moved from where it was placed) r (degrees) s sx sy (scale) o (opacity) draw (0 to 1) morph (0 to 1). For the worm also lean curl tilt (radians, + is right) stretch (1 = normal) look lookY (-1 to 1, + is right and down) lid (1 = shut) mouth smile. "e" is how a key is reached: linear in out io back bounce elastic step.
  "idle":{"how":"bob|sway|spin|pulse|shake","amp":3,"hz":0.8}
 "cam":[[0,{"s":1}],[1,{"s":1.2,"x":10,"y":-5}]]   s zooms, x y move toward a point.
@@ -119,6 +125,7 @@ Every actor can have:
 Craft
 - Two sides: Bookworm at x 32 to 50, the thing at x 100 to 125, or the other way round. Alone: in the middle, 95 high, for a reaction.
 - The thing that matters is at least 35 high. A giant thing runs off the edge. Never cover Bookworm's face (its head is at y minus size × 0.8).
+- One Bookworm per shot, listed once: to change, it uses "then". A thing that stays from one shot to the next keeps its place, size and colour unless the cut is the joke.
 - Order in time: the thing happens, THEN the face changes (about 0.15 later), then hold still to the end.
 - The second shot must look different from the first: closer, other place, other size. Start it in the middle of the action.
 - Show it, do not write it. "card" (a caption, at most 6 words) exists; use it in one film out of five, when a deadpan title is the joke itself.
@@ -131,16 +138,20 @@ ${EXAMPLE2}`;
 
 // ---- calls ------------------------------------------------------------------------
 export async function direct(ask: Ask, s: Scene, signal?: AbortSignal): Promise<(Direction & { react: string | null }) | null> {
-  const raw = readJson(await ask({ system: DIRECTOR, user: brief(s), maxTokens: 420, kind: "fast", signal }));
+  const said = await ask({ system: DIRECTOR, user: brief(s), maxTokens: 420, kind: "direct", signal });
+  // A small model sometimes starts one more field and thinks better of it: …,"}
+  const raw = readJson(said) ?? readJson(said.replace(/,\s*"?\s*}\s*(```\s*)?$/, "}"));
   const d = parseDirection(raw);
   if (d?.cue) d.cue = unmarked(d.cue);
+  // A gag seen a minute ago is not a gag.
+  if (d?.clip && s.past.slice(-6).some((p) => p.includes(`clip: ${d.clip}`))) d.clip = null;
   // It was asked to name the room first; if it then forgot what that means, hold it to it.
-  if (d && (raw as { room?: unknown }).room === "quiet") return { ...d, film: null, cue: null, sticker: null, react: null, energy: Math.min(d.energy, 0.25) };
+  if (d && (raw as { room?: unknown }).room === "quiet") return { ...d, film: null, clip: null, cue: null, sticker: null, react: null, energy: Math.min(d.energy, 0.25) };
   return d ? { ...d, react: parseDirection({ sticker: (raw as { react?: unknown }).react })?.sticker ?? null } : null;
 }
 
 /** Models quote the Markdown, stars and all; the reader's words have none. */
-const unmarked = (s: string) => s.replace(/\*+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])|`/gu, "").trim();
+const unmarked = (s: string) => s.replace(/[*`]+/g, "").replace(/(^|\s)_+/g, "$1").replace(/_+(?=[\s.,;:!?]|$)/g, "").trim();
 
 /** One line is one piece of lettering, usable the moment the line is whole.
  *  The first line names the tone, and the tone is binding: a model that has
@@ -160,7 +171,7 @@ export function readLines(soFar: string, done: boolean): WordAct[] {
 export async function letter(ask: Ask, s: Scene, onWords: (l: Lettering) => void, signal?: AbortSignal): Promise<Lettering> {
   let had = 0;
   const give = (w: WordAct[]) => { if (w.length > had) { had = w.length; onWords({ words: w }); } };
-  const all = await ask({ system: LETTERER, user: brief(s), maxTokens: 700, kind: "fast", signal, onText: (t) => give(readLines(t, false)) });
+  const all = await ask({ system: LETTERER, user: brief(s), maxTokens: 700, kind: "letter", signal, onText: (t) => give(readLines(t, false)) });
   const words = readLines(all, true);
   give(words);
   return { words };

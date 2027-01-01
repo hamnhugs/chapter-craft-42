@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseBody, parseDirection, parseLettering, readJson, oneEmoji, ACTS, STILL, SHAPES } from "@/lib/expression/score";
 import { parseFlick, sample, shotAt } from "@/lib/expression/flick";
 import { parsePath } from "@/lib/expression/flickPath";
-import { planAct } from "@/lib/expression/acts";
+import { fromTheLine, planAct } from "@/lib/expression/acts";
 import { Membrane, PAD } from "@/lib/expression/membrane";
 import { findPhrase } from "@/lib/expression/stageWords";
 import { nextCut } from "@/lib/expression/useReveal";
@@ -82,7 +82,7 @@ describe("the bubble", () => {
     for (const s of Object.values(SHAPES)) {
       const m = made();
       m.aim({ ...STILL, ...s }); m.kick(200, 80, 15);
-      for (let i = 0; i < 600; i++) { m.step(1 / 60); if (i % 20 === 0) for (const p of m.points()) { expect(p.x).toBeGreaterThan(0); expect(p.x).toBeLessThan(400 + PAD * 2); expect(p.y).toBeGreaterThan(0); expect(p.y).toBeLessThan(160 + PAD * 2); } }
+      for (let i = 0; i < 600; i++) { m.step(1 / 60); if (i % 20 === 0) expect(m.points().every((p) => p.x > 0 && p.x < 400 + PAD * 2 && p.y > 0 && p.y < 160 + PAD * 2)).toBe(true); }
       expect(m.settled()).toBe(true);
     }
   });
@@ -115,6 +115,14 @@ describe("words", () => {
       expect(dips / Math.max(1, part.ms / 1000), a).toBeLessThanOrEqual(3);
     }
   });
+  it("a word already on the page never blinks out to make an entrance", () => {
+    for (const a of ACTS) {
+      const f = fromTheLine(planAct(a, 8, 1, null).part(2)).frames as { offset?: number; opacity?: number }[];
+      expect(Number(f[0].opacity ?? 1), a).toBeGreaterThanOrEqual(0.9);
+      const at = f.map((k) => k.offset).filter((x): x is number => typeof x === "number");
+      expect(at, a).toEqual([...at].sort((x, y) => x - y));
+    }
+  });
   it("any colour a model picks is readable on any bubble", () => {
     const t = { accent: { l: 0.7, c: 0.2, h: 30 }, second: { l: 0.7, c: 0.1, h: 200 } };
     for (const g of [{ l: 0.99, c: 0, h: 0 }, { l: 0.92, c: 0.04, h: 90 }, { l: 0.26, c: 0.05, h: 280 }, { l: 0.1, c: 0, h: 0 }])
@@ -142,7 +150,7 @@ describe("the reply itself", () => {
 describe("the crew at work", () => {
   beforeEach(() => performances.clear());
   const settle = () => new Promise((r) => setTimeout(r, 0));
-  const long = "Whales are loud. They really are very loud indeed, louder than you would think. " + "Nobody told Melville. ".repeat(12);
+  const long = "Whales are loud. They really are very loud indeed, louder than you would think from the look of them. " + "Nobody told Melville. ".repeat(12);
   it("stages a reply once, in parts, and draws the film the Director asked for", async () => {
     const jobs: string[] = [];
     const ask: Ask = async ({ system, user, onText }) => {
@@ -152,7 +160,7 @@ describe("the crew at work", () => {
       if (who === "Director") return '{"feel":"glee","body":"burst","react":"🤯","film":"a whale shouts"}';
       return '{"title":"Shout","shots":[{"ms":900,"cast":[{"worm":"shock"}]}]}';
     };
-    let reply = long.slice(0, 120);
+    let reply = long.slice(0, 115);
     const step = stageReply(ask, () => ({ asked: "how loud?", reply, past: [], setting: "" }), "m1", "u1", new AbortController());
     step(false); step(false); await settle();
     expect(jobs).toEqual(["Letterer"]);

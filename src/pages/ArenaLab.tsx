@@ -60,6 +60,8 @@ import type { PhoneProgram, ProgramStep } from "@/lib/phone/programTypes";
  *   #/arena-lab?programs phone programs: every state of the card, and the
  *                      list in Settings, with a pretend phone behind them.
  *   #/arena-lab?bars   each theme's context bar with the worm on it
+ *   #/arena-lab?bubbles  replies performing themselves: real scores from the
+ *                      expression crew, in any theme (BubbleLab.tsx).
  *   #/arena-lab?worm   the worm with its theme effect, every mood and beat
  *                      on a button (WormLab.tsx; `?seq=` scripts a still).
  *   #/arena-lab?onboarding the shell as a brand-new account sees it: the
