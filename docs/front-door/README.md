@@ -13,7 +13,7 @@ An inline **gate** runs before the first paint and decides:
 
 Inline scripts are still banned by the security policy. The build adds a hash for the ones it wrote itself (`vite.config.ts`).
 
-The page is **a book you can talk to** (rebuilt 2026-12-31, why: `LANDING-AUDIT.md`). Eight pages say what Bookworm does. Asking, by typing, tapping or the microphone, lights the words that answer and turns to their page; asked aloud, it answers aloud and listens again.
+The page opens on **five books you run by voice**, then a book you can talk to (why: `POSITIONING.md`, and before it `LANDING-AUDIT.md`). The five books are real, with real lines from Project Gutenberg. Going back to one carries on from the word it was stopped at, two of them disagree about being alone, and "save that" refuses until there is an answer to save, as in the app. Eight pages say what Bookworm does. Asking, by typing, tapping or the microphone, lights the words that answer and turns to their page; asked aloud, it answers aloud and listens again.
 
 - `front.html` the words. Each answer is a `<span id="w-…">` printed on a page.
 - `pages.ts` what it can be asked: no AI, no request, and "it isn't here" when nothing matches. New words on the page need a line here, and `frontPage.test.ts` checks that each answer is really printed and each link lands where it says.

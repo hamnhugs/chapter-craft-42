@@ -160,7 +160,7 @@ const Auth: React.FC = () => {
           <div className="flex flex-col gap-1">
             <h1 className="font-headline font-bold text-4xl tracking-tight text-primary">Bookworm Studio</h1>
             <p className="text-on-surface-variant">
-              {view === "up" ? "Make a free account, then add your book." : view === "forgot" ? "We will email you a link to choose a new password." : "Your book talks back."}
+              {view === "up" ? "Make a free account, then add your books." : view === "forgot" ? "We will email you a link to choose a new password." : "Your books kept your place."}
             </p>
           </div>
         </header>

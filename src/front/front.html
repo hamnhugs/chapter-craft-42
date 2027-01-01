@@ -6,63 +6,90 @@
   <main>
     <section class="fd-hero">
       <div class="fd-say">
-        <h1 id="fd-h1">Your book talks back</h1>
-        <p class="fd-lead">Bookworm reads your book aloud. Ask it something, hear the answer, and see the page it came from.</p>
-        <p class="fd-go"><a class="fd-cta" href="#/auth?new=1">Add your book</a> <span>Free to start. No card.</span></p>
+        <h1 id="fd-h1">In the middle of five books? Just say which.</h1>
+        <p class="fd-lead">Bookworm keeps your place in all of them. Say “back to Walden” and it reads on from your page. Ask the whole shelf one question. Say “save that” and it’s in your notebook.</p>
+        <p class="fd-go"><a class="fd-cta" href="#/auth?new=1">Add your books</a> <span>Free to start. No card.</span></p>
       </div>
       <div class="fd-stage" id="fd-stage">
-        <p class="fd-hi">This page is a book too. <strong>Ask it something.</strong></p>
+        <p class="fd-hi" id="fd-hi" aria-live="polite">Five books, five places. <strong>Tell me where to go.</strong></p>
         <div class="fd-worm" data-worm><!-- worm --></div>
+        <div class="fd-desk" id="fd-desk">
+          <ul class="fd-pile" aria-label="Five books to try">
+            <li class="fd-vol" data-book="pride">
+              <button type="button" class="fd-spine" aria-expanded="false"><b>Pride and Prejudice</b> <span>Chapter 1</span></button>
+              <div class="fd-open"><p data-passage>It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.</p></div>
+            </li>
+            <li class="fd-vol" data-book="walden">
+              <button type="button" class="fd-spine" aria-expanded="false"><b>Walden</b> <span>Solitude</span></button>
+              <div class="fd-open"><p data-passage>I find it wholesome to be alone the greater part of the time. To be in company, even with the best, is soon wearisome and dissipating. I love to be alone.</p></div>
+            </li>
+            <li class="fd-vol" data-book="frankenstein">
+              <button type="button" class="fd-spine" aria-expanded="false"><b>Frankenstein</b> <span>Chapter 16</span></button>
+              <div class="fd-open"><p data-passage>I am alone and miserable; man will not associate with me; but one as deformed and horrible as myself would not deny herself to me.</p></div>
+            </li>
+            <li class="fd-vol" data-book="war">
+              <button type="button" class="fd-spine" aria-expanded="false"><b>The Art of War</b> <span>Chapter 3</span></button>
+              <div class="fd-open"><p data-passage>If you know the enemy and know yourself, you need not fear the result of a hundred battles.</p></div>
+            </li>
+            <li class="fd-vol" data-book="meditations">
+              <button type="button" class="fd-spine" aria-expanded="false"><b>Meditations</b> <span>Book 4</span></button>
+              <div class="fd-open"><p data-passage>A man cannot any whither retire better than to his own soul.</p></div>
+            </li>
+          </ul>
+          <div class="fd-slip" id="fd-slip" hidden><b>Being alone</b> <span>Thoreau finds it wholesome. Frankenstein’s creature is miserable.</span> <i>Walden, Solitude. Frankenstein, chapter 16.</i></div>
+        </div>
         <form class="fd-ask" data-ask>
-          <label class="fd-off" for="fd-q">Ask this page a question</label>
-          <input id="fd-q" name="q" type="text" autocomplete="off" enterkeyhint="send" maxlength="160" placeholder="Is it really free?" />
+          <label class="fd-off" for="fd-q">Tell this page what to do, or ask it something</label>
+          <input id="fd-q" name="q" type="text" autocomplete="off" enterkeyhint="send" maxlength="160" placeholder="Back to Walden" />
           <button type="button" class="fd-mic" data-mic hidden aria-label="Ask out loud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6.5-3.5a6.5 6.5 0 0 1-13 0M12 18v3.5" /></svg></button>
           <button type="submit" class="fd-send">Ask</button>
         </form>
         <p class="fd-tries">
-          <a href="#p1" data-q="read to me">Read to me</a>
-          <a href="#p6" data-q="What can't it do?">What can’t it do?</a>
-          <a href="#p7" data-q="Is it private?">Is it private?</a>
+          <a href="#fd-desk" data-q="Back to Walden">“Back to Walden”</a>
+          <a href="#fd-desk" data-q="Who disagrees about being alone?">“Who disagrees about being alone?”</a>
+          <a href="#fd-desk" data-q="Save that">“Save that”</a>
         </p>
       </div>
     </section>
 
     <div class="fd-book">
       <article class="fd-leaf fd-first" id="p1">
-        <h2>It reads to you</h2>
+        <h2>Five books, five places</h2>
         <div class="fd-text" data-read>
-          <p class="fd-drop">You are washing up. Your book keeps going. <span id="w-read">Bookworm reads aloud in your device’s own voice, and each word lights up as it is said.</span></p>
-          <p>Stop to stir the soup. <span id="w-place">It keeps your place.</span></p>
+          <p class="fd-drop">One by the bed. One in your bag. Three you feel bad about. <span id="w-place">Bookworm keeps your place in every one.</span></p>
+          <p><span id="w-read">Say which, and it reads on aloud from the page you left, in your device’s own voice, lighting each word as it goes.</span></p>
         </div>
         <p class="fd-foot-row"><button type="button" class="fd-hear" data-hear hidden>Read me this page</button></p>
       </article>
       <article class="fd-leaf" id="p2">
-        <h2>You ask. It answers.</h2>
-        <div class="fd-talk" role="img" aria-label="A reader asks: Why did the lion let the mouse go? Bookworm answers: She made him laugh, and he was in a good mood. Page 1.">
-          <p class="fd-me">Why did the lion let the mouse go?</p>
-          <p class="fd-it">She made him laugh, and he was in a good mood. <u>p. 1</u></p>
+        <h2>Ask the whole shelf</h2>
+        <div class="fd-talk" role="img" aria-label="A reader asks: Which of my books disagree about being alone? Bookworm answers: Two. Thoreau finds it wholesome. Frankenstein’s creature is miserable.">
+          <p class="fd-me">Which of my books disagree about being alone?</p>
+          <p class="fd-it">Two. Thoreau finds it wholesome. Frankenstein’s creature is miserable.</p>
         </div>
         <div class="fd-text" data-read>
-          <p>Pause the book and say what is on your mind. <span id="w-hands">Bookworm answers out loud, then listens for the next thing, so your hands can stay in the sink.</span></p>
+          <p>You read it somewhere. You can’t think where. <span id="w-shelf">Ask, and Bookworm looks through all your books and tells you which one said it.</span></p>
+          <p><span id="w-hands">It answers out loud, then listens for the next thing, so your hands can stay in the sink.</span></p>
         </div>
         <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
       </article>
 
       <article class="fd-leaf" id="p3">
-        <h2>It shows you the page</h2>
+        <h2>Keep it without a pen</h2>
         <p class="fd-big"><a href="#p5" data-q="Is it really free?"><span>p.</span>5</a></p>
         <div class="fd-text" data-read>
-          <p>Anyone can sound sure. <span id="w-page">Bookworm gives you a page number to tap. Your book opens there, with the words it used lit up.</span> Check it, and decide for yourself.</p>
-          <p>Tap that big number. It does the same thing here.</p>
+          <p><span id="w-notes">Hear a good answer? Say “save that”, and it goes in your notebook with the page it came from.</span></p>
+          <p><span id="w-page">Tap the page number and your book opens there, with the words lit up.</span> Tap that big one. It does the same thing here.</p>
+          <p><span id="w-move">Say “open my library”, “next page” or “go to page 42”, and the screen does it.</span></p>
         </div>
         <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
       </article>
       <article class="fd-leaf" id="p4">
-        <h2>Bring your own books</h2>
-        <div class="fd-shelf" aria-hidden="true"><i>PDF</i><i>EPUB</i><i>That one from class</i><i>Paper</i><i>Notes</i></div>
+        <h2>Bring the whole pile</h2>
+        <div class="fd-shelf" aria-hidden="true"><i>PDF</i><i>EPUB</i><i>That one from class</i><i>Paper</i><i>Half read</i></div>
         <div class="fd-text" data-read>
           <p><span id="w-files">PDFs and EPUBs go straight in.</span> <span id="w-paper">Is your book on paper? Take photos of the pages, then listen or ask.</span></p>
-          <p><span id="w-notes">Good answers can be saved in a notebook</span>, so you can find them again.</p>
+          <p>Start with the one you feel worst about.</p>
         </div>
         <p class="fd-foot-row"><button type="button" class="fd-hear fd-small" data-hear hidden aria-label="Read me this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" /></svg></button></p>
       </article>
@@ -81,7 +108,8 @@
         <h2>The holes in it</h2>
         <div class="fd-text" data-read>
           <p>Every worm leaves a few. Here is what Bookworm can’t do yet.</p>
-          <p><span id="w-over">You can’t talk over the book. Pause it first, then ask.</span></p>
+          <p><span id="w-over">You can’t talk over the book. Tap to pause it, then say what you want.</span></p>
+          <p><span id="w-learn">Asking every book at once takes some setting up. Bookworm has to go through them first, and each book needs its chapters marked.</span></p>
           <p><span id="w-iphone">There is no iPhone app. On an iPhone you use the website.</span></p>
           <p><span id="w-android">The Android app is a <a href="https://github.com/hamnhugs/chapter-craft-42/releases/latest/download/app-release.apk">download from us</a>, not from Google Play. It is made to keep listening with the screen off.</span></p>
           <p><span id="w-wrong">AI gets things wrong, and a page number can be off. That is why it shows you the words.</span></p>
@@ -101,6 +129,7 @@
       <article class="fd-leaf" id="p8">
         <h2>Index</h2>
         <ul class="fd-index">
+          <li><a href="#p2" data-q="Can it search all my books?">All your books at once</a></li>
           <li><a href="#p6" data-q="Is there an Android app?">Android app</a></li>
           <li><a href="#p7" data-q="How do I delete my account?">Deleting everything</a></li>
           <li><a href="#p4" data-q="Can I use an EPUB?">EPUB and PDF</a></li>
@@ -108,18 +137,20 @@
           <li><a href="#p2" data-q="Is it hands free?">Hands free</a></li>
           <li><a href="#p6" data-q="Does it work on iPhone?">iPhone</a></li>
           <li><a href="#p6" data-q="What if it is wrong?">Mistakes</a></li>
-          <li><a href="#p4" data-q="Can I save notes?">Notebooks</a></li>
+          <li><a href="#p3" data-q="Can I save notes?">Notebooks</a></li>
           <li><a href="#p4" data-q="What about paper books?">Paper books</a></li>
+          <li><a href="#p1" data-q="Does it keep my place?">Places, kept</a></li>
           <li><a href="#p5" data-q="How much does it cost?">Price</a></li>
+          <li><a href="#p3" data-q="What can I say to it?">Voice commands</a></li>
           <li><a href="#p1" data-q="What voice does it use?">Voices</a></li>
         </ul>
       </article>
     </div>
 
     <section class="fd-end">
-      <h2>That was our book. Now bring yours.</h2>
-      <p><a class="fd-cta" href="#/auth?new=1">Add your book</a></p>
-      <p class="fd-note">This page answers from its own eight pages, with no AI, and what you type stays in your browser. If you use the microphone, your browser may send the sound to its maker to turn it into words. In the app, AI answers from your books.</p>
+      <h2>Those were our five. Now bring yours.</h2>
+      <p><a class="fd-cta" href="#/auth?new=1">Add your books</a></p>
+      <p class="fd-note">This page is a sample: five books, one question about them and eight pages of answers, with no AI. What you type stays in your browser. If you use the microphone, your browser may send the sound to its maker to turn it into words. In the app, AI answers from your books.</p>
     </section>
   </main>
   <footer class="fd-foot">
@@ -135,11 +166,11 @@
     <div class="fd-bar">
       <button type="button" class="fd-worm" data-worm id="fd-pet" aria-label="Pet the worm"></button>
       <form class="fd-ask" data-ask>
-        <label class="fd-off" for="fd-q2">Ask this page a question</label>
+        <label class="fd-off" for="fd-q2">Tell this page what to do, or ask it something</label>
         <input id="fd-q2" name="q" type="text" autocomplete="off" enterkeyhint="send" maxlength="160" placeholder="Ask me" />
         <button type="button" class="fd-mic" data-mic hidden aria-label="Ask out loud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6.5-3.5a6.5 6.5 0 0 1-13 0M12 18v3.5" /></svg></button>
       </form>
-      <a class="fd-cta" href="#/auth?new=1">Add your book</a>
+      <a class="fd-cta" href="#/auth?new=1">Add your books</a>
     </div>
   </div>
 </div>
