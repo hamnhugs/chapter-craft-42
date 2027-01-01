@@ -38,7 +38,7 @@ describe("change_modes", () => {
   const start = vi.fn(async () => "open" as "open" | "refused" | "waiting" | "unsupported");
   const stop = vi.fn();
   beforeEach(() => {
-    state = { hands_free: false, read_aloud: false, deep_research: false, off_the_record: false, when_i_pause: "patient", interrupt_by_talking: false, pocket_screen: true, hands_free_speed: 1, reading_speed: 1, reply_sentences: 0, theme: "aurora" };
+    state = { hands_free: false, read_aloud: false, deep_research: false, off_the_record: false, when_i_pause: "patient", interrupt_by_talking: false, pocket_screen: true, hands_free_speed: 1, reading_speed: 1, reply_sentences: 0, expression: "full", theme: "aurora" };
     start.mockReset(); start.mockResolvedValue("open"); stop.mockReset();
     registerModes({
       read: async () => ({ ...state }),

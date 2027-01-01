@@ -4,6 +4,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useChatSettings } from "@/hooks/useChatSettings";
 import { usePlan } from "@/hooks/usePlan";
+import { expressionLevel } from "@/lib/expression/store";
 import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
 import { registerModes, type ModeChange, type ModeState } from "@/lib/modesTool";
 import { isNativeShell } from "@/lib/nativeShell";
@@ -50,6 +51,7 @@ const ModesBridge: React.FC = () => {
         reading_speed: l.settings.ttsRate,
         reply_sentences: l.settings.maxReplySentences,
         theme: l.theme.themeId,
+        expression: expressionLevel.get(),
       };
     };
     return registerModes({
@@ -74,6 +76,7 @@ const ModesBridge: React.FC = () => {
         if (c.hands_free_speed) s.setHandsFreeTtsRate(c.hands_free_speed);
         if (c.reading_speed) s.setTtsRate(c.reading_speed);
         if (c.reply_sentences !== undefined) s.setMaxReplySentences(c.reply_sentences);
+        if (c.expression) expressionLevel.set(c.expression);
         if (c.theme) look.setThemeId(c.theme as ThemeId);
         // Believe the app, not the request: wait for each to read back.
         const asked = (Object.keys(c) as Array<keyof ModeChange>).filter((k) => !(k in not));

@@ -13,6 +13,7 @@
 import { THEMES } from "@/lib/themes";
 import type { Patience } from "@/lib/turnEnd";
 import type { MicAnswer } from "@/lib/handsFreeMic";
+import type { ExpressionLevel } from "@/lib/expression/store";
 import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 
 export interface ModeState {
@@ -27,6 +28,8 @@ export interface ModeState {
   reading_speed: number;
   reply_sentences: number;
   theme: string;
+  /** How much the bubbles act: colours, moving words, stickers, cartoons. */
+  expression: ExpressionLevel;
 }
 export type ModeChange = Partial<Omit<ModeState, "hands_free">>;
 
@@ -54,7 +57,7 @@ export const MODES_TOOL_DEFINITIONS = [
     function: {
       name: MODES_TOOL,
       description:
-        "Read or change the app's conversation modes: hands-free (voice conversation, mic on), read aloud, Deep Research, off the record, how long hands-free waits when the user pauses, interrupting by talking, speech speeds, reply length and theme. Call it as soon as the user asks for one of these in any words ('let's talk hands-free', 'stop listening', 'someone's at the door', 'you cut me off, be more patient', 'talk slower', 'shorter answers from now on'). Do not ask first. Set only what they asked for; with no fields it reports the current modes. The result is the real state afterwards: say only what it says.",
+        "Read or change the app's conversation modes: hands-free (voice conversation, mic on), read aloud, Deep Research, off the record, how long hands-free waits when the user pauses, interrupting by talking, speech speeds, reply length, theme and how much the chat bubbles perform. Call it as soon as the user asks for one of these in any words ('let's talk hands-free', 'stop listening', 'someone's at the door', 'you cut me off, be more patient', 'talk slower', 'shorter answers from now on'). Do not ask first. Set only what they asked for; with no fields it reports the current modes. The result is the real state afterwards: say only what it says.",
       parameters: {
         type: "object",
         properties: {
@@ -69,6 +72,7 @@ export const MODES_TOOL_DEFINITIONS = [
           reading_speed: { type: "number", description: "Speech speed of read aloud outside hands-free, 0.5 to 2." },
           reply_sentences: { type: "integer", description: "Longest reply, in sentences, for every reply from now on: 1 to 12, or 0 for no limit." },
           theme: { type: "string", enum: THEMES.map((t) => t.id), description: "How the app looks." },
+          expression: { type: "string", enum: ["full", "calm", "off"], description: "How much your speech bubbles perform. full: moving words, shapes, stickers, little cartoons. calm: the same looks, standing still. off: plain bubbles." },
         },
       },
     },
@@ -78,7 +82,7 @@ export const MODES_TOOL_DEFINITIONS = [
 const LABEL: Record<keyof ModeState, string> = {
   hands_free: "Hands-free", read_aloud: "Read aloud", deep_research: "Deep Research", off_the_record: "Off the record",
   when_i_pause: "When I pause", interrupt_by_talking: "Interrupt by talking", pocket_screen: "Pocket screen",
-  hands_free_speed: "Hands-free speed", reading_speed: "Reading speed", reply_sentences: "Reply length", theme: "Theme",
+  hands_free_speed: "Hands-free speed", reading_speed: "Reading speed", reply_sentences: "Reply length", theme: "Theme", expression: "Living bubbles",
 };
 const shown = (k: keyof ModeState, v: ModeState[keyof ModeState]): string =>
   k === "reply_sentences" ? (v ? `${v} sentences at most` : "no limit")
@@ -89,6 +93,7 @@ const shown = (k: keyof ModeState, v: ModeState[keyof ModeState]): string =>
 function clean(k: string, v: unknown): ModeState[keyof ModeState] | null {
   switch (k) {
     case "when_i_pause": return v === "quick" || v === "normal" || v === "patient" ? v : null;
+    case "expression": return v === "full" || v === "calm" || v === "off" ? v : v === true ? "full" : v === false ? "off" : null;
     case "theme": return THEMES.some((t) => t.id === v) ? String(v) : null;
     case "hands_free_speed": case "reading_speed": { const n = Number(v); return v !== "" && v !== null && Number.isFinite(n) && n > 0 ? Math.min(2, Math.max(0.5, Math.round(n * 20) / 20)) : null; }
     case "reply_sentences": { const n = Number(v); return v !== "" && v !== null && Number.isFinite(n) && n >= 0 ? Math.min(12, Math.floor(n)) : null; }

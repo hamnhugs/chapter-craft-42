@@ -10,6 +10,7 @@ import { useChatSettings } from "@/hooks/useChatSettings";
 import type { BookFolder } from "@/lib/bookFolders";
 import WikiLibrary from "@/components/WikiLibrary";
 import PaperLab from "./PaperLab";
+import BubbleLab from "./BubbleLab";
 import BarLab from "./BarLab";
 import WormLab from "./WormLab";
 import WormholeLab from "./WormholeLab";
@@ -812,6 +813,7 @@ const ArenaLab: React.FC = () => {
   }, [hash]);
   if (hash.includes("?wormholes")) return <WormholeLab live={hash.includes("live")} />;
   if (hash.includes("?worm")) return <WormLab />;
+  if (hash.includes("?bubbles")) return <BubbleLab />;
   if (hash.includes("?bars")) return <BarLab />;
   if (hash.includes("?phone")) return <PhoneLab />;
   if (hash.includes("?programs")) return <ProgramsLab />;

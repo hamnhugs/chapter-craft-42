@@ -1,4 +1,5 @@
 import { trackAudio } from "@/lib/appAudio";
+import { expressionLevel, useExpressionLevel } from "@/lib/expression/store";
 import type { Patience } from "@/lib/turnEnd";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { playSendSound } from "@/lib/sendSound";
@@ -153,6 +154,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "prompts", label: "Prompt library", anchor: "prompt-library", k: "presets system prompt" },
   { s: "prompts", label: "Older custom instructions", anchor: "legacy-prompt", k: "system prompt" },
   { s: "appearance", label: "Theme", anchor: "theme", k: "dark light colors" },
+  { s: "appearance", label: "Living bubbles", anchor: "living-bubbles", k: "animation emoji gif cartoon effects fonts stickers expression motion" },
   { s: "appearance", label: "Drift with the season", anchor: "seasonal", k: "hemisphere accent" },
   { s: "account", label: "Plan", anchor: "plan", k: "upgrade pro billing email" },
   { s: "account", label: "Developer API keys", anchor: "dev-keys", k: "bookworm api" },
@@ -284,6 +286,7 @@ const SettingsPanel: React.FC = () => {
     }
   };
   const { isPaid, plan } = usePlan();
+  const expression = useExpressionLevel();
   const { themeId, setThemeId, themes, season, seasonal, setSeasonal, hemispherePref, setHemispherePref, face, facePref, setFacePref } = useTheme();
   const living = themes.find((t) => t.id === themeId)?.living;
   const {
@@ -1618,6 +1621,17 @@ const SettingsPanel: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              <Group title="Chat bubbles">
+                <Row
+                  id="living-bubbles"
+                  label="Living bubbles"
+                  description={expression === "full" ? "Bookworm's words move, the bubble changes shape, and some replies come with a little cartoon drawn for them." : expression === "calm" ? "The same colours, lettering and stickers, standing still." : "Plain bubbles."}
+                  more="Three small AI calls per reply, on the same key as your chat, choose the lettering, the bubble's mood and the cartoon. They cost a fraction of a cent, never touch the words of the answer, and are skipped on free models. Off means no extra calls. You can also just ask in Chat."
+                >
+                  <Choice ariaLabel="Living bubbles" value={expression} onChange={expressionLevel.set} options={[{ value: "full", label: "Full" }, { value: "calm", label: "Calm" }, { value: "off", label: "Off" }]} />
+                </Row>
+              </Group>
 
               {/* Seasonal drift is a modifier on whichever theme is chosen,
                   never a theme of its own — so it sits under the picker. */}
