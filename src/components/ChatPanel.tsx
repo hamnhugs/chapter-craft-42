@@ -1,3 +1,4 @@
+import { GifReaction } from "@/components/GifReaction";
 import { lazyFresh } from "@/lib/lazyFresh";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
@@ -1678,6 +1679,7 @@ const ChatPanel: React.FC = () => {
             {msg.role === "assistant" && <ReplyAside id={msg.id} onShow={() => rowActs.current.followTail(70)} />}
             {/* Plugin cards: what Chat read or changed, drawn by the plugin.
                 UNDER the reply, so a card sits beneath the sentence about it. */}
+            {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.gif ? <GifReaction key={`g${idx}`} gif={ev.gif} /> : null)}
             {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (
               <WidgetCard key={`w${idx}`} record={ev.widget} live={liveWidgetKey === `${i}:${idx}`} hostFor={widgetHostFor} />
             ) : null)}
