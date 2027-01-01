@@ -98,6 +98,7 @@ class HandsFreeService : Service() {
     }
 
     override fun onDestroy() {
+        MusicDuck.release(this) // never leave other apps' music turned down
         alive = false
         thread?.interrupt()
         thread = null
