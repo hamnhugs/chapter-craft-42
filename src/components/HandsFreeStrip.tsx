@@ -33,13 +33,13 @@ const HandsFreeStrip: React.FC = () => {
   }, [shown]);
   if (!shown) return null;
 
-  const { state, interim } = handsFree;
+  const { state, interim, listeningIn } = handsFree;
   const label =
     state === "listening" ? (interim && interim !== "…" ? `“${interim}”` : "Listening. Just talk.")
-      : state === "thinking" ? "Thinking…"
+      : state === "thinking" ? (interim && interim !== "…" ? `“${interim}”` : listeningIn ? "Working on it. You can keep talking." : "Thinking…")
         : state === "speaking" ? (readAloud.progress?.text || "Speaking")
           : appAudioBusy() ? "Waiting for the sound to stop" : "One moment…";
-  const icon = state === "listening" ? "mic" : state === "thinking" ? "more_horiz" : "graphic_eq";
+  const icon = state === "listening" || listeningIn ? "mic" : state === "thinking" ? "more_horiz" : "graphic_eq";
 
   return (
     <>

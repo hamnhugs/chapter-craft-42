@@ -31,10 +31,11 @@ export function usePocketCaption(handsFree: HandsFreeController): PocketCaption 
       handsFreeActive: handsFree.active,
       state: handsFree.state,
       interim: handsFree.interim,
+      saying: handsFree.saying,
       assistantText,
       assistantId,
       lastUserText,
       lastUserId,
     });
-  }, [handsFree.active, handsFree.state, handsFree.interim, messages]);
+  }, [handsFree.active, handsFree.state, handsFree.interim, handsFree.saying, messages]);
 }
