@@ -141,7 +141,7 @@ async function connect(port, origin, opts) {
   const { targetId } = await ask("Target.createTarget", { url: "about:blank", browserContextId, width: 1440, height: 900, newWindow: true });
   const ws = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await new Promise((r) => (ws.onopen = r));
-  let id = 0; const pending = new Map(); const errors = [];
+  let id = 0; const pending = new Map(); const errors = [], heard = {};
   const send = (method, params = {}) => new Promise((res) => {
     const i = ++id;
     const t = setTimeout(() => { pending.delete(i); res({ error: { message: `${method} timed out` } }); }, 15000);
@@ -152,6 +152,7 @@ async function connect(port, origin, opts) {
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id) { pending.get(d.id)?.(d); pending.delete(d.id); return; }
+    for (const fn of heard[d.method] ?? []) fn(d.params);
     if (d.method === "Runtime.exceptionThrown") errors.push((d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text).slice(0, 200));
     if (d.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: false });
     if (d.method === "Fetch.requestPaused") {
@@ -176,7 +177,7 @@ async function connect(port, origin, opts) {
   await send("Page.addScriptToEvaluateOnNewDocument", { source: seed });
   const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? "eval failed"); return r.result?.result?.value; };
   return {
-    send, ev, errors,
+    send, ev, errors, on: (method, fn) => { (heard[method] ??= []).push(fn); },
     size: async (w, h, touch = false) => { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: touch }); await send("Emulation.setTouchEmulationEnabled", { enabled: touch }); },
     goto: async (hash) => { await send("Page.navigate", { url: "about:blank" }); await send("Page.navigate", { url: `${origin}/${hash}` }); for (let i = 0; i < 80; i++) { await sleep(100); if (await ev(`document.readyState === "complete" && !!document.querySelector("#root button, #root form, [role=dialog]")`).catch(() => false)) break; } await ev(`Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]).then(() => 1)`).catch(() => {}); await sleep(200); },
     until: async (expr, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(expr).catch(() => false)) return true; await sleep(60); } return false; },
