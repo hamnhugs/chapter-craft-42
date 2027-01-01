@@ -61,6 +61,8 @@ const NOW_ID = "__reading_now__";
 /** The other automatic tab: paper books still being scanned. Only there when
  *  there is one. */
 const UNFINISHED_ID = "__unfinished__";
+/** Books waiting for a shelf. Not a shelf itself, so nothing can be lost on it. */
+const LOOSE_ID = "__not_sorted__";
 const SLOTS = BOOK_CONTEXT_MAX_BOOKS;
 const ALL_ID = "__all__";
 /** The shelf that is open, for this visit: reading a book and coming back
@@ -793,13 +795,17 @@ const LibraryDeck: React.FC<{
       .sort((a, b) => (paperMeta(b.book)?.updated_at ?? b.book.addedAt) - (paperMeta(a.book)?.updated_at ?? a.book.addedAt)),
     [allCards],
   );
+  const unsorted = useMemo(
+    () => (membershipLoaded && shelves.length > 0 ? sortCards(allCards, "recent").filter((c) => c.book.folderIds.length === 0 && !isUnfinishedPaper(c.book)) : []),
+    [allCards, membershipLoaded, shelves.length],
+  );
   const openCard = openId ? cardById.get(openId) ?? null : null;
 
   // ── Where you are: the gallery, or inside a shelf ─────────────────────
   const [tab, setTab] = useState<string>(() => {
     try { return sessionStorage.getItem(OPEN_KEY) || localStorage.getItem(DECK_KEY) || ""; } catch { return ""; }
   });
-  const exists = (id: string) => id === ALL_ID || (id === NOW_ID && now.length > 0) || (id === UNFINISHED_ID && unfinished.length > 0) || shelves.some((s) => s.id === id);
+  const exists = (id: string) => id === ALL_ID || (id === NOW_ID && now.length > 0) || (id === UNFINISHED_ID && unfinished.length > 0) || (id === LOOSE_ID && unsorted.length > 0) || shelves.some((s) => s.id === id);
   // The shelf in question. Remembered; one that is gone falls back to the
   // shelf Chat has loaded, then to whatever has books in it.
   const deckId = exists(tab) ? tab
@@ -835,7 +841,8 @@ const LibraryDeck: React.FC<{
       // No count until membership has loaded: "0" would be a guess.
       return { id: s.id, name: s.name, icon: "shelves", mark: marks.get(s.id), cards: on, count: membershipLoaded ? on.length : null, empty: "Empty. Open it to add books.", inChat: loaded.shelfId === s.id };
     }),
-  ], [now, allCards, unfinished, shelves, cardsByShelf, marks, membershipLoaded, loaded.shelfId]);
+    ...(unsorted.length > 0 ? [{ id: LOOSE_ID, name: "Not sorted yet", icon: "inbox", cards: unsorted, count: unsorted.length }] : []),
+  ], [now, allCards, unfinished, unsorted, shelves, cardsByShelf, marks, membershipLoaded, loaded.shelfId]);
   const here = gallery.find((g) => g.id === deckId)!;
   const deckCards = here.cards;
   const inCounsel = !!shelf && loaded.shelfId === shelf.id;
@@ -1494,6 +1501,13 @@ const LibraryDeck: React.FC<{
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">Unfinished</span>
                     <span className="cc-deck-count">{unfinished.length}</span>
+                  </button>
+                )}
+                {unsorted.length > 0 && (
+                  <button type="button" className="cc-shelf-row" aria-current={deckId === LOOSE_ID || undefined} onClick={() => pickFromList(LOOSE_ID)}>
+                    <span className="cc-deck-mark" aria-hidden><span className="material-symbols-outlined text-accent">inbox</span></span>
+                    <span className="min-w-0 flex-1 truncate text-left">Not sorted yet</span>
+                    <span className="cc-deck-count">{unsorted.length}</span>
                   </button>
                 )}
               </li>

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CardArt } from "@/components/LibraryDeck";
@@ -8,16 +8,18 @@ import { isUnfinishedPaper } from "@/lib/paperBook";
 import { continueReading, placeToContinue } from "@/lib/readOn";
 import type { BookDocument } from "@/types/library";
 
-/** The library for someone new: the book they are in, and the rest. */
-const SimpleShelf: React.FC<{
+/** More come as you near the end: a big library must not mount every cover at once. */
+const PAGE = 60;
+
+/** The "Covers" view: the book you are in, and all the rest, face out. */
+const LibraryCovers: React.FC<{
   books: BookDocument[];
   /** A search is on: only what it found. */
   searching: boolean;
   onOpen: (b: BookDocument) => void;
   onAsk: (b: BookDocument) => void;
   onRemove: (b: BookDocument) => void;
-  onMore: () => void;
-}> = ({ books, searching, onOpen, onAsk, onRemove, onMore }) => {
+}> = ({ books, searching, onOpen, onAsk, onRemove }) => {
   const log = useReadingLog();
   const place = useMemo(
     () => (searching ? null : placeToContinue(books.filter((b) => !isUnfinishedPaper(b)), log, { openBookId: books[0]?.id, savedPage: savedPageOf })),
@@ -25,6 +27,15 @@ const SimpleShelf: React.FC<{
   );
   const now = place && books.find((b) => b.id === place.bookId);
   const rest = now ? books.filter((b) => b.id !== now.id) : books;
+  const [shown, setShown] = useState(PAGE);
+  const end = useRef<HTMLDivElement>(null);
+  const more = shown < rest.length;
+  useEffect(() => {
+    if (!more || !end.current) return;
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setShown((n) => n + PAGE); }, { rootMargin: "600px" });
+    io.observe(end.current);
+    return () => io.disconnect();
+  }, [more, shown]);
   const started = !!place && place.page > 1;
 
   return (
@@ -52,7 +63,7 @@ const SimpleShelf: React.FC<{
         <section aria-labelledby="your-books">
           <h2 id="your-books" className="mb-3 font-headline text-lg font-bold">{now ? "Your other books" : "Your books"}</h2>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-5">
-            {rest.map((b) => (
+            {rest.slice(0, shown).map((b) => (
               <li key={b.id} className="relative min-w-0">
                 <button type="button" onClick={() => onOpen(b)} className="group w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
                   <span className="relative block aspect-[2/3] w-full overflow-hidden rounded-xl"><CardArt book={b} /></span>
@@ -76,11 +87,9 @@ const SimpleShelf: React.FC<{
         </section>
       )}
 
-      <button type="button" onClick={onMore} className="min-h-11 self-start text-sm text-on-surface-variant underline underline-offset-4 hover:text-foreground">
-        Show shelves, sorting and more
-      </button>
+      {more && <div ref={end} className="h-8" aria-hidden />}
     </div>
   );
 };
 
-export default SimpleShelf;
+export default LibraryCovers;

@@ -1,3 +1,4 @@
+import { useLibrarianKeeper } from "@/hooks/useLibrarian";
 import { lazyFresh, lazyFreshPreload, refreshOnReturn, whenIdle } from "@/lib/lazyFresh";
 import React, { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
@@ -314,10 +315,15 @@ const Shell: React.FC = () => {
       {/* Bookworm explains each tab the first time it is opened. */}
       <WormCoach />
       <LibraryReader />
+      <LibrarianKeeper />
       <AdInterstitial />
     </div>
   );
 };
+
+/** Keeps the shelves in order, whichever tab is open. On its own, so its
+ *  progress does not redraw the shell. */
+const LibrarianKeeper: React.FC = () => { useLibrarianKeeper(); return null; };
 
 /** Voice wraps the whole shell, so hands-free outlives any one tab. */
 const Index: React.FC = () => (

@@ -23,7 +23,9 @@ row, filter row and every book, all at once).
 - **From All books**, a book's menu has "Shelves".
 - **Ask Chat** is on the open shelf, as before, and picks books as before.
 - **More than six shelves** brings a list button next to the dots.
-- The simple library for new people (`SimpleShelf`) is unchanged.
+- Covers and List are two other ways to look at the same books. The switch
+  (`LibraryViewSwitch`) is in every view; it replaced the "simple library",
+  which hid it.
 
 ## What the research said, and what was done with it
 
@@ -78,6 +80,23 @@ Not slowed down, 600 books: swipe 17 ms / 50 ms, open 50 ms / 67 ms.
 Taken on a busy computer, so the swipe numbers vary a lot from run to run (33 to
 117 ms). An earlier version of this table said 17 ms for opening a shelf: the
 script had landed on the empty "New shelf" place and opened no books.
+
+## A movement for each theme
+
+`src/styles/shelf-motion.css`. The swipe is the same everywhere; what the
+bookcases do on the way belongs to the theme.
+
+| Theme | Movement |
+| --- | --- |
+| Bookworm Studio | Signs along the Strip turn to face you; the neon strikes when you stop |
+| Aurora | Shelves rise and set round the pole |
+| Dexter's Lab | Each bookcase is a secret door, hinged on its inner edge |
+| Fruit Stripe | Pulled like gum, snapping square |
+| Desolate Lab | Archive stacks on rails; the light comes on |
+| Scriptorium | Raised from a reading desk; a deeper dark by night |
+
+Rules for a new one are at the top of that file. With "reduce motion" on,
+nothing turns and no book hops (before 2027-01-02 the books still did).
 
 ## Checking it
 

@@ -162,20 +162,19 @@ it("free questions do their background work on the free relay too", () => {
   expect(resolveUtilityModel("", STARTER_MODEL_ID)).toBe(STARTER_MODEL_ID);
 });
 
-describe("which library", () => {
+describe("which view of the library", () => {
   beforeEach(() => localStorage.clear());
-  it("is simple for someone new, and stays put while shelves load", async () => {
-    const { simpleLibrary, setSimpleLibrary } = await import("@/lib/simpleLibrary");
-    expect(simpleLibrary({ books: 2, shelves: 0, loading: true })).toBe(false);
-    expect(simpleLibrary({ books: 2, shelves: 0, loading: false })).toBe(true);
-    expect(simpleLibrary({ books: 2, shelves: 0, loading: true })).toBe(true);
-    expect(simpleLibrary({ books: 2, shelves: 1, loading: false })).toBe(false);
-    setSimpleLibrary(true);
-    expect(simpleLibrary({ books: 200, shelves: 9, loading: false })).toBe(true);
+  it("suits what someone has, and stays put while shelves load", async () => {
+    const { libraryView, chooseLibraryView } = await import("@/lib/libraryView");
+    expect(libraryView({ shelves: 0, loading: false })).toBe("covers");
+    expect(libraryView({ shelves: 0, loading: true })).toBe("covers");
+    expect(libraryView({ shelves: 3, loading: false })).toBe("shelves");
+    chooseLibraryView("covers");
+    expect(libraryView({ shelves: 3, loading: false })).toBe("covers");
   });
-  it("is full for anyone with shelves or many books", async () => {
-    const { simpleLibrary } = await import("@/lib/simpleLibrary");
-    expect(simpleLibrary({ books: 3, shelves: 1, loading: false })).toBe(false);
-    expect(simpleLibrary({ books: 13, shelves: 0, loading: false })).toBe(false);
+  it("lets go of the old simple library, which had no way back", async () => {
+    localStorage.setItem("cc_library_simple", "1");
+    const { libraryView } = await import("@/lib/libraryView");
+    expect(libraryView({ shelves: 3, loading: false })).toBe("shelves");
   });
 });

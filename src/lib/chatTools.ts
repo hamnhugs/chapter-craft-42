@@ -322,6 +322,8 @@ export interface ToolDeps {
   multiShelf?: boolean;
   createShelf?: (name: string) => Promise<BookFolder>;
   renameShelf?: (id: string, name: string) => Promise<void>;
+  /** The app's librarian: arrange everything, or put the last arranging back. */
+  organizeLibrary?: (undo: boolean) => Promise<{ ok: boolean; said: string }>;
   deleteShelf?: (id: string) => Promise<void>;
   setBookShelfMembership?: (bookId: string, shelfId: string, member: boolean) => Promise<{ changed: boolean; moved_from: string[] }>;
   addBook?: (book: BookDocument, sourceFile?: File, opts?: AddBookOptions) => Promise<string>;
@@ -786,11 +788,11 @@ export const CHAT_TOOL_DEFINITIONS = [
     function: {
       name: "manage_shelf",
       description:
-        "Create, rename or delete one of the user's shelves, or put books on it / take them off. Shelves group books in the Vault; list_books shows every shelf with its id and which books sit on it. action values: create (name) · rename (shelf, name) · add_books (shelf, book_ids — a delta: books already on the shelf stay, the result says which were added, already there, or moved) · remove_books (shelf, book_ids) · delete (shelf, confirm_name — removes the shelf only, the books stay in the library; needs the Delete shelves permission, and the user must have said the shelf's name). `shelf` is an id or the exact shelf name. Always report what changed from the result — never assume.",
+        "Create, rename or delete one of the user's shelves, or put books on it / take them off. Shelves group books in the Vault; list_books shows every shelf with its id and which books sit on it. action values: create (name) · rename (shelf, name) · add_books (shelf, book_ids — a delta: books already on the shelf stay, the result says which were added, already there, or moved) · remove_books (shelf, book_ids) · organize (nothing else — the app's librarian arranges the whole library onto well-named shelves, merging surplus ones; takes up to a few minutes, can be undone with undo_organize; use it when the user asks to organise, sort or tidy the library or has too many shelves) · undo_organize (puts the shelves back as they were before the last organize) · delete (shelf, confirm_name — removes the shelf only, the books stay in the library; needs the Delete shelves permission, and the user must have said the shelf's name). `shelf` is an id or the exact shelf name. Always report what changed from the result — never assume.",
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["create", "rename", "add_books", "remove_books", "delete"] },
+          action: { type: "string", enum: ["create", "rename", "add_books", "remove_books", "organize", "undo_organize", "delete"] },
           name: { type: "string", description: "For create/rename: the shelf's (new) name, 1–120 characters." },
           shelf: { type: "string", description: "The shelf to act on: id or exact name (not for create)." },
           book_ids: { type: "array", items: { type: "string" }, description: "For add_books/remove_books: book ids or exact titles (max 50)." },
@@ -3667,11 +3669,25 @@ export async function executeChatTool(
       }
       case "manage_shelf": {
         const action = String(args.action || "").trim();
-        if (!["create", "rename", "add_books", "remove_books", "delete"].includes(action)) {
-          return { result: { error: "action must be one of create, rename, add_books, remove_books, delete." }, event: { name, summary: "Unknown shelf action", ok: false } };
+        if (!["create", "rename", "add_books", "remove_books", "organize", "undo_organize", "delete"].includes(action)) {
+          return { result: { error: "action must be one of create, rename, add_books, remove_books, organize, undo_organize, delete." }, event: { name, summary: "Unknown shelf action", ok: false } };
         }
         if (!deps.getShelves || !deps.createShelf || !deps.renameShelf || !deps.deleteShelf || !deps.setBookShelfMembership) {
           return { result: { error: "Managing shelves is not available in this session." }, event: { name, summary: "Shelves unavailable", ok: false } };
+        }
+        if (action === "organize" || action === "undo_organize") {
+          if (!deps.organizeLibrary) return { result: { error: "The librarian is not available in this session." }, event: { name, summary: "Librarian unavailable", ok: false } };
+          // Organizing retires surplus shelves, so it needs the same leave as deleting one.
+          const perms = await readToolPermissions(deps);
+          if (action === "organize" && perms["delete_shelf"] === false) return { result: permissionRefusal("manage_shelf (delete)", "delete_shelf"), event: { name, summary: "Deleting shelves is off in your AI permissions", ok: false } };
+          const out = await deps.organizeLibrary(action === "undo_organize");
+          const books = deps.getBooks?.() ?? deps.books;
+          return {
+            result: out.ok
+              ? { ok: true, said: out.said, shelves: deps.getShelves().slice(0, 40).map((f) => ({ id: f.id, name: f.name, book_count: books.filter((b) => b.folderIds.includes(f.id)).length })) }
+              : { error: out.said },
+            event: { name, summary: out.said, ok: out.ok },
+          };
         }
         const msNonce = fenceNonce();
         const cleanName = (raw: unknown) => sanitizeInline(String(raw ?? "").replace(/\s+/g, " ").trim(), msNonce, 120).trim();

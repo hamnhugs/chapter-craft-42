@@ -1,3 +1,4 @@
+import { useLibrarian } from "@/hooks/useLibrarian";
 import { asksForProgram } from "@/lib/phoneTool";
 import { performances } from "@/lib/expression/store";
 import { programTurn } from "@/lib/phoneProgramTool";
@@ -534,6 +535,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const { isPaid, loaded: planLoaded } = usePlan();
   const { presets, getActiveBodyForScope, migrate, routingEnabled: promptRoutingEnabled, plainOnRecall, routingSchemaReady } = usePromptPresets();
+
+  const { tidy: tidyLibrary, undo: undoTidy } = useLibrarian();
+  const librarianRef = useRef({ tidy: tidyLibrary, undo: undoTidy });
+  librarianRef.current = { tidy: tidyLibrary, undo: undoTidy };
 
   const catalogSettingsRef = useRef({ autoCatalogOnUpload: false, model: "", keys: {} as { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string } });
   catalogSettingsRef.current = {
@@ -2508,6 +2513,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               createShelf,
               renameShelf,
               deleteShelf,
+              organizeLibrary: (undo) => (undo ? librarianRef.current.undo() : librarianRef.current.tidy()),
               setBookShelfMembership,
               addBook,
               addChapters,
