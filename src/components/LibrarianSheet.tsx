@@ -42,7 +42,7 @@ export const LibrarianLine: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
       <div className="cc-librarian-line" role="status">
         <span className="material-symbols-outlined" aria-hidden>check_circle</span>
         <button type="button" className="min-w-0 flex-1 py-2 text-left leading-snug" onClick={onOpen}>
-          Sorted onto {mind.last.shelves} shelves{mind.last.before > mind.last.shelves ? `, down from ${mind.last.before}` : ""}
+          {mind.last.before > mind.last.shelves ? `${mind.last.before} shelves are now ${mind.last.shelves}` : `Sorted onto ${mind.last.shelves} shelves`}
         </button>
         <button type="button" onClick={() => { void undo().then((o) => (o.ok ? toast.success(o.said) : toast.error(o.said))); }}>Put back</button>
         <button type="button" aria-label="Hide this" onClick={() => { dismiss(mind.last!.at); memory.change({}); }}>
@@ -64,7 +64,7 @@ const LibrarianSheet: React.FC<{ open: boolean; onOpenChange: (o: boolean) => vo
       <SheetContent side="bottom" className="cc-shelf-sheet max-h-[85dvh]" onOpenAutoFocus={(e) => e.preventDefault()}>
         <SheetTitle className="font-headline text-lg text-foreground">Librarian</SheetTitle>
         <SheetDescription className="text-sm text-on-surface-variant">
-          Sorts your books onto shelves, names the shelves, and files new books. Books and shelves you move or name yourself are left alone.
+          Sorts your books onto shelves, names the shelves, and files new books. After that, anything you move, make or name yourself is left alone.
         </SheetDescription>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain -mx-2 px-2 flex flex-col gap-4">
           <label className="flex min-h-12 items-center justify-between gap-4">

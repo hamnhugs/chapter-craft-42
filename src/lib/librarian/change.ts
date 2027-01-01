@@ -36,10 +36,14 @@ export function changeFrom(sorted: Sorted, books: BookDocument[], shelves: BookF
   const c: Change = { create: [], set: [], retire: [], add: [], remove: [] };
   const safe = new Set([...own, ...sorted.personal]);
   const alive = new Map(shelves.map((s) => [s.id, s]));
-  const ids = sorted.shelves.map((s) => (s.id && alive.has(s.id) ? s.id : newId()));
+  // A shelf that was there when this was thought out and is gone now was
+  // deleted by the reader. It does not come back.
+  const ids = sorted.shelves.map((s) => (s.id ? (alive.has(s.id) ? s.id : null) : newId()));
   sorted.shelves.forEach((s, i) => {
-    const old = alive.get(ids[i]);
-    if (!old) { c.create.push({ id: ids[i], name: s.name, index: LIBRARIAN_FROM + i }); return; }
+    const id = ids[i];
+    if (!id) return;
+    const old = alive.get(id);
+    if (!old) { c.create.push({ id, name: s.name, index: LIBRARIAN_FROM + i }); return; }
     if (safe.has(old.id)) return;
     if (old.name !== s.name || old.sort_index !== LIBRARIAN_FROM + i) c.set.push({ id: old.id, name: s.name, index: LIBRARIAN_FROM + i, was: { name: old.name, index: old.sort_index } });
   });
@@ -92,7 +96,17 @@ async function unlink(uid: string, pairs: Pair[]) {
     must(await table("book_shelf_members").delete().eq("user_id", uid).eq("folder_id", s).in("book_id", part));
   }
 }
-const nameShelf = async (id: string, name: string, sort_index: number) => must(await table("book_folders").update({ name, sort_index }).eq("id", id).select("id"));
+/** `was`: only if that is still its name. */
+const nameShelf = async (id: string, name: string, sort_index: number, was?: string) => {
+  const q = table("book_folders").update({ name, sort_index }).eq("id", id);
+  return must(await (was === undefined ? q : q.eq("name", was)).select("id"));
+};
+/** Which of these books have not been deleted for good. */
+async function living(uid: string, ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const part of chunks([...new Set(ids)], 100)) for (const r of must<{ id: string }[]>(await table("books").select("id").eq("user_id", uid).in("id", part)) ?? []) out.add(r.id);
+  return out;
+}
 
 /** Everything standing on these shelves, books in the Trash included. */
 async function standing(uid: string, shelves: string[]): Promise<Pair[]> {
@@ -107,35 +121,48 @@ async function standing(uid: string, shelves: string[]): Promise<Pair[]> {
 
 /** The library moved under the librarian (another device, another tab). */
 export class ShelvesChanged extends Error { constructor() { super("The shelves changed while I was sorting, so I left them alone."); } }
+/** It failed in the middle, and so did putting things back. */
+export class HalfDone extends Error { constructor() { super("The connection dropped half-way. Open Librarian and press “Put the shelves back”."); } }
 
 /**
  * Make the change. Adding comes before taking away, and a shelf goes last, so
  * stopping half-way leaves books on too many shelves and never on none. What
  * fails is taken back.
+ * `before` is given the way back just before the first write: if the app is
+ * closed in the middle, that is what puts things right.
+ * `before` gets the way back just before the first write: if the app is closed
+ * in the middle, that is what puts things right.
  */
-export async function make(uid: string, c: Change, expected: readonly string[]): Promise<Done> {
+export async function make(uid: string, c: Change, expected: readonly string[], before: (d: Done) => void = () => {}): Promise<Done> {
   const rows = must<Record<string, unknown>[]>(await table("book_folders").select("*").eq("user_id", uid)) ?? [];
   const ids = new Set(rows.map((r) => r.id as string));
   if (ids.size !== expected.length || expected.some((id) => !ids.has(id))) throw new ShelvesChanged();
   const gone = new Set(c.retire.map((r) => r.id));
-  const had = gone.size ? await standing(uid, [...gone]) : [];
+  const heirs = c.retire.flatMap((r) => (r.heir ? [r.heir] : []));
+  const now = await standing(uid, [...new Set([...gone, ...heirs, ...c.add.map(([, s]) => s)])].filter((id) => ids.has(id)));
+  const there = new Set(now.map(([b, s]) => `${b} ${s}`));
+  const had = now.filter(([, s]) => gone.has(s));
   const known = new Set(c.remove.map(([b, s]) => `${b} ${s}`));
   const heir = new Map(c.retire.map((r) => [r.id, r.heir]));
   const unseen = had.filter(([b, s]) => !known.has(`${b} ${s}`));
+  const add = [...c.add, ...unseen.flatMap(([b, s]): Pair[] => { const h = heir.get(s); return h ? [[b, h]] : []; })];
+  const alive = await living(uid, add.map(([b]) => b));
   const done: Done = {
     ...c,
-    add: [...c.add, ...unseen.flatMap(([b, s]): Pair[] => { const h = heir.get(s); return h ? [[b, h]] : []; })],
+    // Only what is really new: undoing must not take a book off a shelf it was on before.
+    add: add.filter(([b, s]) => alive.has(b) && !there.has(`${b} ${s}`)),
     remove: [...c.remove, ...unseen],
     rows: rows.filter((r) => gone.has(r.id as string)),
   };
+  before(done);
   try {
     if (c.create.length) must(await table("book_folders").insert(c.create.map((s) => ({ id: s.id, user_id: uid, name: s.name, sort_index: s.index }))));
     await link(uid, done.add);
-    for (const s of c.set) await nameShelf(s.id, s.name, s.index);
+    for (const s of c.set) await nameShelf(s.id, s.name, s.index, s.was.name);
     await unlink(uid, done.remove.filter(([, s]) => !gone.has(s)));
     for (const part of chunks([...gone], 50)) must(await table("book_folders").delete().eq("user_id", uid).in("id", part));
   } catch (e) {
-    await takeBack(uid, done, false).catch((err) => console.error("Could not take the change back:", err));
+    try { await takeBack(uid, done, false); } catch (err) { console.error("Could not take the change back:", err); throw new HalfDone(); }
     throw e;
   }
   return done;
@@ -150,13 +177,13 @@ export async function takeBack(uid: string, d: Done, handsOff = true): Promise<v
   if (back.length) must(await table("book_folders").insert(back.map((r) => ({ ...r, sort_index: mark(Number(r.sort_index) || 0) }))));
   for (const s of d.set) if (now.has(s.id)) await nameShelf(s.id, now.get(s.id) === s.name ? s.was.name : now.get(s.id)!, mark(s.was.index));
   // A book deleted for good since then cannot be put back anywhere.
-  const books = new Set<string>();
-  for (const part of chunks([...new Set(d.remove.map(([b]) => b))], 100)) for (const r of must<{ id: string }[]>(await table("books").select("id").eq("user_id", uid).in("id", part)) ?? []) books.add(r.id);
+  const books = await living(uid, d.remove.map(([b]) => b));
   const there = new Set([...now.keys(), ...back.map((r) => r.id as string)]);
   await link(uid, d.remove.filter(([b, s]) => books.has(b) && there.has(s)));
   await unlink(uid, d.add.filter(([, s]) => now.has(s)));
-  // A shelf the librarian made goes, unless the reader has put something on it.
-  const made = d.create.map((s) => s.id).filter((id) => now.has(id));
+  // A shelf the librarian made goes, unless the reader has put something on
+  // it or given it a name.
+  const made = d.create.filter((s) => now.get(s.id) === s.name).map((s) => s.id);
   const inUse = new Set((made.length ? await standing(uid, made) : []).map(([, s]) => s));
   const empty = made.filter((id) => !inUse.has(id));
   if (empty.length) must(await table("book_folders").delete().eq("user_id", uid).in("id", empty));

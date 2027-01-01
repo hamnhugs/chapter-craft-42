@@ -1596,6 +1596,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // thrown nothing (review finding). The optimistic patch lands before the
   // write; a second click issued before the first round trip resolves reads
   // the first click's result from the mirror. Deltas commute at the database.
+  // Shelves being written right now, and how many ever were: what was read
+  // during a write may not show it (refreshShelves).
+  const shelfWrites = useRef({ open: 0, ever: 0 });
+  const shelfWrite = useCallback(() => {
+    shelfWrites.current.open++; shelfWrites.current.ever++;
+    return () => { shelfWrites.current.open--; };
+  }, []);
+  const readerRef = useRef<string | null>(null);
+  readerRef.current = user?.id ?? null;
   const setBookShelfMembership = useCallback(async (
     bookId: string, shelfId: string, member: boolean,
   ): Promise<{ changed: boolean; moved_from: string[] }> => {
@@ -1616,6 +1625,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removes: b.folderIds.filter((id) => !next.includes(id)),
     };
     setBooks((prev) => prev.map((x) => (x.id === bookId ? { ...x, folderIds: next } : x)));
+    // Moved by hand: the librarian leaves this book where its reader put it.
+    librarianMemory.byHand({ book: bookId });
+    const over = shelfWrite();
     try {
       await applyShelfDelta(user.id, bookId, d);
     } catch (error) {
@@ -1629,13 +1641,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       console.error("Failed to update book shelves:", error);
       throw error;
-    }
-    // Moved by hand: the librarian leaves this book where its reader put it.
-    librarianMemory.byHand({ book: bookId });
+    } finally { over(); }
     // Kept in the shape callers already read, but an add can no longer
     // displace anything: `removes` is always empty when `member` is true.
     return { changed: true, moved_from: member ? d.removes : [] };
-  }, [user, setBooks]);
+  }, [user, setBooks, shelfWrite]);
 
   const toggleBookShelf = useCallback(async (bookId: string, shelfId: string) => {
     const b = booksRef.current.find((x) => x.id === bookId);
@@ -1682,12 +1692,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshShelves = useCallback(async (): Promise<boolean> => {
     if (!user) return false;
+    for (let go = 0; go < 6; go++) {
+    const seen = shelfWrites.current.ever;
     // Only books here when the question was asked: the answer cannot speak
     // for one that arrives while it is on its way.
     const asked = new Set(booksRef.current.map((b) => b.id));
     try {
       const [rows, membership] = await Promise.all([listFolders(), fetchShelfMembership(user.id)]);
-      if (!membership) return false;
+      if (!membership || readerRef.current !== user.id) return false;
+      // A shelf was changed here meanwhile: this answer may not know. Ask again.
+      if (shelfWrites.current.open || shelfWrites.current.ever !== seen) { await new Promise((r) => setTimeout(r, 250)); continue; }
       setShelves(rows);
       setRosterRead(true);
       setBooks((prev) => prev.map((b) => (asked.has(b.id) ? { ...b, folderIds: membership.get(b.id) ?? [] } : b)));
@@ -1697,10 +1711,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.warn("Could not read the shelves again:", e);
       return false;
     }
+    }
+    return false;
   }, [user, setBooks, setShelves]);
 
   const createShelf = useCallback(async (name: string): Promise<BookFolder> => {
-    const created = await createFolder(name);
+    const over = shelfWrite();
+    const created = await createFolder(name).finally(over);
     librarianMemory.byHand({ shelf: created.id });
     // Insert in the order listFolders would return it (sort_index, then name),
     // so the roster does not reshuffle on the next reload.
@@ -1712,15 +1729,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const renameShelf = useCallback(async (id: string, name: string): Promise<void> => {
     const trimmed = name.trim();
-    await renameFolder(id, trimmed);
     librarianMemory.byHand({ shelf: id });
+    const over = shelfWrite();
+    await renameFolder(id, trimmed).finally(over);
     setShelves((prev) => prev
       .map((f) => (f.id === id ? { ...f, name: trimmed } : f))
       .sort((a, b) => a.sort_index - b.sort_index || a.name.localeCompare(b.name)));
   }, []);
 
   const deleteShelf = useCallback(async (id: string): Promise<void> => {
-    await deleteFolder(id);
+    const over = shelfWrite();
+    await deleteFolder(id).finally(over);
     setShelves((prev) => prev.filter((f) => f.id !== id));
     clearShelfLocal(id);
     // A deleted shelf that was LOADED would leave the selection pointing at
@@ -1730,7 +1749,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (bookContextStore.get().shelfId === id) {
       await loadFocus({ kind: "none", neurons: { kind: "keep" } }, { toast: false, navigate: false });
     }
-  }, [clearShelfLocal, loadFocus, user?.id]);
+  }, [clearShelfLocal, loadFocus, shelfWrite, user?.id]);
 
   const getActiveBook = useCallback(() => {
     return books.find((b) => b.id === activeBookId);

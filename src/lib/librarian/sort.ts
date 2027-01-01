@@ -133,7 +133,7 @@ export async function planShelves(books: BookDocument[], now: ShelfNow[], ask: A
       if (got && n <= Math.ceil(want * 1.5) + now.filter((s) => s.own).length) break;
       note = n ? `Your last list had ${n} shelves. That is too ${n < least ? "few" : "many"}: write about ${want}.` : "Your last answer could not be read. Answer with the JSON object only.";
     }
-    if (got) plan = got;
+    if (got) plan = { ...got, personal: [...new Set([...(plan?.personal ?? []), ...got.personal])] };
   }
   if (!plan) throw new Error("The model did not give a usable list of shelves. Nothing was moved.");
   return plan;

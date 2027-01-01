@@ -21,7 +21,7 @@ const ALL = Object.entries(SUBJECTS).flatMap(([s, t]) => t.map((title) => [title
 const OLD = ["stuff", "to read", "new", "Sci fi", "scifi books", "Investing", "trading", "money", "Cook books", "Rome", "History?", "Code", "programming stuff", "misc", "philosophy 2", "For Anna"];
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 function library() {
-  const books = ALL.map(([title], i) => ({ ...MIN.books[0], id: id(5000 + i), title, file_name: `${title}.pdf`, page_count: 120 + ((i * 97) % 600), created_at: new Date(Date.now() - i * 864e5).toISOString(), category: null, tags: [], summary: null }));
+  const books = ALL.map(([title], i) => ({ ...MIN.books[0], id: id(5000 + i), title, file_name: `${title}.pdf`, page_count: 120 + ((i * 97) % 600), created_at: new Date(Date.now() - i * 864e5).toISOString(), category: null, tags: [], summary: null, deleted_at: null }));
   return {
     books,
     chapters: [],
@@ -61,7 +61,7 @@ const ok = (who, what, yes, more = "") => { if (!yes) bad++; console.log(`${yes 
 const SEEN = ["setup_wizard_done", "cc_reel_moved", "cc_reader_tap_hint", "reel_moved_notice"];
 async function open(size, o = {}) {
   const tables = o.tables ?? library();
-  const tab = await openTab(chrome.port, site.origin, { signedIn: true, seen: SEEN, theme: o.theme, tables, missing: ["library_librarian"] });
+  const tab = await openTab(chrome.port, site.origin, { signedIn: true, seen: SEEN, theme: o.theme, tables, refuse: o.refuse, missing: o.account ? [] : ["library_librarian"] });
   await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: fakeModel + (o.before ?? "") });
   if (o.motion) await tab.send("Emulation.setEmulatedMedia", { features: [] });
   await tab.size(...size);
@@ -73,7 +73,59 @@ const named = (t) => t.tables.book_folders.map((f) => f.name).sort();
 const shelfOf = (t, title) => { const b = t.tables.books.find((x) => x.title === title); return t.tables.book_shelf_members.filter((m) => m.book_id === b.id).map((m) => t.tables.book_folders.find((f) => f.id === m.folder_id)?.name); };
 const settled = (t) => t.tab.until(`document.querySelector(".cc-librarian-line")?.innerText.includes("Put back")`, 20000);
 
+const stand = (t) => JSON.stringify(t.tables.book_shelf_members.map((m) => m.book_id + m.folder_id).sort());
 const RUNS = {
+  async trash() {
+    const tables = library(); tables.books.find((b) => b.title === "Dune").deleted_at = new Date().toISOString();
+    const t = await open([360, 740, true], { tables, before: "window.__broken = true;" });
+    await toLibrary(t); await sleep(1500);
+    await t.press("More library actions"); await sleep(300); await t.press("Trash");
+    ok("trash", "the deleted book is in the Trash", await t.tab.until(`document.body.innerText.includes("Dune")`, 5000));
+    await t.press("Restore"); await sleep(1500);
+    ok("trash", "and can be restored", tables.books.find((b) => b.title === "Dune").deleted_at === null && !/could ?n.t|failed/i.test(await t.text()), (await t.text()).slice(-300));
+    await t.tab.close();
+  },
+  // The line goes dead in the middle of the move, and stays dead.
+  async cut() {
+    let dead = false, over = false;
+    const t = await open([360, 740, true], { refuse: (table, method) => { if (!over && method === "PATCH" && table === "book_folders") dead = true; return dead; } });
+    await toLibrary(t); const names = named(t).join(), stood = stand(t);
+    await t.tab.until("document.body.innerText.includes('Put back')", 20000);
+    await sleep(1500);
+    ok("cut", "it stopped in the middle", dead && named(t).join() !== names);
+    dead = false; over = true; await t.tab.goto("#/"); await toLibrary(t);
+    const refuseNone = await t.tab.until(`document.querySelector(".cc-librarian-line")?.innerText.includes("Put back")`, 8000);
+    ok("cut", "after opening the app again the way back is there", refuseNone);
+    await t.press("Put back").catch(() => {}); await sleep(2500);
+    ok("cut", "and it puts everything right", named(t).join() === names && stand(t) === stood, named(t).join());
+    await t.tab.close();
+  },
+  // No usable answer ever: it must not pay again at every opening.
+  async thrift() {
+    const t = await open([360, 740, true], { before: "window.__broken = true;" });
+    for (let i = 0; i < 3; i++) { await toLibrary(t); await sleep(7000); await t.tab.ev("localStorage.setItem('asks', (+localStorage.getItem('asks') || 0) + __asked.length)"); if (i < 2) await t.tab.goto("#/"); }
+    const n = await t.tab.ev("+localStorage.getItem('asks')");
+    ok("thrift", "three openings, one attempt", n > 0 && n <= 2, `${n} requests`);
+    await t.tab.close();
+  },
+  // Off on the phone is off on the laptop, and moved by hand there counts here.
+  async devices() {
+    const tables = { ...library(), library_librarian: [] };
+    const dune = tables.books.find((b) => b.title === "Dune").id, rome = tables.book_folders.find((f) => f.name === "Rome").id;
+    tables.book_shelf_members = tables.book_shelf_members.filter((m) => m.book_id !== dune).concat({ book_id: dune, folder_id: rome, user_id: UID });
+    tables.library_librarian.push({ user_id: UID, state: { on: true, hands: [dune], own: [], at: 5 } });
+    const t = await open([956, 506], { tables, account: true });
+    await toLibrary(t); await settled(t);
+    ok("devices", "a book moved by hand on another device stays, with its shelf", shelfOf(t, "Dune").join() === "Rome", shelfOf(t, "Dune").join());
+    await sleep(1500);
+    ok("devices", "the account knows how to put it back", !!t.tables.library_librarian[0].state.undo && t.tables.library_librarian[0].state.hands.includes(dune));
+    await t.tab.close();
+    const off = { ...library(), library_librarian: [{ user_id: UID, state: { on: false, onAt: 5, at: 5 } }] };
+    const u = await open([360, 740, true], { tables: off, account: true });
+    await toLibrary(u); await sleep(8000);
+    ok("devices", "off on one device is off on all", (await u.tab.ev("__asked.length")) === 0);
+    await u.tab.close();
+  },
   async tidy() {
     const t = await open([360, 740, true]);
     await toLibrary(t);

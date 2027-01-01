@@ -30,10 +30,11 @@ export function useLibrarian() {
     hands.current ? run(hands.current) : { ok: false, said: "Your library is still loading. Try again in a moment." }
   ), []);
   const tidy = useCallback(() => { librarian.forgetFailures(); return go(librarian.tidy); }, [go]);
+  const tidyFirst = useCallback(() => go(librarian.tidyFirst), [go]);
   const file = useCallback(() => go(librarian.file), [go]);
   const undo = useCallback((change?: Outcome["change"]) => go((h) => librarian.undo(h, change)), [go]);
   return {
-    work, mind, tidy, file, undo,
+    work, mind, tidy, tidyFirst, file, undo,
     /** Everything it needs has been read. */
     ready: !!hands.current && loaded !== false,
     /** Why it cannot work, or null. */
@@ -51,13 +52,13 @@ export function useLibrarian() {
 export function useLibrarianKeeper() {
   const { books, shelves, activeTab, refreshShelves, shelvesReady } = useApp();
   const { user } = useAuth();
-  const { work, mind, tidy, file, undo, ready, missing, free, started } = useLibrarian();
+  const { work, mind, tidyFirst, file, undo, ready, missing, free, started } = useLibrarian();
   const structure = useStructureJobs(), catalog = useCatalogJobs();
   const uid = user?.id ?? null;
   const tab = useRef(activeTab);
   tab.current = activeTab;
 
-  useEffect(() => { memory.init(uid); }, [uid]);
+  useEffect(() => { memory.init(uid); return () => librarian.stop(); }, [uid]);
 
   // Another device may have moved shelves since this one last looked.
   useEffect(() => {
@@ -66,7 +67,7 @@ export function useLibrarianKeeper() {
     const look = () => {
       if (document.visibilityState !== "visible" || Date.now() - last < 5 * 60_000 || librarian.busy) return;
       last = Date.now();
-      void memory.pull();
+      void memory.sync();
       void refreshShelves();
     };
     document.addEventListener("visibilitychange", look);
@@ -80,15 +81,14 @@ export function useLibrarianKeeper() {
   const key = waiting.map((b) => b.id).join();
   const may = ready && mind.on && !missing && !free && work.at === "rest" && !unsettled && !librarian.handsOff(shelves);
   const first = !started;
-  const due = may && (first ? activeTab === "library" && books.length >= WORTH_SORTING : waiting.length > 0);
-  const runs = useRef({ file, tidy, undo });
-  runs.current = { file, tidy, undo };
+  const due = may && (first ? activeTab === "library" && books.length >= WORTH_SORTING && librarian.mayBegin : waiting.length > 0);
+  const runs = useRef({ file, tidyFirst, undo });
+  runs.current = { file, tidyFirst, undo };
   useEffect(() => {
     if (!due) return;
     const t = window.setTimeout(async () => {
-      await memory.ready;
-      if (!memory.get().on || librarian.busy || librarian.resting || document.visibilityState === "hidden") return;
-      if (first) { if (!memory.get().started) await runs.current.tidy(); return; }
+      if (!uid || !(await memory.known(uid)) || !memory.get().on || librarian.busy || librarian.resting || document.visibilityState === "hidden") return;
+      if (first) { if (!memory.get().started) await runs.current.tidyFirst(); return; }
       const out = await runs.current.file();
       // Seen in the Library, where it happened. Elsewhere it is only written down.
       if (out.ok && out.change && tab.current === "library") {
@@ -97,5 +97,5 @@ export function useLibrarianKeeper() {
       }
     }, 5_000);
     return () => window.clearTimeout(t);
-  }, [due, first, key]);
+  }, [due, first, key, uid]);
 }

@@ -41,6 +41,8 @@ const RPC = {
 
 const matching = (u) => (r) => [...u.searchParams].every(([k, v]) => {
   if (!(k in r)) return true;
+  if (v === "is.null") return r[k] === null;
+  if (v === "not.is.null") return r[k] !== null;
   if (v.startsWith("eq.")) return String(r[k]) === v.slice(3);
   if (v.startsWith("in.(")) return v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")).includes(String(r[k]));
   return true;
@@ -76,12 +78,15 @@ export function answer(url, req, opts) {
     const t = p.split("/").pop();
     // `opts.tables`: tables of the caller's own that remember what is written.
     if (opts.tables) {
+      // Dropped by migration 20260903220523; the real database refuses it too.
+      if (t === "books" && /\bfolder_id\b/.test(u.searchParams.get("select") ?? "")) return [400, { code: "42703", message: "column books.folder_id does not exist" }];
       if (!(t in opts.tables) && opts.missing?.includes(t)) return [404, { code: "PGRST205", message: "no such table" }];
       const mine = opts.tables[t];
+      if (req.method !== "GET" && opts.refuse?.(t, req.method)) return [503, { code: "XX000", message: "refused" }];
       if (mine && req.method !== "GET" && req.method !== "HEAD") return write(opts.tables, t, u, req);
     }
     let rows = opts.tables?.[t] ? opts.tables[t].filter(matching(u)) : (t === "announcements" && opts.welcome ? announcements : MIN[t]) ?? [];
-    if (t === "books" && u.searchParams.get("deleted_at")?.startsWith("not")) rows = books.slice(0, 4).map((b) => ({ ...b, deleted_at: ago(2) }));
+    if (!opts.tables && t === "books" && u.searchParams.get("deleted_at")?.startsWith("not")) rows = books.slice(0, 4).map((b) => ({ ...b, deleted_at: ago(2) }));
     for (const [k, v] of u.searchParams) if (v.startsWith("eq.") && rows[0] && k in rows[0]) rows = rows.filter((r) => String(r[k]) === v.slice(3));
     const by = /^created_at\.(asc|desc)/.exec(u.searchParams.get("order") ?? "");
     if (by) rows = [...rows].sort((a, b) => (by[1] === "asc" ? 1 : -1) * (Date.parse(a.created_at) - Date.parse(b.created_at)));

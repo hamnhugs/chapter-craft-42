@@ -21,9 +21,9 @@ A missed question comes back the next day, then after 3 days, then after 10 (`sr
 
 Off switch: Listen → More → Questions after a chapter.
 
-## The simple library
+## Covers (was: the simple library)
 
-Someone with no shelves and up to 12 books sees the book they are in, "Read to me", "Ask this book", and their other books (`src/components/SimpleShelf.tsx`). "Show shelves, sorting and more" opens the full library for good; its menu has the way back. Anyone with a shelf keeps the full library (`src/lib/simpleLibrary.ts`).
+Someone with no shelves sees the book they are in, "Read to me", "Ask this book", and their other books (`src/components/LibraryCovers.tsx`). It is one of three views, and every view shows the switch to the others (`src/lib/libraryView.ts`). The old simple library hid that and could not be left.
 
 ## Checking it
 

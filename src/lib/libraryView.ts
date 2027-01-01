@@ -12,8 +12,10 @@ export const LIBRARY_VIEWS: { id: LibraryView; label: string; says: string }[] =
 const KEY = "cc_library_view";
 /** What was worked out last time, so the page keeps its shape while loading. */
 const LAST = "cc_library_view_last";
-const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const put = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* this visit only */ } };
+/** For when the browser keeps nothing: the switch must still work. */
+const held = new Map<string, string>();
+const get = (k: string) => { try { return localStorage.getItem(k) ?? held.get(k) ?? null; } catch { return held.get(k) ?? null; } };
+const put = (k: string, v: string) => { try { localStorage.setItem(k, v); held.delete(k); } catch { held.set(k, v); } };
 const isView = (v: string | null): v is LibraryView => LIBRARY_VIEWS.some((x) => x.id === v);
 
 /** The view someone chose, or the one that suits what they have. */

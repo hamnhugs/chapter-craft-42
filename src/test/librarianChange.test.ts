@@ -34,7 +34,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     },
   },
 }));
-import { HANDS_OFF, make, ShelvesChanged, takeBack, type Change } from "@/lib/librarian/change";
+import { changeFrom, HANDS_OFF, make, ShelvesChanged, takeBack, type Change } from "@/lib/librarian/change";
 
 const on = (s: string) => db.t.book_shelf_members.filter((m) => m.folder_id === s).map((m) => m.book_id).sort();
 const names = () => db.t.book_folders.map((f) => f.name).sort();
@@ -89,5 +89,34 @@ describe("the librarian's hands", () => {
   it("keeps off when another device has changed the shelves", async () => {
     await expect(make("u", change, ["a"])).rejects.toThrow(ShelvesChanged);
     expect(names()).toEqual(["Cat books", "kitties"]);
+  });
+});
+
+describe("what the reader does meanwhile", () => {
+  it("undo leaves a book on a shelf it already stood on", async () => {
+    db.t.book_shelf_members.push({ book_id: "t", folder_id: "a" });
+    const done = await make("u", change, ["a", "b"]);
+    await takeBack("u", done);
+    expect([on("a"), on("b")]).toEqual([["1", "3", "t"], ["2", "t"]]);
+  });
+  it("a shelf renamed in the last moment keeps the reader's name", async () => {
+    db.t.book_folders[0].name = "My cats";
+    const done = await make("u", change, ["a", "b"]);
+    expect(names()).toEqual(["Maps", "My cats"]);
+    await takeBack("u", done);
+    expect(names()).toEqual(["My cats", "kitties"]);
+  });
+  it("a book deleted for good does not spoil the rest", async () => {
+    db.t.books = db.t.books.filter((b) => b.id !== "3");
+    expect((await make("u", change, ["a", "b"])).add).toEqual([["2", "a"], ["t", "a"]]);
+  });
+  it("hands over the way back before it touches anything", async () => {
+    let then = "";
+    await make("u", change, ["a", "b"], () => { then = names().join(); });
+    expect(then).toBe("Cat books,kitties");
+  });
+  it("a shelf deleted while it was thinking does not come back", () => {
+    const c = changeFrom({ shelves: [{ id: "gone", name: "Cats", holds: "" }], home: new Map([["1", 0]]), personal: [], unsure: [] } as never, [], [], new Set(), new Set());
+    expect(c.create).toEqual([]);
   });
 });
