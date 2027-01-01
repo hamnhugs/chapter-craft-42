@@ -141,7 +141,12 @@ import { CHAT_TOOL_DEFINITIONS } from "@/lib/chatTools";
 // for them, like an agent on a laptop. One verb: a task goes to a loop of its
 // own (lib/phone/screenAgent.ts) and its many small actions never reach this
 // roster. Withheld outside the Android app, 4.5 or newer (off_phone_screen).
-const ROSTER_BUDGET = 94;
+//
+// +1 (coverage): book_coverage. The user asked that each book keep track of
+// what has been covered. library_activity is a read over the whole library's
+// time record; this is one book's pages, and it WRITES ("I already read
+// chapter 3"), which a read-class verb that is recovered from prose must not.
+const ROSTER_BUDGET = 95;
 
 describe("the tool roster stays within its stated budget", () => {
   it(`ships at most ${ROSTER_BUDGET} tools`, () => {

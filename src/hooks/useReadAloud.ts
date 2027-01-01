@@ -176,6 +176,8 @@ export interface SpeakOptions {
   onDone?: (r: { reason: SpeakEndReason }) => void;
   /** Per-call playback rate override (else the ttsRate setting). */
   rate?: number;
+  /** Said in passing: not one of the replies kept for "repeat that". */
+  passing?: boolean;
 }
 
 export interface ReadAloudController {
@@ -808,7 +810,7 @@ export function useReadAloud(): ReadAloudController {
       const rate = clampRate(opts?.rate, defaultRate);
       const mode: ReadAloudMode = inworldEnabled && inworldVoiceId ? "inworld" : "browser";
       let buffers: (ArrayBuffer | null)[] = new Array(chunks.length).fill(null);
-      if (mode === "inworld") {
+      if (mode === "inworld" && !opts?.passing) {
         const heard = heardRef.current;
         const key = JSON.stringify([inworldVoiceId, inworldModel, inworldDelivery, inworldDirection, clean]);
         buffers = heard.get(key) ?? buffers;

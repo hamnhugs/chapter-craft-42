@@ -1037,7 +1037,7 @@ const ChatPanel: React.FC = () => {
 
   const handsFreeStateLabel =
     handsFree.state === "listening" ? "listening"
-      : handsFree.state === "thinking" ? "thinking"
+      : handsFree.state === "thinking" ? (handsFree.listeningIn ? "working on it, keep talking if you like" : "thinking")
         : handsFree.state === "speaking" ? "speaking"
           : "on";
 

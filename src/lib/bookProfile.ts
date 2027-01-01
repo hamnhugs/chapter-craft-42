@@ -79,10 +79,12 @@ export interface ProfileInputs {
   shelfNames?: Map<string, string>;
   /** Last page read on this device, 0 or absent when never opened. */
   lastPage?: number;
+  /** Share of the pages really read, from lib/coverage. */
+  readPct?: number;
   now?: number;
 }
 
-export function bookProfile({ book, shelfNames, lastPage = 0, now = Date.now() }: ProfileInputs): BookProfile {
+export function bookProfile({ book, shelfNames, lastPage = 0, readPct, now = Date.now() }: ProfileInputs): BookProfile {
   const source = bookSource(book);
   const yt = youtubeSource(book);
   const tags = topicTags(book.tags);
@@ -115,7 +117,7 @@ export function bookProfile({ book, shelfNames, lastPage = 0, now = Date.now() }
   if (yt?.durationSeconds) {
     stats.push({ label: "runtime", value: formatMinutes(yt.durationSeconds), icon: "schedule" });
   }
-  if (progress) stats.push({ label: "read", value: `${progress.pct}%`, icon: "auto_stories" });
+  if (readPct ?? progress) stats.push({ label: "read", value: `${readPct ?? progress!.pct}%`, icon: "auto_stories" });
   stats.push({ label: "added", value: relativeDay(book.addedAt, now), icon: "event" });
 
   return {
