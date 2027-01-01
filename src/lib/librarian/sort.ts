@@ -53,7 +53,7 @@ export const mostOn = (books: number): number => Math.max(25, Math.round(books *
 
 export const sameName = (a: string, b: string) => plainName(a) === plainName(b);
 const plainName = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/^the /, "").trim();
-const NOT_A_NAME = /^(misc\w*|other\w*|general|various|assorted|unsorted|uncategori[sz]ed|books?|to sort|not sorted yet|all books|reading now|unfinished|new shelf)$/;
+const NOT_A_NAME = /^((misc|miscellaneous|others?|general|various|assorted|unsorted|uncategori[sz]ed)( (books?|topics?|titles?|stuff|things|reading|interest))?|books?|to sort|not sorted yet|all books|reading now|unfinished|new shelf)$/;
 
 export function cleanShelfName(raw: unknown): string {
   const s = String(raw ?? "").replace(/[\p{Cc}<>{}[\]`"“”*#]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();

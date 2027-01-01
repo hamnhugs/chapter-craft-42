@@ -32,7 +32,7 @@ export const isNothing = (c: Change) => !c.create.length && !c.set.length && !c.
  * `own`: shelves the reader made, named or filled by hand. `hands`: books they
  * moved themselves. Neither is ever taken apart.
  */
-export function changeFrom(sorted: Sorted, books: BookDocument[], shelves: BookFolder[], own: ReadonlySet<string>, hands: ReadonlySet<string>, newId = () => crypto.randomUUID()): Change {
+export function changeFrom(sorted: Sorted, books: BookDocument[], shelves: BookFolder[], own: ReadonlySet<string>, hands: ReadonlySet<string>, newId: () => string = () => crypto.randomUUID()): Change {
   const c: Change = { create: [], set: [], retire: [], add: [], remove: [] };
   const safe = new Set([...own, ...sorted.personal]);
   const alive = new Map(shelves.map((s) => [s.id, s]));
@@ -64,7 +64,7 @@ export function changeFrom(sorted: Sorted, books: BookDocument[], shelves: BookF
 }
 
 /** New books onto shelves that stand, plus any shelf their number now calls for. */
-export function changeForNew(placed: Map<string, string>, made: { name: string; books: string[] }[], shelves: BookFolder[], total: number, newId = () => crypto.randomUUID()): Change {
+export function changeForNew(placed: Map<string, string>, made: { name: string; books: string[] }[], shelves: BookFolder[], total: number, newId: () => string = () => crypto.randomUUID()): Change {
   const c: Change = { create: [], set: [], retire: [], add: [...placed], remove: [] };
   let index = Math.max(LIBRARIAN_FROM - 1, ...shelves.map((s) => s.sort_index));
   for (const m of made) {

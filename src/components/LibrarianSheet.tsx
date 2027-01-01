@@ -41,8 +41,8 @@ export const LibrarianLine: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
     return (
       <div className="cc-librarian-line" role="status">
         <span className="material-symbols-outlined" aria-hidden>check_circle</span>
-        <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={onOpen}>
-          {mind.last.books} books, {mind.last.shelves} shelves{mind.last.before > mind.last.shelves ? `, down from ${mind.last.before}` : ""}
+        <button type="button" className="min-w-0 flex-1 py-2 text-left leading-snug" onClick={onOpen}>
+          Sorted onto {mind.last.shelves} shelves{mind.last.before > mind.last.shelves ? `, down from ${mind.last.before}` : ""}
         </button>
         <button type="button" onClick={() => { void undo().then((o) => (o.ok ? toast.success(o.said) : toast.error(o.said))); }}>Put back</button>
         <button type="button" aria-label="Hide this" onClick={() => { dismiss(mind.last!.at); memory.change({}); }}>

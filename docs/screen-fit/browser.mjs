@@ -39,6 +39,32 @@ const RPC = {
   admin_list_users: Array.from({ length: 6 }, (_, i) => ({ user_id: uuid(800 + i), id: uuid(800 + i), email: `a.very.long.reader.address.${i}@example-university.edu`, created_at: ago(i * 9), last_sign_in_at: ago(i), book_count: i, wiki_count: i, entry_count: i * 7, total_visits: 40 })),
 };
 
+const matching = (u) => (r) => [...u.searchParams].every(([k, v]) => {
+  if (!(k in r)) return true;
+  if (v.startsWith("eq.")) return String(r[k]) === v.slice(3);
+  if (v.startsWith("in.(")) return v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")).includes(String(r[k]));
+  return true;
+});
+function write(tables, t, u, req) {
+  const body = req.postData ? JSON.parse(req.postData) : null;
+  const hit = matching(u);
+  let out = [];
+  if (req.method === "POST") {
+    const on = u.searchParams.get("on_conflict")?.split(",");
+    for (const r of [].concat(body)) {
+      const same = on && tables[t].find((x) => on.every((k) => x[k] === r[k]));
+      if (same) { if (!/ignore/.test(req.headers.Prefer ?? "")) Object.assign(same, r); continue; }
+      const row = { ...(t === "book_shelf_members" ? {} : { id: crypto.randomUUID() }), created_at: new Date().toISOString(), ...(t === "book_folders" ? { sort_index: 0 } : {}), ...r };
+      tables[t].push(row); out.push(row);
+    }
+  } else if (req.method === "PATCH") { out = tables[t].filter(hit); out.forEach((r) => Object.assign(r, body)); }
+  else if (req.method === "DELETE") {
+    out = tables[t].filter(hit); tables[t] = tables[t].filter((r) => !out.includes(r));
+    if (t === "book_folders") tables.book_shelf_members = tables.book_shelf_members.filter((m) => !out.some((s) => s.id === m.folder_id));
+  }
+  return [200, /vnd\.pgrst\.object/.test(req.headers.Accept ?? "") ? out[0] : out];
+}
+
 export function answer(url, req, opts) {
   const u = new URL(url);
   const p = u.pathname;
@@ -48,7 +74,13 @@ export function answer(url, req, opts) {
   if (p.startsWith("/rest/v1/rpc/")) return [200, RPC[p.split("/").pop()] ?? []];
   if (p.startsWith("/rest/v1/")) {
     const t = p.split("/").pop();
-    let rows = (t === "announcements" && opts.welcome ? announcements : MIN[t]) ?? [];
+    // `opts.tables`: tables of the caller's own that remember what is written.
+    if (opts.tables) {
+      if (!(t in opts.tables) && opts.missing?.includes(t)) return [404, { code: "PGRST205", message: "no such table" }];
+      const mine = opts.tables[t];
+      if (mine && req.method !== "GET" && req.method !== "HEAD") return write(opts.tables, t, u, req);
+    }
+    let rows = opts.tables?.[t] ? opts.tables[t].filter(matching(u)) : (t === "announcements" && opts.welcome ? announcements : MIN[t]) ?? [];
     if (t === "books" && u.searchParams.get("deleted_at")?.startsWith("not")) rows = books.slice(0, 4).map((b) => ({ ...b, deleted_at: ago(2) }));
     for (const [k, v] of u.searchParams) if (v.startsWith("eq.") && rows[0] && k in rows[0]) rows = rows.filter((r) => String(r[k]) === v.slice(3));
     const by = /^created_at\.(asc|desc)/.exec(u.searchParams.get("order") ?? "");
