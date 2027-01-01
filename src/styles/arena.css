@@ -480,12 +480,6 @@
    below it, so the books' feet touch it. Every theme makes the plank out of
    something of its own, further down; each keeps it to a lit top edge, a
    front face and a shadow, so the books and buttons stay the loudest things. */
-.cc-shelf-rows {
-  position: relative;
-  isolation: isolate;
-  row-gap: 1.7rem;
-  padding-bottom: 1.15rem;
-}
 .cc-plank {
   position: absolute;
   z-index: -1;
@@ -499,7 +493,6 @@
   background: linear-gradient(180deg, hsl(var(--on-surface-variant) / 0.5) 0 2px, hsl(var(--surface-container-highest)) 2px 100%);
   box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.5);
 }
-@media (min-width: 640px) { .cc-plank[data-phone-only] { display: none; } }
 
 /* Bookworm Studio — a glass bar shelf with a neon tube along its lip. */
 [data-theme="bookworm-studio"] .cc-plank {
@@ -566,24 +559,6 @@
     linear-gradient(180deg, #a87a3c 0 2px, #5e4020 2px 8px, #37240f 8px);
   box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.7);
 }
-
-/* An empty slot is the same shape as a slotted card: a bare spot on the
-   shelf, outlined only once you point at it. */
-.cc-slot {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 4 / 6.1;
-  border-radius: 0.7rem;
-  border: 1.5px dashed transparent;
-  color: hsl(var(--on-surface-variant) / 0.55);
-  background: hsl(var(--on-surface-variant) / 0.05);
-  transition: border-color 120ms, color 120ms;
-}
-/* Slots past the end of a phone's row of four wait for a wider screen. */
-.cc-slot[data-wide] { display: none; }
-@media (min-width: 640px) { .cc-slot[data-wide] { display: grid; } }
-.cc-slot:hover { border-color: hsl(var(--accent) / 0.8); color: hsl(var(--accent)); }
-.cc-slot:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .cc-card, .cc-btn3d { transition: none; }
@@ -1157,14 +1132,13 @@
   20% { translate: -5px 0; } 40% { translate: 5px 0; }
   60% { translate: -3px 0; } 80% { translate: 2px 0; }
 }
-.cc-pick-line[data-refused] { color: hsl(var(--destructive)); }
 
 /* Confirm: the picked books lift off the shelf toward Chat; the rest fade. */
-.cc-shelf-rows[data-launching] .cc-pick[data-picked] {
+.cc-open-rows[data-launching] .cc-pick[data-picked] {
   animation: cc-pick-launch 250ms cubic-bezier(0.5, 0, 0.75, 0) both;
   animation-delay: calc(min(var(--i, 0), 8) * 12ms);
 }
-.cc-shelf-rows[data-launching] .cc-pick:not([data-picked]) { opacity: 0.25; transition-duration: 200ms; }
+.cc-open-rows[data-launching] .cc-pick:not([data-picked]) { opacity: 0.25; transition-duration: 200ms; }
 @keyframes cc-pick-launch {
   0% { translate: 0 0; scale: 1; opacity: 1; }
   30% { translate: 0 3px; scale: 0.97; opacity: 1; }
