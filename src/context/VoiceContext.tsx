@@ -34,6 +34,7 @@ import { recallStore } from "@/lib/recallStore";
 import { CONTINUE_READING_EVENT, lendRoom, parseReadOn, placeToContinue, readOn } from "@/lib/readOn";
 import { utilityAsk } from "@/lib/utilityAsk";
 import { makeCompanion, type Companion } from "@/lib/companion";
+import { checkBalance, freeState, freeUtilityModel, isPaidModel } from "@/lib/freeMode";
 import { quickBrief } from "@/lib/quickBrief";
 import { highlightStore } from "@/lib/highlights";
 import { turnProgress } from "@/lib/turnProgress";
@@ -167,7 +168,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const companyAsk = () => {
     const { company, companyModel } = voicePrefs.get();
     const keys = { selectedModel, utilityModel: companyModel || utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 };
-    const model = resolveUtilityModel(keys.utilityModel, selectedModel);
+    const chosen = resolveUtilityModel(keys.utilityModel, selectedModel);
+    if (apiKey && isPaidModel(chosen)) void checkBalance(apiKey);
+    // Free mode: the quick voice runs on a quick free Gemini model, or says
+    // its fixed lines; it never waits on a refusal from an empty account.
+    const model = freeState().on && isPaidModel(chosen) ? freeUtilityModel(keys) : chosen;
     if (!company || !model) return null;
     const scarce = ["starter", "nvidia"].includes(modelProvider(model)) || /:free$/i.test(model);
     if (scarce && !companyModel) return null;

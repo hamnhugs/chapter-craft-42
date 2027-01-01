@@ -73,6 +73,7 @@ import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { NotSetUpError, openSetup } from "@/lib/setupNav";
 import { canAnswer, describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
+import { checkBalance, freeState, isPaidModel, noteRefusal, routeModel, warmFreeLists } from "@/lib/freeMode";
 import { starterUsable } from "@/lib/starter";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
@@ -233,6 +234,10 @@ interface SendOpts {
   alreadySaid?: () => string[];
   /** Spoken turns: the pages the reply drew on. They count once it was heard. */
   onTalked?: (pages: Talked[]) => void;
+  /** Free mode's resend: models this turn already tried, and the user's
+   *  message, which is in Chat already and is not added twice. */
+  freeTried?: string[];
+  reuseUserMsg?: ChatMessage;
   /** Called on every streamed delta with the cumulative assistant text. */
   onDelta?: (fullText: string) => void;
   /** Hands-free: the reply so far, cut at its last finished sentence, so it
@@ -1129,6 +1134,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return true;
   }, []);
 
+  /** The latest sendMessage, for free mode's resend from inside a turn. */
+  const sendRef = useRef<((text: string, opts?: SendOpts) => Promise<string>) | null>(null);
   const sendMessage = useCallback(
     async (text: string, opts?: SendOpts): Promise<string> => {
       const trimmed = text.trim();
@@ -1160,11 +1167,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const uploadRefs: ChatImageRef[] = (opts?.images || [])
         .map((i) => i.ref)
         .filter((r): r is ChatImageRef => !!r);
-      const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
-      setMessages((prev) => [...prev, userMsg]);
-      persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
-      chatStats.note(userMsg.id!, "user", Date.now());
-      playSound("sent");
+      const userMsg: ChatMessage = opts?.reuseUserMsg ?? { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
+      if (!opts?.reuseUserMsg) {
+        setMessages((prev) => [...prev, userMsg]);
+        persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
+        chatStats.note(userMsg.id!, "user", Date.now());
+        playSound("sent");
+      }
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
       // moves on when the next message is sent.
@@ -1314,8 +1323,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // function still referenced in `messages` is rejected outright by some
       // providers (Gemini) and confuses the rest — the "context-dangling tool"
       // failure. Decided from the turn's opening state, then held.
-      const model = opts?.modelOverride
+      const pickedModel = opts?.modelOverride
         || (hasUploads && visionModel ? visionModel : ((deepResearch && deepResearchModel) || selectedModel));
+      // Free mode (lib/freeMode.ts): a model that costs money the account
+      // doesn't have is stepped around, to the best free one that fits.
+      if (apiKey && isPaidModel(pickedModel)) void checkBalance(apiKey);
+      warmFreeLists(providerKeys);
+      const model = routeModel(pickedModel, providerKeys, { voice: isVoice, images: hasUploads, tools: !leanMode }, opts?.freeTried ?? []);
+      if (model !== pickedModel && !opts?.freeTried?.length) {
+        toast(`Free mode: answering with ${describeModel(model)}`, {
+          description: freeState().why === "in-debt"
+            ? "Your OpenRouter balance is below zero, so even its free models are refused until it is topped up."
+            : "Your OpenRouter balance is empty. Your own model comes back once there is credit.",
+        });
+      }
       const { provider: turnProviderId, localId: turnLocalId } = resolveModel(model);
       const nvInfo = turnProviderId === "nvidia" ? nvidiaModelInfo(turnLocalId) : null;
       // Voice replies are one to three spoken sentences; a reasoning model
@@ -3039,6 +3060,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // an NVIDIA key exists, the fix is one tap away — offer it here
         // rather than making the user find Settings mid-conversation.
         const code = err?.code;
+        // Free mode: the account (or this free model) refused, nothing of the
+        // reply was shown yet, and a free model can take it. Ask that one, as
+        // if nothing had happened: same message, no second bubble.
+        const tried = [...(opts?.freeTried ?? []), model];
+        if (!assistantText.trim() && tried.length <= 4 && noteRefusal(model, code, raw)) {
+          const next = routeModel(model, providerKeys, { voice: isVoice, images: hasUploads, tools: !leanMode }, tried);
+          if (next !== model && !tried.includes(next)) {
+            voiceLog("free mode: asked again", `${model} → ${next}`);
+            setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+            return await sendRef.current!(text, { ...opts, reuseUserMsg: userMsg, freeTried: tried });
+          }
+        }
         // Offer whichever FREE provider the user actually has configured —
         // not a hardcoded one. Both NVIDIA and Gemini qualify now.
         const escapeTo = freeChatProviders().find(
@@ -3088,6 +3121,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       getBooks, getActiveBookId, getShelves, multiShelf, createShelf, renameShelf, deleteShelf, setBookShelfMembership, addBook, addChapters, removeBook, loadFocus, enqueueCatalog, trashAvailable, refreshTrash, restoreBook, setActiveTab, openNotebook]
   );
 
+
+  sendRef.current = sendMessage;
 
   /** The roster the next chat turn would carry, as a gate map.
    *
