@@ -141,6 +141,13 @@
       "when": 1798811833251,
       "tag": "0019_book_coverage",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798828559907,
+      "tag": "0020_vercel_gateway_key",
+      "breakpoints": true
     }
   ]
 }
