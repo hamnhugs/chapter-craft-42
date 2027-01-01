@@ -420,6 +420,39 @@ export type Database = {
           },
         ]
       }
+      book_coverage: {
+        Row: {
+          book_id: string
+          device_id: string
+          marks: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          book_id: string
+          device_id: string
+          marks?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          book_id?: string
+          device_id?: string
+          marks?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_coverage_book_id_fkey"
+            columns: ["book_id"]
+            isOneToOne: false
+            referencedRelation: "books"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       book_folders: {
         Row: {
           created_at: string

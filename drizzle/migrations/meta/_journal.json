@@ -134,6 +134,13 @@
       "when": 1798759417937,
       "tag": "0018_recall_questions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798811833251,
+      "tag": "0019_book_coverage",
+      "breakpoints": true
     }
   ]
 }
