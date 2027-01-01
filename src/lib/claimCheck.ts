@@ -175,14 +175,15 @@ const PLACE_WORDS: Record<ClaimPlace, string> = { workspace: "your Workspace", n
 
 /** What the person reads, and hears, in place of the false sentence. */
 export function honestLine(place: ClaimPlace, fixed: Pick<ToolEvent, "filed" | "saved"> | null): string {
-  if (place === "program") return fixed ? "Here it is. Look at the steps, then tap Save, or say “save it”." : "That program did not get made. Ask me again and I'll have another go.";
+  if (place === "program") return fixed ? "Here it is. Look over the steps, then tap Save, or just say “save it”." : "That program didn't get made. Ask me again and I'll have another go.";
   if (fixed?.filed) {
     const f = fixed.filed;
-    return `${f.created ? "Saved" : "Already there"}: "${f.title}" is in your Workspace${f.deviceOnly ? ", on this device only for now" : ""}.`;
+    const where = `your Workspace${f.deviceOnly ? ", on this device only for now" : ""}`;
+    return f.created ? `Done, "${f.title}" is saved in ${where}.` : `"${f.title}" was already in ${where}.`;
   }
-  if (fixed?.saved) return `Saved: "${fixed.saved.title}" is in ${fixed.saved.notebookName || "your notes"}.`;
+  if (fixed?.saved) return `Done, "${fixed.saved.title}" is saved in ${fixed.saved.notebookName || "your notes"}.`;
   if (fixed) return `It's in ${PLACE_WORDS[place]} now.`;
-  return `That did not get saved to ${PLACE_WORDS[place]}. Ask me to save it and I'll try again.`;
+  return `Actually, that didn't get saved to ${PLACE_WORDS[place]}. Ask me and I'll try again.`;
 }
 
 /** The reply with its false sentences replaced by one true line per place. */

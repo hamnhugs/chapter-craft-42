@@ -79,7 +79,7 @@ describe("change_modes", () => {
     const spoken = await run({ hands_free: false }, { endHandsFree });
     expect(endHandsFree).toHaveBeenCalledTimes(1);
     expect(stop).not.toHaveBeenCalled();
-    expect(spoken.event.summary).toMatch(/hands-free is off/i);
+    expect(spoken.event.summary).toMatch(/stopped listening/i);
     await run({ hands_free: false });
     expect(stop).toHaveBeenCalledTimes(1);
   });

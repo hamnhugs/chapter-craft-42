@@ -9,6 +9,7 @@ import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { parseModeCommand } from "@/lib/modeCommands";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { warmSpeech } from "@/lib/inworldTts";
+import { checkInReply, isCheckIn } from "@/lib/checkIn";
 
 /** Said when someone asks for quicker or more patient pauses: there is no
  *  setting any more (lib/voicePrefs.ts). */
@@ -32,7 +33,9 @@ import { chapterAt, chapterQuiz } from "@/lib/chapterQuiz";
 import { recallStore } from "@/lib/recallStore";
 import { CONTINUE_READING_EVENT, lendRoom, parseReadOn, placeToContinue, readOn } from "@/lib/readOn";
 import { utilityAsk } from "@/lib/utilityAsk";
-import { makeCompanion } from "@/lib/companion";
+import { makeCompanion, type Companion } from "@/lib/companion";
+import { quickBrief } from "@/lib/quickBrief";
+import { highlightStore } from "@/lib/highlights";
 import { turnProgress } from "@/lib/turnProgress";
 import { resolveUtilityModel } from "@/lib/chatHistory";
 import { modelProvider } from "@/lib/providers/registry";
@@ -117,7 +120,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (reading) return reading;
     const mode = parseModeCommand(text, true);
     if (mode && "patience" in mode) return NATURAL_PAUSES;
-    if (mode && "handsFree" in mode && mode.handsFree) return "Hands-free is already on.";
+    if (mode && "handsFree" in mode && mode.handsFree) return "I'm already listening. Go ahead.";
+    // "Are you there?" on its own: answered at once, with nothing sent.
+    if (isCheckIn(text)) return checkInReply();
     // While steps are being walked through, "next" and "pause" mean the steps.
     const step = walkCommand(text);
     if (step) return walk.command(step);
@@ -173,13 +178,23 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const spokenPart = useRef(0);
   if (readAloud.progress) spokenPart.current = readAloud.progress.index / Math.max(1, readAloud.progress.total);
 
+  /** The quick voice of the turn in progress: what it has said goes to Chat. */
+  const companionRef = useRef<Companion | null>(null);
   const handsFree = useHandsFree({
-    company: (asked) => (voicePrefs.get().company
-      ? makeCompanion(companyAsk(), asked, {
-        books: selectContextBooks(books ?? [], bookContextStore.get(), activeBookId).map((b) => b.title),
+    company: (asked) => {
+      if (!voicePrefs.get().company) { companionRef.current = null; return null; }
+      const inPlay = selectContextBooks(books ?? [], bookContextStore.get(), activeBookId);
+      // Highlights load on demand: asked for now, they are on the card from
+      // the next turn if they aren't in yet.
+      for (const b of inPlay.slice(0, 2)) void highlightStore.ensure(b.id).catch(() => { /* the card goes without */ });
+      const c = makeCompanion(companyAsk(), asked, {
+        books: inPlay.map((b) => b.title),
         before: lastReply(messages)?.text ?? "",
-      })
-      : null),
+        brief: quickBrief(inPlay, (id) => highlightStore.get(id)),
+      });
+      companionRef.current = c;
+      return c;
+    },
     working: () => !!turnProgress.get()?.voice,
     cancelTurn: abort,
     onHeard: (part) => {
@@ -192,6 +207,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     onUtterance: async (text, ctl) => (await chapterQuiz.hear(text)) ?? (await quizMe(text)) ?? (await phoneNow(text))?.line ?? sendMessage(text, {
       voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession, onSpeakable: ctl.onSpeakable,
       accompanied: voicePrefs.get().company, onTalked: (pages) => { talkedRef.current = pages; },
+      alreadySaid: () => companionRef.current?.said?.() ?? [],
     }),
     takeBack: takeBackTurn,
     onLeftover: (text) => toast("Hands-free is off. This was not sent:", {
@@ -200,7 +216,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
     }),
     localCommand: obey,
-    isCommand: (text) => chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
+    isCommand: (text) => isCheckIn(text) || chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
     speakStream: (opts) => speakStream({ ...opts, rate: handsFreeTtsRate || undefined }),
