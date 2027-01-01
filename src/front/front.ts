@@ -149,11 +149,66 @@ export function startDemo(): void {
     });
   }
 
+  // The desk: five books, each one left part way through. Going back to a book
+  // carries on from the word it was stopped at, because that is the promise.
+  const desk = $("fd-desk")!, hi = $("fd-hi")!, slip = $("fd-slip")!;
+  const vols = [...desk.querySelectorAll<HTMLElement>("[data-book]")], left = new Map<string, number>();
+  let found = false;
+  const open = (ids: string[]) => vols.forEach((v) => {
+    const on = ids.includes(v.dataset.book!);
+    v.toggleAttribute("data-open", on);
+    v.querySelector("button")!.setAttribute("aria-expanded", String(on));
+    if (!on || ids.length === 1) v.querySelector(".fd-lit")?.classList.remove("fd-lit");
+  });
+  const toDesk = () => { reply!.hidden = true; dockNow(); const r = stage!.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) stage!.scrollIntoView({ behavior: smooth(), block: r.height < innerHeight ? "center" : "start" }); };
+  /** Says it in the worm's bubble, aloud if they spoke, and then listens again. */
+  async function bubble(text: string, aloud: boolean) {
+    hi.textContent = text;
+    if (!aloud) return worm.nod();
+    const mine = turn;
+    const ok = await speak(text.match(/\S+\s*/g) ?? [], () => {});
+    if (ok && mine === turn) { hush(); if (byVoice) listen(); }
+  }
+  async function readBook(id: string) {
+    const v = vols.find((x) => x.dataset.book === id)!, title = v.querySelector("b")!.textContent!, place = v.querySelector(".fd-spine span")!.textContent!;
+    found = false;
+    open([id]); toDesk();
+    hi.textContent = `${title}, ${place}. ${left.get(id) ? "Right where you stopped." : "Reading on."}`;
+    const text = v.querySelector<HTMLElement>("[data-passage]")!, spans = wordsOf(text), from = left.get(id) ?? 0, mine = turn;
+    text.classList.add("fd-reading");
+    const ok = await speak(spans.slice(from).map((s) => s.textContent! + (/\s$/.test(s.textContent!) ? "" : " ")), (w) => { left.set(id, from + w); spans.forEach((s, k) => s.classList.toggle("fd-now", k === from + w)); });
+    if (!ok || mine !== turn) return;
+    left.delete(id); hush();
+    hi.textContent = "Where next? I’ll remember this page.";
+    if (byVoice) listen();
+  }
+  function askShelf(aloud: boolean) {
+    found = true;
+    open(["walden", "frankenstein"]); toDesk();
+    for (const id of ["walden", "frankenstein"]) {
+      const text = desk.querySelector<HTMLElement>(`[data-book="${id}"] [data-passage]`)!, stop = id === "walden" ? /time\.$/ : /miserable;$/;
+      const spans = wordsOf(text), end = spans.findIndex((s) => stop.test(s.textContent!));
+      spans.forEach((s, i) => s.classList.toggle("fd-mark", i <= end));
+    }
+    void bubble("Walden and Frankenstein. Thoreau finds it wholesome. The creature is miserable.", aloud);
+  }
+  function save(aloud: boolean) {
+    toDesk();
+    if (!found) return void bubble("Nothing to save yet. Ask who disagrees about being alone.", aloud);
+    slip.hidden = false;
+    if (slip.getBoundingClientRect().bottom > innerHeight || stage!.offsetHeight > innerHeight) slip.scrollIntoView({ behavior: smooth(), block: "center" });
+    void bubble(aloud ? "Saved, with both places. You didn’t touch a book." : `Saved, with both places.${Listener ? " Now tap the microphone and try it out loud." : ""}`, aloud);
+  }
+  vols.forEach((v) => v.querySelector("button")!.addEventListener("click", () => { byVoice = false; const on = v.hasAttribute("data-open") && !found; hush(); if (on) { open([]); hi.textContent = "Place kept. Where next?"; } else void readBook(v.dataset.book!); }));
+
   function ask(question: string, aloud = false) {
     if (!question.trim()) return;
     hush();
     const r = answer(question);
     if (r.do === "stop") { byVoice = false; reply!.hidden = true; return dockNow(); }
+    if (r.do === "book") return void readBook(r.book);
+    if (r.do === "shelf") return askShelf(aloud);
+    if (r.do === "save") return save(aloud);
     if (r.do === "start") { byVoice = false; location.hash = "#/auth?new=1"; return; }
     if (r.do === "read") { byVoice = false; reply!.hidden = true; const n = Math.max(0, leaves.findIndex((l) => l.getBoundingClientRect().bottom > innerHeight * 0.4)); leaves[n].scrollIntoView({ behavior: smooth(), block: "start" }); return void readFrom(n >= leaves.length - 1 ? 0 : n); }
     if (r.do === "page") { leaves[r.page - 1].scrollIntoView({ behavior: smooth(), block: "start" }); return tell(`Page ${r.page}. ${leaves[r.page - 1].querySelector("h2")?.textContent ?? ""}.`, aloud); }
@@ -227,7 +282,7 @@ export function startDemo(): void {
       spans[i]?.classList.remove("fd-now");
       if (++i >= spans.length) { title.classList.remove("fd-reading"); return worm.mood("idle"); }
       spans[i].classList.add("fd-now"); worm.word(spans[i].textContent!.length);
-      setTimeout(next, 430);
+      setTimeout(next, 260);
     };
     setTimeout(() => { if (mine === turn) { worm.mood("speak"); next(); } }, 700);
   }

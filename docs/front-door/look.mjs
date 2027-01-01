@@ -69,6 +69,8 @@ async function visit({ signedIn = false, size = [956, 506], net = {}, reduced = 
     if (q.method() === "PATCH") for (const x of table) Object.assign(x, body);
     return send(200, one ? table[0] ?? {} : table);
   });
+  // FONTS=0 when Google Fonts can't be reached: every page load would wait for it.
+  if (process.env.FONTS === "0") await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   const page = await ctx.newPage();
   const errors = [], loaded = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -94,7 +96,7 @@ const jobs = {
       check(`front ${n}: the way in is on the first screen`, cta && cta.y + cta.height <= size[1], JSON.stringify(cta));
       if (n === "wide") {
         check("a stranger downloads only the small entry", v.loaded.filter((f) => f.endsWith(".js")).length <= 2, v.loaded.join(" "));
-        await v.page.getByLabel("Ask this page a question").first().fill("does it cost money"); await v.page.keyboard.press("Enter"); await v.page.locator("#fd-reply").waitFor();
+        await v.page.getByLabel("Tell this page what to do").first().fill("does it cost money"); await v.page.keyboard.press("Enter"); await v.page.locator("#fd-reply").waitFor();
         check("it answers, and lights the words on the right page", (await v.page.locator("#fd-answer").textContent()).includes("page 5") && (await v.page.locator("#p5 .fd-lit").count()) === 1);
         await shot(v.page, "front-asked");
         await v.page.getByRole("link", { name: "Add your book" }).first().click();
@@ -108,11 +110,38 @@ const jobs = {
       await v.ctx.close();
     }
   },
+  // Five books by voice: each keeps its place, two disagree, and that is saved.
+  async desk() {
+    for (const [n, size] of [["wide", [956, 506]], ["phone", [390, 844]], ["small", [320, 568]], ["desk", [1440, 900]]]) {
+      const v = await visit({ size });
+      await v.ctx.addInitScript(() => {
+        window.__said = [];
+        const speech = { cancel() { clearInterval(this.t); }, speak(u) { window.__said.push(u.text); const ws = [...u.text.matchAll(/\S+/g)]; let i = 0; setTimeout(() => { u.onstart?.(); this.t = setInterval(() => { if (i < ws.length) u.onboundary?.({ name: "word", charIndex: ws[i++].index }); else { clearInterval(this.t); u.onend?.(); } }, 40); }, 10); } };
+        Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+        window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+      });
+      await v.page.goto(ORIGIN + "/");
+      const say = (t) => v.page.getByRole("link", { name: t }).click(), now = () => v.page.locator("[data-open] .fd-now").first().textContent();
+      await say("Save that"); check(`desk ${n}: nothing to save before an answer`, /Nothing to save/.test(await v.page.locator("#fd-hi").textContent()) && await v.page.locator("#fd-slip").isHidden());
+      await say("Back to Walden"); await v.page.waitForTimeout(520); await shot(v.page, `desk-${n}-reading`);
+      await v.page.locator('[data-book="war"] button').click(); await v.page.waitForTimeout(150);
+      await v.page.evaluate(() => { window.__said.length = 0; });
+      await say("Back to Walden"); await v.page.waitForTimeout(60);
+      const back = await v.page.evaluate(() => window.__said[0]);
+      check(`desk ${n}: it goes on from the word it was stopped at`, !!back && !back.startsWith("I find") && (await v.page.locator("#fd-hi").textContent()).includes("where you stopped"), back);
+      await say("Who disagrees"); await v.page.waitForTimeout(350);
+      check(`desk ${n}: two books open`, (await v.page.locator(".fd-vol[data-open]").count()) === 2);
+      await say("Save that"); await v.page.waitForTimeout(350); await shot(v.page, `desk-${n}-saved`);
+      check(`desk ${n}: saved, and fits`, await v.page.locator("#fd-slip").isVisible() && !(await scrollsSideways(v.page)));
+      check(`desk ${n}: no errors`, !v.errors.length, v.errors.join(" | "));
+      await v.ctx.close();
+    }
+  },
   // A pretend microphone and voice: ask aloud, hear it, and it listens again by itself.
   async voice() {
     const v = await visit({ size: [390, 844] });
     await v.ctx.addInitScript(() => {
-      window.__said = []; window.__ears = 0; const lines = ["is it really free", "what about paper books"];
+      window.__said = []; window.__ears = 0; const lines = (window.__lines ?? ["is it really free", "what about paper books"]);
       const speech = { speaking: false, cancel() {}, speak(u) { window.__said.push(u.text); setTimeout(() => { u.onstart?.(); let at = 0; for (const w of u.text.split(" ")) { u.onboundary?.({ name: "word", charIndex: at }); at += w.length + 1; } u.onend?.(); }, 30); } };
       Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
       window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
@@ -129,7 +158,7 @@ const jobs = {
     await v.page.locator("#p1 [data-hear]").click();
     await v.page.waitForTimeout(1800);
     const read = await v.page.evaluate(() => window.__said.join(" ").replace(/\s+/g, " "));
-    check("reading goes on from page to page, and ends", read.startsWith("You are washing up.") && read.includes("your books go with it.") && (await v.page.locator(".fd-now").count()) === 0, read.slice(0, 300));
+    check("reading goes on from page to page, and ends", read.startsWith("One by the bed.") && read.includes("your books go with it.") && (await v.page.locator(".fd-now").count()) === 0, read.slice(0, 300));
     check("voice: no errors", !v.errors.length, v.errors.join(" | "));
     await v.ctx.close();
   },

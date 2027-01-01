@@ -15,10 +15,10 @@ describe("continue my book", () => {
   it.each(["Continue my book", "continue my book please", "Hey Bookworm, keep reading my book", "keep reading", "continue reading", "Read to me", "read my book to me", "pick up where I left off", "pick up my book where I left off", "resume my book", "read on", "can you carry on reading", "play my audiobook", "continue the book from where we stopped", "start reading"])("%s", (t) => {
     expect(parseReadOn(t, books as any)).toEqual({ book: null });
   });
-  it.each([["continue reading The Hobbit", "h"], ["read me the hobbit", "h"], ["Continue Deep Work", "d"], ["keep reading deep work please", "d"]])("%s names one", (t, id) => {
+  it.each([["continue reading The Hobbit", "h"], ["read me the hobbit", "h"], ["Continue Deep Work", "d"], ["Back to Walden", "w"], ["go back to The Hobbit please", "h"], ["take me back to deep work", "d"], ["keep reading deep work please", "d"]])("%s names one", (t, id) => {
     expect(parseReadOn(t, books as any)).toEqual({ book: id });
   });
-  it.each(["read", "continue", "read page 12", "read my notes", "continue the story you were telling", "read me the news", "what does my book say about bees", "keep going", "read my last message to me", "book", "read this chapter and tell me what it means", "resume", "read that again"])("leaves %s alone", (t) => {
+  it.each(["read", "continue", "read page 12", "read my notes", "continue the story you were telling", "read me the news", "what does my book say about bees", "keep going", "read my last message to me", "book", "read this chapter and tell me what it means", "resume", "read that again", "back to work", "go back to the chat", "go back to my notes", "back to the library"])("leaves %s alone", (t) => {
     expect(parseReadOn(t, books as any)).toBeNull();
   });
   it("does not take over moving around", () => {

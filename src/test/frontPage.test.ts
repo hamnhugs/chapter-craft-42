@@ -16,10 +16,11 @@ describe("asking the front page", () => {
     ["What can't it do?", "w-over"], ["What can’t it do?", "w-over"], ["what cant it do", "w-over"],
     ["What if it is wrong?", "w-wrong"], ["does it make things up", "w-wrong"], ["can I trust it", "w-wrong"],
     ["how do I know where the answer came from, does it show the page", "w-page"], ["What about paper books?", "w-paper"], ["can I scan a textbook", "w-paper"],
-    ["Can I save notes?", "w-notes"], ["Can I use an EPUB?", "w-files"], ["can I upload my own book", "w-files"], ["does it work with kindle", "w-files"],
+    ["Can I save notes?", "w-notes"], ["Can it search all my books?", "w-shelf"], ["which book did I read that in", "w-shelf"], ["What can I say to it?", "w-move"], ["Can I use an EPUB?", "w-files"], ["can I upload my own book", "w-files"], ["does it work with kindle", "w-files"],
     ["How do I delete my account?", "w-delete"], ["Is it private?", "w-kept"], ["who sees my books", "w-kept"], ["do you sell my data", "w-sell"],
     ["which ai model is it", "w-ai"], ["Is it hands free?", "w-hands"], ["can I talk to it", "w-hands"], ["What voice does it use?", "w-read"], ["what is this", "w-read"],
     ["does it keep my place", "w-place"],
+    ["Back to Walden", "book"], ["go back to Frankenstein please", "book"], ["open the art of war", "book"], ["Who disagrees about being alone?", "shelf"], ["do any of them disagree", "shelf"], ["Save that.", "save"], ["save that in my notebook", "save"],
     ["read to me", "read"], ["Read to me.", "read"], ["stop", "stop"], ["sign me up", "start"], ["page five", "page"], ["go to page 3", "page"], ["hello", "hello"],
   ])("%s → %s", (q, want) => expect(lineFor(q)).toBe(want));
 
@@ -33,12 +34,16 @@ describe("asking the front page", () => {
     for (const l of LINES) expect(dom.getElementById(l.line)?.closest(".fd-leaf")?.id, l.line).toMatch(/^p\d$/);
     for (const a of dom.querySelectorAll<HTMLAnchorElement>("[data-q]")) {
       const r = answer(a.dataset.q!), to = a.getAttribute("href")!.slice(1);
-      if (r.do === "read") continue;
+      if (["read", "book", "shelf", "save"].includes(r.do)) { expect(to).toBe("fd-desk"); continue; }
       expect(r.do === "line" && dom.getElementById(r.line)?.closest(".fd-leaf")?.id, a.dataset.q).toBe(to);
     }
   });
+  it("the five books on the desk can each be asked for", () => {
+    for (const v of dom.querySelectorAll<HTMLElement>("[data-book]")) expect(answer(`back to ${v.querySelector("b")!.textContent}`)).toEqual({ do: "book", book: v.dataset.book });
+    expect(dom.querySelectorAll("[data-book]")).toHaveLength(5);
+  });
   it("claims nothing the app can't do", () => {
-    expect(dom.body.textContent).not.toMatch(/\bWord (file|doc)|any book|while you drive|unlimited|only you can|testimonial/i);
+    expect(dom.body.textContent).not.toMatch(/\bWord (file|doc)|any book|while you drive|unlimited|only you can|never touch|without touching|the (first|only) app|testimonial/i);
   });
 });
 
