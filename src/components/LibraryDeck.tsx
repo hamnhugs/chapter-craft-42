@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { playSound } from "@/lib/sounds";
 import { bookProfile } from "@/lib/bookProfile";
 import { CardEntry, CardSort, MAX_LEVEL, readTimeLabel, readingNow, sortCards, toCard } from "@/lib/bookCard";
 import { ART_H, ART_W, coverArt } from "@/lib/coverArt";
@@ -873,6 +874,7 @@ const LibraryDeck: React.FC<{
     setFlying(true);
   };
   const openDeck = (id: string) => {
+    playSound("shelf-open");
     const cab = galleryRef.current?.cabinet(id);
     if (cab && canFly()) {
       takeOff.current = { seats: seatsOf(cab), cabinet: cab.getBoundingClientRect(), mark: cab.querySelector(".cc-case-mark")?.getBoundingClientRect() };
@@ -881,7 +883,8 @@ const LibraryDeck: React.FC<{
     goTo(id, true);
   };
   const closeDeck = () => {
-    if (flight.current) { if (flight.current.opening) flight.current.reverse(); return; }
+    if (flight.current) { if (flight.current.opening) { playSound("shelf-close"); flight.current.reverse(); } return; }
+    playSound("shelf-close");
     const cab = galleryRef.current?.cabinet(deckId);
     if (!cab || !canFly()) { goTo(deckId, false); requestAnimationFrame(() => galleryRef.current?.focus(deckId)); return; }
     const from = new Map<HTMLElement, DOMRect>();
@@ -923,8 +926,8 @@ const LibraryDeck: React.FC<{
 
   // One stable set of card actions, so a memoised tile does not re-render
   // (and close its open menu) every time this component does.
-  const latest = useRef({ handlers, toggleBookShelf, loadFocus });
-  latest.current = { handlers, toggleBookShelf, loadFocus };
+  const latest = useRef({ handlers, toggleBookShelf, loadFocus, cardById });
+  latest.current = { handlers, toggleBookShelf, loadFocus, cardById };
   const actions = useMemo<CardActions>(() => ({
     onInfo: setOpenId,
     onShelves: setShelvesFor,
@@ -944,6 +947,7 @@ const LibraryDeck: React.FC<{
   const toggleOn = useCallback((id: string) => {
     if (!openShelf) return;
     tick();
+    if (!latest.current.cardById.get(id)?.book.folderIds.includes(openShelf.id)) playSound("kept");
     latest.current.toggleBookShelf(id, openShelf.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf"));
   }, [openShelf]);
 
@@ -974,6 +978,7 @@ const LibraryDeck: React.FC<{
     try {
       const made = await createShelf(name);
       startAdding.current = made.id;
+      playSound("shelf-open");
       goTo(made.id, true);
       return true;
     } catch (e) {
@@ -1418,7 +1423,7 @@ const LibraryDeck: React.FC<{
               const mark = marks.get(s.id), on = shelvesBook.folderIds.includes(s.id);
               return (
                 <li key={s.id}>
-                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
+                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); if (!on) playSound("kept"); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
                     <span className="cc-deck-mark" style={mark ? { background: mark.color, color: mark.ink } : undefined} aria-hidden>
                       <span className="material-symbols-outlined">{mark?.glyph ?? "shelves"}</span>
                     </span>

@@ -10,7 +10,7 @@ import { voiceLog } from "@/lib/voiceLog";
 import { voicePrefs } from "@/lib/voicePrefs";
 import { checkMic, sayMicRefused, type MicAnswer, type MicCheck } from "@/lib/handsFreeMic";
 import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
-import { warmSendSound } from "@/lib/sendSound";
+import { playSound, warmSounds } from "@/lib/sounds";
 
 // Hands-free voice conversation, modeled as an explicit finite-state machine.
 //
@@ -129,6 +129,9 @@ const VERIFY_GIVE_UP_MS = 4000;   // barge-in: no words by now = a cough, carry 
 const RELOAD_AFTER_MS = 15_000;   // let the goodbye finish before a waiting reload
 const TALKING_MAX_MS = 10_000;    // a reply waits this long at most for someone still talking
 const HELD_MAX_MS = 5 * 60_000;   // half a sentence kept longer than this is no longer being said
+const WORKING_FIRST_MS = 3500;    // a reply this late gets a soft "still working"…
+const WORKING_MAX_MS = 12_000;    // …then less and less often, up to this
+const TROUBLE_MS = 260;           // the trouble sound, before the sentence about it
 const SILENCE_STOP_MS = 5 * 60_000; // hands-free ends itself after this much total quiet
 
 const UA = typeof navigator !== "undefined" ? navigator.userAgent : "";
@@ -384,11 +387,17 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       native: isNativeShell,
       giveUpMs,
       // Reopened behind a turn already sent: still "thinking" to the person.
-      onOpen: () => { if (sentRef.current === null) setFsm("listening"); },
+      onOpen: () => {
+        if (sentRef.current !== null) return;
+        // "Your turn", when the mic really is open. Not for a recogniser that
+        // is only replaced, and not on Android's browser, which beeps itself.
+        if (stateRef.current !== "listening" && !IS_ANDROID_WEB) playSound("open");
+        setFsm("listening");
+      },
       onMore,
       onText: (text) => {
         lastActivityRef.current = Date.now();
-        warmSendSound();
+        warmSounds();
         setInterim(fresh(text));
       },
       onError: (error) => {
@@ -657,6 +666,9 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       // generation check mirrors the reply path: a turn orphaned by stopAll
       // must never speak over a newer session's open mic.
       if (await quietMic()) {
+        playSound("trouble");
+        await new Promise((r) => window.setTimeout(r, TROUBLE_MS));
+        if (!activeRef.current || gen !== generationRef.current) return;
         setFsm("speaking");
         await new Promise<void>((resolve) => {
           optsRef.current.speak(
@@ -705,6 +717,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (leftover && activeRef.current) { voiceLog("switched off with words unsent", "", leftover); optsRef.current.onLeftover?.(leftover); }
     generationRef.current += 1; // orphan any in-flight turn (see handleUtterance)
     const wasVerifying = verifyingRef.current;
+    if (activeRef.current) playSound("close");
     activeRef.current = false;
     busyRef.current = false;
     verifyingRef.current = false;
@@ -731,6 +744,20 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     try { wakeLockRef.current?.release?.(); } catch { /* no-op */ }
     wakeLockRef.current = null;
   }, [teardownRecognition, unsent, destroyVad, setFsm]);
+
+  // Nobody is looking at the screen, and a reply that uses tools can take half
+  // a minute: silence must not sound like a dropped connection.
+  useEffect(() => {
+    if (!active || state !== "thinking") return;
+    let t = 0, wait = WORKING_FIRST_MS;
+    const again = () => {
+      if (!recRef.current?.hearing() && !optsRef.current.isAudioActive?.()) playSound("working");
+      wait = Math.min(WORKING_MAX_MS, wait * 1.35);
+      t = window.setTimeout(again, wait);
+    };
+    t = window.setTimeout(again, wait);
+    return () => window.clearTimeout(t);
+  }, [active, state]);
 
   const sendNow = useCallback(() => {
     if (activeRef.current) recRef.current?.flush();

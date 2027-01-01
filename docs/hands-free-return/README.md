@@ -28,8 +28,8 @@ it happened behind the pocket screen, and was found on coming back.
 
 ## The send sound
 
-`src/lib/sendSound.ts`, played once by `sendMessage`, typed or spoken.
-Settings → Voice → **Sound when sent**; on by default. Commands the phone does
+`src/lib/sounds.ts` (one of a family now: `docs/sounds/README.md`), played once
+by `sendMessage`, typed or spoken. Settings → Voice → **Sounds**; on by default. Commands the phone does
 by itself ("flashlight on") are not messages: they answer out loud at once.
 
 - A quarter of a second, 15 ms fade-in, so no click.
@@ -41,14 +41,14 @@ by itself ("flashlight on") are not messages: they answer out loud at once.
 - It does **not** register with `appAudio`: that would close the mic that is
   still open for the rest of the sentence.
 - The app's speech detector calls 8 frames in a row talking. The first version
-  reached 8; this one 4 at worst, real speech 79 (`vad.py`).
+  reached 8; this one 4 at worst, real speech 79 (`docs/sounds/vad.py`).
 
 ## Check it
 
 - `npx vite build --outDir <b>`, then `node docs/hands-free-return/drive.mjs <b> <shots>`
   (~50 s): a whole hands-free conversation. The version before: 18 bad states of
   21. Now 0.
-- `sound.mjs`, `vad.py`: measure the sound.
+- `docs/sounds/check.sh`: measures the sounds.
 - `phone.mjs`: the same on a real phone, in a separate test app (build it with
   `-PsideBySide`; check the APK's id before installing).
 
