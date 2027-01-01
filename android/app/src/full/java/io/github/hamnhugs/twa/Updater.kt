@@ -1,6 +1,7 @@
 package io.github.hamnhugs.twa
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -20,6 +21,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.pm.PackageInfoCompat
 import org.json.JSONObject
@@ -32,10 +35,12 @@ import java.util.concurrent.Executors
 /**
  * Keeps the app up to date by itself. It is not in a store, so nothing else does.
  *
- * It asks GitHub for the newest release, downloads it on Wi-Fi, and installs it
- * once nothing is going on in the app: an install ends the process, and with it
- * a conversation, a program or the wake phrase. When it may not do that alone, a
- * notification offers it for one tap. Android itself refuses a file that is not
+ * It asks GitHub for the newest release each time the app is opened and, if there
+ * is one, a dialog offers it. It is Android's own dialog, not the page's, so a
+ * page that won't load can still be updated away. Left alone, the update is
+ * downloaded on Wi-Fi and installed once nothing is going on in the app: an
+ * install ends the process, and with it a conversation, a program or the wake
+ * phrase. A notification offers it when neither is possible. Android itself refuses a file that is not
  * signed with this app's key, or that is older than what is installed.
  *
  * State is touched on the main thread only; [io] does the slow work.
@@ -54,8 +59,11 @@ object Updater {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var busy = false
-    /** Tapped, then sent to Android's settings: goes on when the app is back. */
-    private var waitingForPermission = false
+    /** The window in front, the dialog on it, and the version put off in it. */
+    private var screen: Activity? = null
+    private var dialog: AlertDialog? = null
+    private var bar: ProgressBar? = null
+    private var later: String? = null
     /** Tapped while a check was fetching it: goes on when that is done. */
     private var tapped = false
 
@@ -79,6 +87,8 @@ object Updater {
 
     /** The app came to the front. */
     fun appOpened(a: Activity) {
+        val fresh = screen !== a
+        if (fresh) { closeDialog(); screen = a; later = null }
         val jobs = a.getSystemService(JobScheduler::class.java)
         if (jobs.getPendingJob(JOB_CHECK) == null) {
             jobs.schedule(
@@ -86,12 +96,19 @@ object Updater {
                     .setPeriodic(12 * HOUR).setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setPersisted(true).build(),
             )
         }
-        if (waitingForPermission && a.packageManager.canRequestPackageInstalls()) {
-            waitingForPermission = false
-            update(a)
-            return
-        }
-        if (System.currentTimeMillis() - prefs(a).getLong("checked", 0) > 3 * HOUR) check(a)
+        // Tapped, then sent to Android's settings: goes on now the app is back.
+        // Kept on disk, as Android may end the app when the switch is turned.
+        val waiting = System.currentTimeMillis() - prefs(a).getLong("waiting", 0) < HOUR / 4
+        prefs(a).edit().remove("waiting").apply()
+        if (waiting && a.packageManager.canRequestPackageInstalls()) { update(a); return }
+        if (fresh || System.currentTimeMillis() - prefs(a).getLong("checked", 0) > HOUR) check(a)
+    }
+
+    /** The window is gone, and a dialog on it must go first. */
+    fun appClosed(a: Activity) {
+        if (screen !== a) return
+        closeDialog()
+        screen = null
     }
 
     /** Looks for a newer version, and fetches it if that costs no mobile data. */
@@ -103,6 +120,8 @@ object Updater {
         io.execute {
             val result = runCatching {
                 val r = latest()
+                // Asked at once: the download goes on behind the question.
+                if (r != null) main.post { prompt(r, metered, tell) }
                 if (r != null && !metered && !ready(app, r)) download(app, r)
                 r
             }
@@ -131,8 +150,8 @@ object Updater {
             install(ctx)
             return
         }
-        offer(ctx, if (here) "Tap to install version ${r.version}." else "Tap to get version ${r.version} (${r.size / 1_000_000} MB).")
-        if (tell) WebHost.notice("Version ${r.version} is out. Tap the BookWorm notification to update.")
+        if (dialog == null) offer(ctx, if (here) "Tap to install version ${r.version}." else "Tap to get version ${r.version} (${r.size / 1_000_000} MB).")
+        if (tell && dialog == null) WebHost.notice("Version ${r.version} is out. Tap the BookWorm notification to update.")
         if (here) ctx.getSystemService(JobScheduler::class.java).schedule(
             JobInfo.Builder(JOB_INSTALL, ComponentName(ctx, UpdateJob::class.java))
                 .setMinimumLatency(HOUR / 2).setPersisted(true).build(),
@@ -145,22 +164,89 @@ object Updater {
         // Only the assistant app may start listening again by itself afterwards.
         (HandsFreeService.instance == null || AssistantService.active)
 
+    // ── The dialog ─────────────────────────────────────────────────────────
+
+    /** Offers [r] once per opening of the app, but never into a conversation or a running program. */
+    private fun prompt(r: Release, metered: Boolean, tell: Boolean) {
+        val a = screen ?: return
+        if (!VoiceHub.appForeground || a.isFinishing || dialog != null || tapped) return
+        if (!tell && later == r.version) return
+        if (VoiceHub.live() || ProgramService.running || ScreenHands.working) return
+        val size = "${r.size / 1_000_000} MB" + if (metered) " of mobile data" else ""
+        ask(a, "Update BookWorm?", "Version ${r.version} is out. You have ${BuildConfig.VERSION_NAME.substringBefore('-')}.\n\n" +
+            "It takes about a minute ($size). BookWorm closes at the end: open it again and you have the new version.", r.version)
+    }
+
+    private fun ask(a: Activity, title: String, text: String, version: String?) {
+        closeDialog()
+        dialog = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setMessage(text)
+            .setPositiveButton(if (version == null) "Try again" else "Update now") { _, _ -> dialog = null; update(a) }
+            .setNegativeButton("Later") { _, _ -> dialog = null; later = version }
+            .setOnCancelListener { dialog = null; later = version }
+            .show()
+            .apply { setCanceledOnTouchOutside(false) }
+    }
+
+    /** How far the update is, where the person is looking. [percent] -1: no telling. */
+    private fun progress(text: String, percent: Int = -1) {
+        val a = screen ?: return
+        if (!VoiceHub.appForeground || a.isFinishing) return
+        if (bar == null) {
+            closeDialog()
+            bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
+                val side = (24 * resources.displayMetrics.density).toInt()
+                setPadding(side, side / 2, side, side / 2)
+            }
+            dialog = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Updating BookWorm")
+                .setMessage(text)
+                .setView(bar)
+                .setNegativeButton("Hide", null) // it goes on, and the notification says how far
+                .setCancelable(false)
+                .setOnDismissListener { if (dialog === it) { dialog = null; bar = null } }
+                .show()
+        }
+        dialog?.setMessage(text)
+        bar?.isIndeterminate = percent < 0
+        if (percent >= 0) bar?.progress = percent
+    }
+
+    private fun closeDialog() {
+        val d = dialog
+        dialog = null
+        bar = null
+        runCatching { d?.dismiss() }
+    }
+
+    /** It went wrong: said in the dialog if that is still up, else in the notification. */
+    private fun failed(ctx: Context, text: String) {
+        val a = screen
+        if (bar != null && a != null && VoiceHub.appForeground) {
+            cancelNotice(ctx)
+            ask(a, "Update didn't finish", text, null)
+        } else offer(ctx, "$text Tap to try again.")
+    }
+
     // ── The tap ────────────────────────────────────────────────────────────
 
     /** The person asked for it: mobile data and closing the app are fine. */
     fun update(a: Activity) {
         if (!a.packageManager.canRequestPackageInstalls()) {
-            waitingForPermission = true
+            prefs(a).edit().putLong("waiting", System.currentTimeMillis()).commit()
             offer(a, "Allow BookWorm to install its updates, then come back.")
+            Toast.makeText(a, "Turn this on for BookWorm, then go back.", Toast.LENGTH_LONG).show()
             try {
                 a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
-            } catch (_: android.content.ActivityNotFoundException) { waitingForPermission = false }
+            } catch (_: android.content.ActivityNotFoundException) { prefs(a).edit().remove("waiting").apply() }
             return
         }
         fetchAndInstall(a.applicationContext)
     }
 
     private fun fetchAndInstall(app: Context) {
+        progress("Getting the update…")
         if (busy) { tapped = true; return }
         busy = true
         show(app, "Getting the update…", null, ongoing = true)
@@ -175,8 +261,8 @@ object Updater {
                 tapped = false
                 val r = result.getOrNull()
                 when {
-                    result.isFailure -> { Log.w(TAG, "update failed", result.exceptionOrNull()); offer(app, "The download didn't finish. Tap to try again.") }
-                    r == null -> cancelNotice(app)
+                    result.isFailure -> { Log.w(TAG, "update failed", result.exceptionOrNull()); failed(app, "The download didn't finish.") }
+                    r == null -> { closeDialog(); cancelNotice(app) }
                     else -> install(app, asked = true)
                 }
             }
@@ -216,7 +302,22 @@ object Updater {
         val c = open(r.url)
         try {
             if (c.responseCode != 200) throw IOException("download answered ${c.responseCode}")
-            c.inputStream.use { from -> out.outputStream().use { from.copyTo(it, 1 shl 16) } }
+            c.inputStream.use { from -> out.outputStream().use { to ->
+                val buf = ByteArray(1 shl 16)
+                var done = 0L
+                var shown = -1
+                while (true) {
+                    val n = from.read(buf)
+                    if (n < 0) break
+                    to.write(buf, 0, n)
+                    done += n
+                    val percent = (done * 100 / r.size.coerceAtLeast(1)).toInt()
+                    if (percent != shown) {
+                        shown = percent
+                        main.post { if (bar != null) progress("Getting the update… $percent%", percent) }
+                    }
+                }
+            } }
         } finally { c.disconnect() }
         val pm = ctx.packageManager
         val got = pm.getPackageArchiveInfo(out.path, 0)
@@ -234,7 +335,10 @@ object Updater {
 
     private fun install(ctx: Context, asked: Boolean = false) {
         busy = true
-        if (asked) show(ctx, "Installing the update…", null, ongoing = true)
+        if (asked) {
+            show(ctx, "Installing the update…", null, ongoing = true)
+            if (bar != null) progress("Installing… BookWorm closes now. Open it again in a moment.")
+        }
         io.execute {
             val failed = runCatching {
                 val installer = ctx.packageManager.packageInstaller
@@ -259,7 +363,7 @@ object Updater {
             main.post {
                 busy = false
                 tapped = false
-                if (failed != null) { Log.w(TAG, "install failed", failed); offer(ctx, "The update didn't install. Tap to try again.") }
+                if (failed != null) { Log.w(TAG, "install failed", failed); failed(ctx, "The update didn't install.") }
             }
         }
     }
@@ -273,6 +377,7 @@ object Updater {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                closeDialog()
                 if (VoiceHub.appForeground) ctx.startActivity(confirm)
                 show(ctx, "Tap to install the update.", PendingIntent.getActivity(
                     ctx, 8, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -281,7 +386,7 @@ object Updater {
             else -> {
                 Log.w(TAG, "install refused: $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
                 prefs(ctx).edit().remove("file").apply()
-                offer(ctx, "The update didn't install. Tap to try again.")
+                failed(ctx, "The update didn't install.")
             }
         }
     }
@@ -292,7 +397,7 @@ object Updater {
         ctx.getSystemService(JobScheduler::class.java).cancel(JOB_INSTALL)
         val asked = prefs(ctx).getBoolean("asked", false)
         prefs(ctx).edit().remove("file").remove("asked").apply()
-        // It closed under the person's hands: say it is done, and open it again.
+        // It closed under the person's hands: say it is done. Android won't let it open itself.
         if (asked) show(ctx, "Updated to ${BuildConfig.VERSION_NAME.substringBefore('-')}. Tap to open.", openApp(ctx, null)) else cancelNotice(ctx)
     }
 
