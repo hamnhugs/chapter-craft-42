@@ -56,6 +56,9 @@ interface Tap {
 
 let ctx: AudioContext | null = null;
 let tap: Tap | null = null;
+/** The voice's volume, between the element and the speakers: how hands-free
+ *  fades the voice down when someone starts talking over it (duckVoice). */
+let gain: GainNode | null = null;
 /** Elements already routed. A second createMediaElementSource on the same
  *  element throws, and the element in useReadAloud outlives every session. */
 const routed = new WeakSet<HTMLAudioElement>();
@@ -93,14 +96,25 @@ export function attachVoiceTap(el: HTMLAudioElement): boolean {
 
     const source = ctx.createMediaElementSource(el);
     routed.add(el);
-    // FIRST, and on its own line: from here the element's audio reaches the
-    // speakers only through this graph. Everything below is optional; this is not.
-    source.connect(ctx.destination);
+    // FIRST: from here the element's audio reaches the speakers only through
+    // this graph. Everything below is optional; this is not. A gain sits in
+    // the way when one can be made, and the mouth listens after it, so a
+    // faded voice also moves the mouth less.
+    let out: AudioNode = source;
+    try {
+      const g = ctx.createGain();
+      source.connect(g);
+      g.connect(ctx.destination);
+      gain = g;
+      out = g;
+    } catch {
+      source.connect(ctx.destination);
+    }
 
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.1;
-    source.connect(analyser);
+    out.connect(analyser);
 
     const rate = ctx.sampleRate || 48000;
     const binHz = rate / analyser.fftSize;
@@ -119,6 +133,24 @@ export function attachVoiceTap(el: HTMLAudioElement): boolean {
   } catch {
     // Already-routed elements, blocked contexts, Safari quirks. The mouth
     // falls back to a synthetic envelope; the voice keeps playing.
+    return false;
+  }
+}
+
+/** Fade the voice to `level` (0..1) over `ms`, on the audio thread, so a busy
+ *  page can't make it step. False when there is no gain to fade (nothing
+ *  tapped yet, or the browser refused one): the caller falls back. */
+export function duckVoice(level: number, ms: number): boolean {
+  if (!ctx || !gain) return false;
+  try {
+    const now = ctx.currentTime;
+    const p = gain.gain;
+    p.cancelScheduledValues(now);
+    p.setValueAtTime(p.value, now);
+    if (ms > 0) p.linearRampToValueAtTime(level, now + ms / 1000);
+    else p.setValueAtTime(level, now);
+    return true;
+  } catch {
     return false;
   }
 }

@@ -49,6 +49,7 @@ import { programsAvailable, resetProgramsAvailability } from "@/lib/programFound
 import { resetProgramEdgeAvailability } from "@/lib/programRunner";
 import { modelToolSupport } from "@/lib/modelCapabilities";
 import { scanTextForToolCalls, hasUnclosedCallOpener, type RecoveredToolCall } from "@/lib/providers/textToolCalls";
+import { lastSentenceEnd } from "@/lib/speakable";
 import type { ChatImageRef } from "@/lib/imageGen";
 import type { ChatVideoRef } from "@/lib/videoGen";
 import type { ChatSplatRef } from "@/lib/splatGen";
@@ -230,6 +231,13 @@ interface SendOpts {
   onTalked?: (pages: Talked[]) => void;
   /** Called on every streamed delta with the cumulative assistant text. */
   onDelta?: (fullText: string) => void;
+  /** Hands-free: the reply so far, cut at its last finished sentence, so it
+   *  can be spoken while the rest is still being written. Only ever grows.
+   *  Stops for the rest of the turn at the first sentence that may be taken
+   *  back (a save claim the app will correct, or tool-call syntax written
+   *  into the prose): the returned reply is the truth, and the voice finishes
+   *  from it. */
+  onSpeakable?: (soFar: string) => void;
   /** Skip the user's max-sentences cap for this send (Digest — explicitly
    *  long-form). Deep Research turns are exempted automatically. */
   capExempt?: boolean;
@@ -307,6 +315,7 @@ const ACCOMPANIED_NOTE =
   "[While you work, the app has already told them you heard them and what you are doing. Say nothing between tool calls. Start your reply with the answer itself: no greeting, no \"let me check\", no \"I looked it up\".]";
 
 const MAX_TOOL_ITERATIONS = TOOL_ROUNDS_PER_REPLY;
+
 
 /** The ONE app-authored sentence added to the conversation when the recovery
  *  pass found call syntax in the prose that it will not run (textToolCalls'
@@ -1637,6 +1646,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return copy;
         });
       };
+      // Streamed tokens repaint the chat at most every 50 ms. One repaint per
+      // token re-rendered the whole conversation dozens of times a second on
+      // the main thread, which is also where the mic, the barge-in check and
+      // the voice's timers run. Every other update still paints at once.
+      let paintTimer: ReturnType<typeof setTimeout> | null = null;
+      const updateAssistantSoon = () => {
+        if (paintTimer) return;
+        paintTimer = setTimeout(() => { paintTimer = null; updateAssistant(); }, 50);
+      };
 
       // `model` and the whole tool roster were resolved above the prompt build
       // — see the ordering note there. These two pre-flight gates stay HERE,
@@ -1983,13 +2001,34 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // true sentence written by the app.
         const turnStartedAt = Date.now();
         let claimFix: { place: ClaimPlace; others: ClaimPlace[]; tool: string; force: boolean; eventsBefore: number } | null = null;
-        const falseClaims = () => unbackedClaims(assistantText, {
+        const claimsIn = (text: string) => unbackedClaims(text, {
           userText: trimmed,
           events: assistantEvents,
-          autoFiled: extractCodeBlocks(assistantText).length > 0,
+          autoFiled: extractCodeBlocks(text).length > 0,
           programAsked: programsLinked() && offeredNames.has("phone_program") && asksForProgram(trimmed),
           hasOlderFiles: workspaceStore.getAll().some((i) => i.createdAt < turnStartedAt && (i.userId == null || i.userId === userIdRef.current)),
         });
+        const falseClaims = () => claimsIn(assistantText);
+        // Hands-free speaks finished sentences as they stream (onSpeakable).
+        // `spokenUpTo` is how much of assistantText has been handed over;
+        // `speakHeld` stops the hand-over for the rest of the turn.
+        let spokenUpTo = 0;
+        let speakHeld = false;
+        const offerSpeakable = () => {
+          if (!opts?.onSpeakable || speakHeld || claimFix) return;
+          const cut = lastSentenceEnd(assistantText);
+          if (cut <= spokenUpTo) return;
+          const soFar = assistantText.slice(0, cut);
+          // Anything the app may still rewrite is not said early: a claim
+          // that claimCheck will correct, or a tool call written as text
+          // (and, to be safe, anything that looks like markup or code).
+          if (claimsIn(soFar).length > 0 || hasUnclosedCallOpener(assistantText) || /[<{}`]/.test(soFar)) {
+            speakHeld = true;
+            return;
+          }
+          spokenUpTo = cut;
+          try { opts.onSpeakable(soFar); } catch { /* the voice is a nicety */ }
+        };
         const notebookName = (id: string) => wikis.find((w) => w.id === id)?.name ?? null;
         let toollessMessages: any[] | null = null;
         const preLoopMessages = [...workingMessages];
@@ -2080,7 +2119,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             stampToolAccess();
             if (ev.type === "reasoning") {
               turnReasoning += ev.delta;
-              updateAssistant();
+              updateAssistantSoon();
             } else if (ev.type === "text") {
               // ALWAYS, before the cap gets a say. Everything below this line
               // is about what the USER sees; the recovery scan needs what the
@@ -2139,8 +2178,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     assistantText = assistantText.slice(0, capSegStart) + iterText;
                   }
                 }
-                updateAssistant();
+                updateAssistantSoon();
                 try { opts?.onDelta?.(assistantText); } catch {}
+                offerSpeakable();
               }
             } else if (ev.type === "tool_call_delta") {
               const idx = ev.index;

@@ -32,15 +32,22 @@ const KEYS: Record<keyof VoicePrefs, string> = {
   companyModel: "hands_free_company_model",
 };
 
+/** Always these, whatever was saved: see read(). */
+const FIXED = { patience: "quick" as Patience, bargeIn: true };
+
 const stored = (k: keyof VoicePrefs): string | null => {
   try { return localStorage.getItem(KEYS[k]); } catch { return null; }
 };
 
 function read(): VoicePrefs {
-  const p = stored("patience");
   return {
-    patience: p === "quick" || p === "patient" ? p : "normal",
-    bargeIn: stored("bargeIn") === "true",
+    // NOT SETTINGS ANY MORE: natural turn-taking and interrupting are how
+    // hands-free works, the way a voice assistant works, not options. Quick
+    // pauses are safe because the mic stays open after a send (useHandsFree
+    // CARRY_ON_MS) and the wait grows for someone who keeps carrying on.
+    // Choices saved before are left in storage and not read.
+    patience: FIXED.patience,
+    bargeIn: FIXED.bargeIn,
     pocket: stored("pocket") !== "false",
     sendSound: stored("sendSound") !== "false",
     company: stored("company") !== "false",
@@ -61,6 +68,7 @@ function publish(next: VoicePrefs): void {
 export const voicePrefs = {
   get: (): VoicePrefs => prefs,
   set<K extends keyof VoicePrefs>(key: K, value: VoicePrefs[K]): void {
+    if (key === "patience" || key === "bargeIn") return; // not choices: see read()
     // Memory first: with storage full or blocked the choice still counts now.
     publish({ ...prefs, [key]: value });
     try { localStorage.setItem(KEYS[key], String(value)); } catch { /* this session only */ }

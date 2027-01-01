@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { SpeakEndReason } from "@/hooks/useReadAloud";
+import type { SpeakEndReason, SpeechStream } from "@/hooks/useReadAloud";
 import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { holdReloads } from "@/lib/lazyFresh";
 import { isNativeShell, nativeHandsFree, onNative, wakePhraseEnabled } from "@/lib/nativeShell";
@@ -59,11 +59,14 @@ import { playSound, warmSounds } from "@/lib/sounds";
 // (the change_modes chat tool): the mic stays closed once its goodbye has
 // finished playing.
 //
-// OPTIONAL BARGE-IN (toggle): a Silero VAD (lazy-loaded from CDN) listens
-// during playback. On suspected speech it PAUSES the TTS in place and opens
-// the mic to VERIFY: a real utterance commits the interruption and becomes
-// the next turn; silence or a cough RESUMES playback from the pause point
-// (detect → verify → recover, per the barge-in literature — never restart).
+// BARGE-IN (always on in a browser): a Silero VAD (lazy-loaded from CDN)
+// listens during playback. On suspected speech the voice FADES DOWN over a
+// quarter of a second, the way a person trails off when talked over, then
+// pauses in place and the mic opens to VERIFY: a real utterance commits the
+// interruption and becomes the next turn; silence or a cough RESUMES playback
+// from the pause point and fades back up (detect → verify → recover, per the
+// barge-in literature — never restart). Where the voice can't fade (the
+// browser's own voice) it pauses at once.
 // The VAD mic stream requests Chrome 141's echoCancellationMode "all" so the
 // assistant's own speaker output stops self-triggering it.
 //
@@ -91,7 +94,7 @@ interface UseHandsFreeOpts {
   /** Send a user utterance to the model; resolves with the assistant reply.
    *  `ctl.endSession()` ends hands-free once that reply has been spoken —
    *  how the model honours "that's all, stop listening". */
-  onUtterance: (text: string, ctl: { endSession: () => void }) => Promise<string>;
+  onUtterance: (text: string, ctl: { endSession: () => void; onSpeakable?: (soFar: string) => void }) => Promise<string>;
   /** Obey a command on the spot ("switch to the chat tab"). Returns what to
    *  say ("" for nothing), or null when it is a message for the model.
    *  `isCommand` is the same test without doing anything. */
@@ -105,6 +108,9 @@ interface UseHandsFreeOpts {
   onLeftover?: (text: string) => void;
   /** Speak the reply; onDone settles exactly once on every terminal path. */
   speak: (text: string, opts?: { passing?: boolean; onDone?: (r: { reason: SpeakEndReason }) => void }) => void;
+  /** Speak a reply while it is still streaming in (useReadAloud.speakStream).
+   *  Without it, the reply is spoken once it is whole, as before. */
+  speakStream?: (opts?: { onDone?: (r: { reason: SpeakEndReason }) => void }) => SpeechStream;
   /** Someone to talk while a turn is worked out (lib/companion.ts). Null: off. */
   company?: (asked: string) => Companion | null;
   /** True while a model is really working on a spoken turn. */
@@ -119,6 +125,9 @@ interface UseHandsFreeOpts {
   pauseSpeaking?: () => void;
   /** Resume playback paused by pauseSpeaking. */
   resumeSpeaking?: () => void;
+  /** Fade the voice to a level (0..1) over some ms, still playing. False
+   *  where it can't fade (then barge-in pauses at once, as before). */
+  duckSpeaking?: (level: number, ms: number) => boolean;
   /** True while any app audio could be audible — gates the mic. */
   isAudioActive?: () => boolean;
   /** Enable interrupting the assistant mid-sentence (needs VAD). */
@@ -135,6 +144,9 @@ const CARRY_ON_MS = 4000;         // after a send, how long the mic stays open f
 const LEARN_STEP = 1.3;           // carried on after a send: wait this much longer from now on…
 const LEARN_MAX = 2;              // …up to this
 const VERIFY_GIVE_UP_MS = 4000;   // barge-in: no words by now = a cough, carry on talking
+const DUCK_LEVEL = 0.2;           // barge-in: the voice fades to this under someone's first words…
+const DUCK_MS = 250;              // …over this long, then holds while it checks they are really talking
+const UNDUCK_MS = 350;            // a cough after all: back up to full, this gently
 const RELOAD_AFTER_MS = 15_000;   // let the goodbye finish before a waiting reload
 const TALKING_MAX_MS = 10_000;    // a reply waits this long at most for someone still talking
 const HELD_MAX_MS = 5 * 60_000;   // half a sentence kept longer than this is no longer being said
@@ -149,7 +161,11 @@ const COMPANY_FIRST_MS = 1600;
 const COMPANY_UNSURE_MS = 2200;    // most requests: what follows is still heard once the line is over
 const COMPANY_CALL_MS = 500;      // a turn taken back at once costs no extra call
 const COMPANY_GAPS_MS = [9000, 12_000, 16_000, 22_000, 30_000]; // quiet before each update: further apart, as too much chatter is worse than none
-const SILENCE_STOP_MS = 5 * 60_000; // hands-free ends itself after this much total quiet
+const SILENCE_STOP_MS = 5 * 60_000;
+// A reply that streams in fast is not spoken over a sentence that may still be
+// going on: a turn that doesn't read as finished gets this long, from the
+// send, for its speaker to carry on (the mic is still open for it).
+const STREAM_HOLD_MS = 1200; // hands-free ends itself after this much total quiet
 
 const UA = typeof navigator !== "undefined" ? navigator.userAgent : "";
 const IS_ANDROID_WEB = /android/i.test(UA) && !isNativeShell;
@@ -596,6 +612,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
       teardownRecognition();
     }
     setFsm("thinking");
+    const sentAt = Date.now();
     const mineNow = () => activeRef.current && gen === generationRef.current && turn === turnRef.current;
     const company = given || optsRef.current.isCommand?.(text) ? null : optsRef.current.company?.(text) ?? null;
     const co = company ? { line: null as Promise<void> | null, aside: null as Promise<void> | null, over: false, hear: (_: string) => {} } : null;
@@ -711,87 +728,149 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     // Set by the model (change_modes) during this turn: close the session
     // AFTER the reply has played, so its goodbye is heard and never cut off.
     let endRequested = false;
+    /** Say the reply: `begin` starts the TTS session and hands it the one
+     *  onDone that ends "speaking". Barge-in is armed around it. */
+    const speakTurn = (begin: (onDone: (r: { reason: SpeakEndReason }) => void) => void): Promise<void> => {
+      setFsm("speaking");
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        let armTimer: number | null = null;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (armTimer) window.clearTimeout(armTimer);
+          bargeCallbackRef.current = null;
+          resolve();
+        };
+        // Barge-in: detect (VAD) → verify (pause + listen) → recover
+        // (resume on false alarm) or commit (stop + treat as next turn).
+        const armBarge = () => {
+          if (settled) return;
+          bargeCallbackRef.current = () => {
+            if (settled || verifyingRef.current) return;
+            bargeCallbackRef.current = null; // one verification at a time
+            const o = optsRef.current;
+            if (!o.pauseSpeaking || !o.resumeSpeaking) {
+              // No pause support — legacy hard interrupt.
+              o.stopSpeaking(); // settles the session → finish()
+              return;
+            }
+            verifyingRef.current = true;
+            const verify = () => {
+            if (settled) { verifyingRef.current = false; return; }
+            if (!o.pauseSpeaking || !o.resumeSpeaking) { verifyingRef.current = false; return; }
+            o.pauseSpeaking();
+            setFsm("listening");
+            const opened = openRecognizerRef.current((verifiedText) => {
+              verifyingRef.current = false;
+              if (settled) {
+                // The paused session ended externally mid-verification
+                // (another speaker button, Read Aloud off). Don't discard
+                // what the user dictated — commit it as the next turn.
+                if (verifiedText && activeRef.current) {
+                  void Promise.resolve().then(() => { if (activeRef.current) handleUtteranceRef.current(verifiedText); });
+                }
+                return;
+              }
+              if (!activeRef.current) return; // stopAll already resumed audio
+              if (verifiedText) {
+                pendingBargeText = verifiedText;
+                optsRef.current.stopSpeaking(); // settles → finish()
+              } else {
+                // False alarm (cough / noise) — resume from the pause
+                // point, never restart, and re-arm for real interruptions.
+                setFsm("speaking");
+                optsRef.current.resumeSpeaking?.();
+                optsRef.current.duckSpeaking?.(1, UNDUCK_MS);
+                armTimer = window.setTimeout(armBarge, 400);
+              }
+            }, VERIFY_GIVE_UP_MS);
+            if (!opened) {
+              verifyingRef.current = false;
+              setFsm("speaking");
+              o.resumeSpeaking();
+              o.duckSpeaking?.(1, UNDUCK_MS);
+              armTimer = window.setTimeout(armBarge, 400);
+            }
+            };
+            // Soft, not sudden: fade under their first words, then check.
+            if (o.duckSpeaking?.(DUCK_LEVEL, DUCK_MS)) armTimer = window.setTimeout(verify, DUCK_MS);
+            else verify();
+          };
+        };
+        if (bargeInRef.current && vadRef.current) {
+          // Grace period so the assistant's opening words can't self-trigger.
+          armTimer = window.setTimeout(armBarge, BARGE_GRACE_MS);
+        }
+        // The ONLY exit from "speaking": the TTS session settles. Real
+        // playout events + useReadAloud's stall watchdog guarantee this
+        // fires exactly once — ended, stopped, superseded, or error.
+        begin(({ reason }) => { optsRef.current.onHeard?.(reason === "ended" ? 1 : -1); finish(); });
+      });
+    };
+    // SPEAKING WHILE IT IS WRITTEN: the reply's first finished sentence starts
+    // the voice while the model is still writing the rest (and while a tool
+    // round runs), the way a streaming voice assistant does. Waiting for the
+    // whole reply used to add its full generation time to every turn.
+    let stream: SpeechStream | null = null;
+    let streamSaid: Promise<void> | null = null;
+    /** Resolves true once the stream is speaking, false if the turn is over. */
+    let streamStart: Promise<boolean> | null = null;
+    let streamed = "";
+    /** The declared type, not what the compiler narrowed it to: both are set
+     *  inside callbacks. */
+    const streaming = (): Promise<boolean> | null => streamStart;
+    const spoken = (): Promise<void> | null => streamSaid;
+    const live = (): SpeechStream | null => stream;
+    const onSpeakable = optsRef.current.speakStream && !given
+      ? (soFar: string) => {
+          streamed = soFar;
+          if (stream) { stream.push(soFar); return; }
+          if (streamStart) return; // starting: it pushes the latest itself
+          streamStart = (async () => {
+            const hold = guessTurn(text) === "done" ? 0 : sentAt + STREAM_HOLD_MS - Date.now();
+            if (hold > 0) await new Promise((r) => window.setTimeout(r, hold));
+            if (!mineNow() || !(await quietMic()) || !mineNow()) return false;
+            const speakStream = optsRef.current.speakStream;
+            if (!speakStream) return false;
+            streamSaid = speakTurn((onDone) => {
+              stream = speakStream({ onDone });
+              stream.push(streamed);
+            });
+            return true;
+          })();
+        }
+      : undefined;
     try {
       const said = given ? null : optsRef.current.localCommand?.(text) ?? null;
       const reply = given ? await given : said !== null
         ? said
-        : await optsRef.current.onUtterance(text, { endSession: () => { endRequested = true; } });
-      // activeRef alone is not enough: hands-free may have been toggled OFF
-      // and ON again while the model was thinking — activeRef is true again,
-      // but this turn belongs to the dead session and must not speak its
-      // stale reply over the new session's open mic.
-      if (!(await quietMic())) return;
-      if (reply && reply.trim()) {
-        setFsm("speaking");
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          let armTimer: number | null = null;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            if (armTimer) window.clearTimeout(armTimer);
-            bargeCallbackRef.current = null;
-            resolve();
-          };
-          // Barge-in: detect (VAD) → verify (pause + listen) → recover
-          // (resume on false alarm) or commit (stop + treat as next turn).
-          const armBarge = () => {
-            if (settled) return;
-            bargeCallbackRef.current = () => {
-              if (settled || verifyingRef.current) return;
-              bargeCallbackRef.current = null; // one verification at a time
-              const o = optsRef.current;
-              if (!o.pauseSpeaking || !o.resumeSpeaking) {
-                // No pause support — legacy hard interrupt.
-                o.stopSpeaking(); // settles the session → finish()
-                return;
-              }
-              verifyingRef.current = true;
-              o.pauseSpeaking();
-              setFsm("listening");
-              const opened = openRecognizerRef.current((verifiedText) => {
-                verifyingRef.current = false;
-                if (settled) {
-                  // The paused session ended externally mid-verification
-                  // (another speaker button, Read Aloud off). Don't discard
-                  // what the user dictated — commit it as the next turn.
-                  if (verifiedText && activeRef.current) {
-                    void Promise.resolve().then(() => { if (activeRef.current) handleUtteranceRef.current(verifiedText); });
-                  }
-                  return;
-                }
-                if (!activeRef.current) return; // stopAll already resumed audio
-                if (verifiedText) {
-                  pendingBargeText = verifiedText;
-                  optsRef.current.stopSpeaking(); // settles → finish()
-                } else {
-                  // False alarm (cough / noise) — resume from the pause
-                  // point, never restart, and re-arm for real interruptions.
-                  setFsm("speaking");
-                  optsRef.current.resumeSpeaking?.();
-                  armTimer = window.setTimeout(armBarge, 400);
-                }
-              }, VERIFY_GIVE_UP_MS);
-              if (!opened) {
-                verifyingRef.current = false;
-                setFsm("speaking");
-                o.resumeSpeaking();
-                armTimer = window.setTimeout(armBarge, 400);
-              }
-            };
-          };
-          if (bargeInRef.current && vadRef.current) {
-            // Grace period so the assistant's opening words can't self-trigger.
-            armTimer = window.setTimeout(armBarge, BARGE_GRACE_MS);
-          }
-          // The ONLY exit from "speaking": the TTS session settles. Real
-          // playout events + useReadAloud's stall watchdog guarantee this
-          // fires exactly once — ended, stopped, superseded, or error.
-          optsRef.current.speak(reply, { onDone: ({ reason }) => { optsRef.current.onHeard?.(reason === "ended" ? 1 : -1); finish(); } });
-        });
+        : await optsRef.current.onUtterance(text, { endSession: () => { endRequested = true; }, onSpeakable });
+      const started = streaming();
+      if (started) {
+        // Already speaking (or the turn ended before it could): finish from
+        // the reply as it ended up, then wait for the last sentence.
+        if (!(await started)) return;
+        live()?.end(reply || "");
+        await spoken();
+      } else {
+        // activeRef alone is not enough: hands-free may have been toggled OFF
+        // and ON again while the model was thinking — activeRef is true again,
+        // but this turn belongs to the dead session and must not speak its
+        // stale reply over the new session's open mic.
+        if (!(await quietMic())) return;
+        if (reply && reply.trim()) {
+          await speakTurn((onDone) => optsRef.current.speak(reply, { onDone }));
+        }
       }
     } catch (e) {
       voiceLog("the turn failed", e instanceof Error ? e.name : "error");
+      // What was already being said is finished first (what it had is true).
+      const started = streaming();
+      if (started && (await started)) {
+        live()?.end();
+        await spoken();
+      }
       // sendMessage's toast covers sighted use, but in hands-free the user may
       // not be looking at the screen — a swallowed failure here was pure
       // silence (mic reopens, nothing acknowledges the lost turn). Speak a
@@ -814,6 +893,9 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         });
       }
     } finally {
+      // Never leave a streamed reply open: its session would count as audible
+      // forever and keep the mic shut.
+      live()?.end();
       // A stale generation owns nothing anymore — a newer session may be
       // live, so leave busyRef, the FSM, and scheduling entirely to it.
       // So does a turn that was taken back: its speaker is still talking.
@@ -869,7 +951,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     // the Read Aloud toggle still silence it on demand. Resume ONLY a pause
     // that barge-in verification itself created: a pause the user made via
     // the mini-player is theirs and must survive the toggle.
-    if (wasVerifying) optsRef.current.resumeSpeaking?.();
+    if (wasVerifying) { optsRef.current.resumeSpeaking?.(); optsRef.current.duckSpeaking?.(1, UNDUCK_MS); }
     setInterim("");
     setFsm("idle");
     setActive(false);
@@ -1022,6 +1104,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
           verifyingRef.current = false;
           setFsm("speaking");
           optsRef.current.resumeSpeaking?.();
+          optsRef.current.duckSpeaking?.(1, UNDUCK_MS);
         }
       } else {
         (async () => { try { wakeLockRef.current = await (navigator as any).wakeLock?.request("screen"); } catch { /* optional */ } })();

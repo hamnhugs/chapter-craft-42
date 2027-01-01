@@ -6,7 +6,7 @@ import { it, expect, vi, afterEach } from "vitest";
 const v = vi.hoisted(() => ({ synth: null as any, set: { inworldEnabled: true, inworldVoiceId: "Ashley", inworldModel: "m", inworldDelivery: "d", inworldDirection: "" } as any }));
 vi.mock("@/hooks/useChatSettings", () => ({ useChatSettings: () => v.set }));
 vi.mock("@/lib/inworldTts", () => ({ contextBefore: () => "", synthesizeSpeech: (...a: any[]) => v.synth(...a) }));
-vi.mock("@/lib/sprite/voiceTap", () => ({ attachVoiceTap: () => {}, noteWordBoundary: () => {}, resumeVoiceTap: () => {} }));
+vi.mock("@/lib/sprite/voiceTap", () => ({ attachVoiceTap: () => {}, noteWordBoundary: () => {}, resumeVoiceTap: () => {}, duckVoice: () => false }));
 import { useReadAloud, type ReadAloudController } from "@/hooks/useReadAloud";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
