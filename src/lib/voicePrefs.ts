@@ -17,6 +17,10 @@ export interface VoicePrefs {
   /** The app's sounds (lib/sounds.ts). Named after the first one, so that
    *  whoever had switched that off keeps the quiet. */
   sendSound: boolean;
+  /** Hands-free: a second, fast model talks while the answer is worked out. */
+  company: boolean;
+  /** Which one. "" = the background model. */
+  companyModel: string;
 }
 
 const KEYS: Record<keyof VoicePrefs, string> = {
@@ -24,6 +28,8 @@ const KEYS: Record<keyof VoicePrefs, string> = {
   bargeIn: "hands_free_barge_in",
   pocket: "hands_free_pocket_screen",
   sendSound: "send_sound",
+  company: "hands_free_company",
+  companyModel: "hands_free_company_model",
 };
 
 const stored = (k: keyof VoicePrefs): string | null => {
@@ -37,6 +43,8 @@ function read(): VoicePrefs {
     bargeIn: stored("bargeIn") === "true",
     pocket: stored("pocket") !== "false",
     sendSound: stored("sendSound") !== "false",
+    company: stored("company") !== "false",
+    companyModel: stored("companyModel") ?? "",
   };
 }
 

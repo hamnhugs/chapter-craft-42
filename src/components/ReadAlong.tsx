@@ -1,5 +1,7 @@
 import { holdAppAudio } from "@/lib/appAudio";
 import { chapterQuiz, questionsOn, setQuestionsOn } from "@/lib/chapterQuiz";
+import { HEARD_SHARE } from "@/lib/coverage/marks";
+import { coverage } from "@/lib/coverage/store";
 import { readOn, registerReader, theRoom } from "@/lib/readOn";
 import type { Chapter } from "@/types/library";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -441,6 +443,7 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     }
   }, [speakerColour]);
 
+  const wordsHeardRef = useRef({ bookId: "" as string | null, page: 0, words: new Set<number>(), done: false });
   // ── Credit (XP / combo / streak) ─────────────────────────────────────────
   const credit = useCallback((index: number) => {
     const last = lastCreditedRef.current;
@@ -448,6 +451,16 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     const n = index - last;
     // Only sequential listening earns: a jump (tap, skip) re-anchors silently.
     if (last < -1 || n <= 0 || n > 3) return;
+    // The page's own record: each word once, however often it is replayed.
+    const now = propsRef.current, spokenOf = wordsHeardRef.current;
+    if (spokenOf.page !== now.page || spokenOf.bookId !== now.bookId) wordsHeardRef.current = { bookId: now.bookId, page: now.page, words: new Set(), done: false };
+    const heard = wordsHeardRef.current;
+    for (let i = last + 1; i <= index; i++) heard.words.add(i);
+    const total = sourceRef.current?.words.length ?? 0;
+    if (!heard.done && now.mode === "pdf" && now.bookId && total > 0 && heard.words.size >= total * HEARD_SHARE) {
+      heard.done = true;
+      coverage.add(now.bookId, "heard", [[now.page, now.page]]);
+    }
     comboRef.current += n;
     const r = creditWords(statsRef.current, n, comboRef.current, localDay(new Date()));
     updateStats(r.stats);

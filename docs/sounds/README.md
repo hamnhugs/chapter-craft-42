@@ -67,6 +67,8 @@ paper noise, which is random, over at least 12 renderings each.
 
 - "Your turn" is left out in Chrome on Android, which beeps by itself.
 - A replaced recogniser makes no sound; only a real change of turn does.
+- With the second voice on (`docs/two-voices`) the first tick waits 5.5 s after
+  it has spoken, and the mic opening between its lines makes no sound.
 - Two sounds never overlap (shelves going by may); late ones are left out.
 - Playing one costs 1 to 3 ms with the processor slowed 4×.
 

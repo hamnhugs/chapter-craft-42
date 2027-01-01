@@ -6,7 +6,7 @@
  * already knows:
  *
  *   tier   how big the book is       (page count)
- *   level  how far you are into it   (the last page this device remembers)
+ *   level  how much of it you read   (lib/coverage: page by page)
  *   cost   how long it takes to read (page count at a steady pace)
  *
  * Pure and DOM-free; the reading position is passed in, as in bookProfile.
@@ -58,7 +58,8 @@ export interface CardLevel {
 }
 
 /**
- * Ten levels, one per tenth of the book. Being on page 1 is "opened", not
+ * Ten levels, one per tenth of the book. `lastPage` is a number of pages read
+ * where the record has one, and the last page seen where it has not. Being on page 1 is "opened", not
  * progress (the same rule bookProfile applies), so it stays at level 1 with
  * an empty meter.
  */
@@ -97,6 +98,8 @@ export interface CardEntry {
   book: BookDocument;
   tier: Tier;
   level: CardLevel;
+  /** The page it was left on. Not how much was read. */
+  place?: number;
   /** From the reading log; absent where a card is drawn without one. */
   activity?: BookActivity;
   use?: BookUse;
@@ -104,9 +107,9 @@ export interface CardEntry {
 
 /** `lastPage` is what this device remembers; the log may know of a page
  *  reached on another one. */
-export function toCard(book: BookDocument, lastPage: number, log?: { activity: BookActivity; since: number }): CardEntry {
+export function toCard(book: BookDocument, lastPage: number, log?: { activity: BookActivity; since: number; pagesRead?: number }): CardEntry {
   const page = lastPage > 1 ? lastPage : Math.max(lastPage, log?.activity.lastPage ?? 0);
-  const card: CardEntry = { book, tier: tierOf(book.pageCount), level: levelOf(book.pageCount, page) };
+  const card: CardEntry = { book, tier: tierOf(book.pageCount), level: levelOf(book.pageCount, log?.pagesRead ?? page), place: page };
   if (!log) return card;
   return { ...card, activity: log.activity, use: bookUse(log.activity, { addedAt: book.addedAt, since: log.since, lastPage: page }) };
 }
@@ -131,7 +134,7 @@ export function sortCards(cards: CardEntry[], by: CardSort): CardEntry[] {
 /** Books being read right now: started, not finished, furthest-along first. */
 export function readingNow(cards: CardEntry[], limit = 8): CardEntry[] {
   return cards
-    .filter((c) => c.level.pct > 0 && !c.level.maxed)
-    .sort((a, b) => b.level.pct - a.level.pct)
+    .filter((c) => (c.level.pct > 0 || (c.place ?? 0) > 1) && !c.level.maxed)
+    .sort((a, b) => b.level.pct - a.level.pct || (b.place ?? 0) - (a.place ?? 0))
     .slice(0, limit);
 }

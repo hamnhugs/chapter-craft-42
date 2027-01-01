@@ -1,4 +1,5 @@
 import { readingLog } from "@/lib/readingLog";
+import { coverage } from "@/lib/coverage/store";
 import { cameraTrip, paperSession } from "@/lib/paperSession";
 import { recallTab, rememberTab } from "@/lib/tabMemory";
 import { RESUMABLE_MIN_BYTES, uploadResumable } from "@/lib/resumableUpload";
@@ -963,11 +964,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!user) return;
     readingLog.init(user.id);
+    coverage.init(user.id);
     window.addEventListener("storage", readingLog.onStorage);
-    const back = () => { if (document.visibilityState === "visible") void readingLog.sync(); };
+    window.addEventListener("storage", coverage.onStorage);
+    const back = () => {
+      if (document.visibilityState === "visible") void readingLog.sync();
+      void coverage.sync(document.visibilityState === "hidden");
+    };
     document.addEventListener("visibilitychange", back);
     return () => {
       window.removeEventListener("storage", readingLog.onStorage);
+      window.removeEventListener("storage", coverage.onStorage);
       document.removeEventListener("visibilitychange", back);
     };
   }, [user]);
@@ -975,6 +982,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!user || books.length === 0) return;
     readingLog.setBooks(books.map((b) => b.id));
     void readingLog.sync();
+    coverage.setBooks(books.map((b) => b.id));
+    void coverage.sync();
   }, [user, books]);
 
   // Persist the active book so it survives reloads (per-user key).

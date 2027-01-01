@@ -134,6 +134,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Voice expressiveness", anchor: "voice-delivery", k: "tts steady expressive stable creative delivery" },
   { s: "voice", label: "Voice engine", anchor: "voice-engine", k: "tts model flash fast cheap inworld" },
   { s: "voice", label: "Hands-free speech speed", anchor: "hf-rate", k: "rate" },
+  { s: "voice", label: "Talk while it works", anchor: "hf-company", k: "hands-free second ai model companion waiting silence progress updates two voices" },
   { s: "voice", label: "When I pause", anchor: "patience", k: "hands-free wait silence breath cut off send too soon patience" },
   { s: "voice", label: "App updates", anchor: "app-update", k: "android app version update download apk install" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
@@ -433,7 +434,7 @@ const SettingsPanel: React.FC = () => {
   // localStorage-backed toggles shared with Chat (it re-reads them when shown).
   const [voiceQuickSearch, setVoiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
-  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen, sendSound } = useVoicePrefs();
+  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen, sendSound, company, companyModel } = useVoicePrefs();
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
   const [wakeBackground, setWakeBackground] = useState(() => wakeBackgroundEnabled());
   const wakeAnywhere = nativeInfo().background; // the installed app may be older
@@ -1306,6 +1307,22 @@ const SettingsPanel: React.FC = () => {
                     ]}
                   />
                 </Row>
+                <Row
+                  id="hf-company"
+                  label="Talk while it works"
+                  description="A second, faster AI keeps you company while the main one works out your answer."
+                  more="It tells you it heard you and what is happening, and listens meanwhile: say “never mind”, “I meant the other book”, or ask something else. It can't see your books, so it never answers for the main AI. It makes one or two small extra requests a message. With free models it uses ready-made lines instead."
+                >
+                  <Switch checked={company} onCheckedChange={(on) => voicePrefs.set("company", on)} aria-label="Talk while it works" />
+                </Row>
+                {company && (
+                  <Row id="hf-company-model" label="Its AI" description="Pick a small, fast one. It only says short lines.">
+                    <select value={companyModel} onChange={(e) => voicePrefs.set("companyModel", e.target.value)} className={selectCls} aria-label="Model that talks while the other works">
+                      <option value="">Automatic (low-cost)</option>
+                      <ModelOptions models={jobModels(companyModel)} />
+                    </select>
+                  </Row>
+                )}
                 <Row id="sounds" label="Sounds" description="Soft signals: your turn to talk, sent, still working, saved, and shelves opening and closing.">
                   <Switch
                     checked={sendSound}

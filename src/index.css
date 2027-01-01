@@ -3819,3 +3819,8 @@ html[data-ra-handsfree] [data-mobile-nav] {
 @media (hover: none) {
   :where(button:not(.underline), [role="button"]) { min-width: 24px; min-height: 24px; }
 }
+
+/* Pages talked about in Chat but not read (components/CoverageMap.tsx). */
+.cc-cover-talked {
+  background: repeating-linear-gradient(135deg, hsl(var(--accent)) 0 3px, transparent 3px 6px);
+}
