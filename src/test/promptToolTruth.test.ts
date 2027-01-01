@@ -505,10 +505,12 @@ describe("the additive contract: omitting offeredTools changes nothing", () => {
   // Re-captured 2026-12-29 (the screen): one gated line, inside the Android app
   // 4.5+ only, says Chat can hand a task in another app to `phone_screen` (+739).
   // And 2026-12-29: phone_screen opens the app itself; no buttons read out.
+  // Re-captured 2027-01-01 (coverage): one gated line says what was read, heard
+  // or talked about is recorded, and that `book_coverage` puts it right (+234).
   // Re-captured 2027-01-01 (living bubbles): one line says the app stages the
   // words after they are written, so no markup and no "I can't style text".
-  const BASELINE_LENGTH = 31296;
-  const BASELINE_DIGEST = "e0c9bfbe";
+  const BASELINE_LENGTH = 31530;
+  const BASELINE_DIGEST = "cbf52724";
   const fnv1a = (s: string) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) {

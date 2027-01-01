@@ -246,6 +246,12 @@ export class ReadingLog {
     return Math.max(this.data?.keeps[bookId]?.until ?? 0, this.remoteKeeps.get(bookId) ?? 0);
   }
 
+  /** This device's name in the account's per-device rows. */
+  device(): string {
+    if (!this.data) this.init(this.userId);
+    return this.data!.device;
+  }
+
   /** When counting began here; time before this is unknown, not zero. */
   since(): number {
     return this.data?.since ?? Date.now();

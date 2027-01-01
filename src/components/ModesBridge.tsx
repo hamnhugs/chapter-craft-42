@@ -47,6 +47,7 @@ const ModesBridge: React.FC = () => {
         when_i_pause: l.prefs.patience,
         interrupt_by_talking: l.prefs.bargeIn && !isNativeShell,
         pocket_screen: l.prefs.pocket,
+        talk_while_working: l.prefs.company,
         hands_free_speed: l.settings.handsFreeTtsRate,
         reading_speed: l.settings.ttsRate,
         reply_sentences: l.settings.maxReplySentences,
@@ -73,6 +74,7 @@ const ModesBridge: React.FC = () => {
           else voicePrefs.set("bargeIn", c.interrupt_by_talking);
         }
         if (c.pocket_screen !== undefined) voicePrefs.set("pocket", c.pocket_screen);
+        if (c.talk_while_working !== undefined) voicePrefs.set("company", c.talk_while_working);
         if (c.hands_free_speed) s.setHandsFreeTtsRate(c.hands_free_speed);
         if (c.reading_speed) s.setTtsRate(c.reading_speed);
         if (c.reply_sentences !== undefined) s.setMaxReplySentences(c.reply_sentences);

@@ -68,12 +68,16 @@ Measured headless, no graphics card, development React, processor slowed 4×
 
 | | 95% of frames under | longest |
 | --- | --- | --- |
-| swipe past 8, 18 books | 33 ms | 50 ms |
-| open a shelf, 18 books | 17 ms | 17 ms |
-| swipe past 8, 600 books on 40 shelves | 50 ms | 117 ms |
-| open a shelf, 600 books on 40 shelves | 50 ms | 267 ms |
+| swipe past 8, 18 books | 50 ms | 117 ms |
+| open a shelf, 18 books | 33 ms | 83 ms |
+| swipe past 8, 600 books on 40 shelves | 100 ms | 283 ms |
+| open All books, 600 books | 33 ms | 733 ms |
 
-Not slowed down, 600 books: swipe 33 ms / 50 ms, open 33 ms / 33 ms (before rules 2 to 4).
+Not slowed down, 600 books: swipe 17 ms / 50 ms, open 50 ms / 67 ms.
+
+Taken on a busy computer, so the swipe numbers vary a lot from run to run (33 to
+117 ms). An earlier version of this table said 17 ms for opening a shelf: the
+script had landed on the empty "New shelf" place and opened no books.
 
 ## Checking it
 

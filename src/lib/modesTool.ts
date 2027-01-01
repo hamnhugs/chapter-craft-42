@@ -24,6 +24,7 @@ export interface ModeState {
   when_i_pause: Patience;
   interrupt_by_talking: boolean;
   pocket_screen: boolean;
+  talk_while_working: boolean;
   hands_free_speed: number;
   reading_speed: number;
   reply_sentences: number;
@@ -68,6 +69,7 @@ export const MODES_TOOL_DEFINITIONS = [
           when_i_pause: { type: "string", enum: ["quick", "normal", "patient"], description: "Hands-free: how long a silence lasts before the message is sent." },
           interrupt_by_talking: onOff("Hands-free: talking over a reply stops it."),
           pocket_screen: onOff("Hands-free on a phone: dim the screen when left alone."),
+          talk_while_working: onOff("Hands-free: say what is going on while a longer answer is being worked out, and listen meanwhile."),
           hands_free_speed: { type: "number", description: "Speech speed in hands-free, 0.5 to 2. 1 is normal; a step up or down is 0.15." },
           reading_speed: { type: "number", description: "Speech speed of read aloud outside hands-free, 0.5 to 2." },
           reply_sentences: { type: "integer", description: "Longest reply, in sentences, for every reply from now on: 1 to 12, or 0 for no limit." },
@@ -81,7 +83,7 @@ export const MODES_TOOL_DEFINITIONS = [
 
 const LABEL: Record<keyof ModeState, string> = {
   hands_free: "Hands-free", read_aloud: "Read aloud", deep_research: "Deep Research", off_the_record: "Off the record",
-  when_i_pause: "When I pause", interrupt_by_talking: "Interrupt by talking", pocket_screen: "Pocket screen",
+  when_i_pause: "When I pause", interrupt_by_talking: "Interrupt by talking", pocket_screen: "Pocket screen", talk_while_working: "Talking while it works",
   hands_free_speed: "Hands-free speed", reading_speed: "Reading speed", reply_sentences: "Reply length", theme: "Theme", expression: "Living bubbles",
 };
 const shown = (k: keyof ModeState, v: ModeState[keyof ModeState]): string =>

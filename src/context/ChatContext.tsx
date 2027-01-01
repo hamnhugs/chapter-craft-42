@@ -12,9 +12,13 @@ import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
 import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
 import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
-import { playSendSound } from "@/lib/sendSound";
+import { playSound } from "@/lib/sounds";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
+import { coverage } from "@/lib/coverage/store";
+import { servedBy, talkedPages, type Served, type Talked } from "@/lib/coverage/talked";
+import { coverageNote } from "@/lib/coverage/tell";
+import { turnProgress } from "@/lib/turnProgress";
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { acceptsForcedTool, honestLine, saveNowNote, settleReply, toolForClaim, unbackedClaims, withoutClaims, type ClaimPlace } from "@/lib/claimCheck";
 import { applySaveReport, fileArtifact, type SaveReport } from "@/lib/workspaceSave";
@@ -28,7 +32,7 @@ import { useChatSettings } from "@/hooks/useChatSettings";
 import { usePlan } from "@/hooks/usePlan";
 import { computeLockedWikiIds } from "@/lib/neuronAccess";
 import { usePromptPresets } from "@/hooks/usePromptPresets";
-import { buildChatSystemPrompt, buildFenceNonce, fenced, loadedFocusLabel, sanitizeBlock, type LoadedFocus, type UsedMemory } from "@/lib/buildChatSystemPrompt";
+import { buildChatSystemPrompt, buildFenceNonce, fenced, loadedFocusLabel, sanitizeBlock, sanitizeInline, type LoadedFocus, type UsedMemory } from "@/lib/buildChatSystemPrompt";
 import { lensVerdict, type MemoryImageCandidate } from "@/lib/memoryLens";
 import { findSentenceCapIndex, truncateAtSentenceCap } from "@/lib/sentenceCap";
 import { isReflexEnabled } from "@/lib/reflex";
@@ -79,6 +83,9 @@ import { attachTurnContext, isModelVisibleMessage, resolveUtilityModel, toolTrac
 import { namespacedNvidiaId, nvidiaModelInfo, nvidiaNoThinkingBody, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { namespacedGeminiId, GEMINI_STARTER_MODEL } from "@/lib/geminiCatalog";
 import { openAppView, type AppViewTarget } from "@/lib/appNav";
+
+/** Tools that put something where it will still be tomorrow. */
+const KEEPS = new Set(["create_memory_entry", "update_memory_entry", "create_wiki", "save_to_library", "save_image_to_memory", "save_file"]);
 
 /** Every registered tool name, in registration order — the input to the gate
  *  map, and the denominator for "how many did we offer this turn". */
@@ -216,6 +223,10 @@ interface SendOpts {
   /** Present only on hands-free turns: ends the hands-free session once this
    *  turn's reply has been spoken (the change_modes chat tool calls it). */
   endHandsFree?: () => void;
+  /** Hands-free: someone else has already told them it is being looked at. */
+  accompanied?: boolean;
+  /** Spoken turns: the pages the reply drew on. They count once it was heard. */
+  onTalked?: (pages: Talked[]) => void;
   /** Called on every streamed delta with the cumulative assistant text. */
   onDelta?: (fullText: string) => void;
   /** Skip the user's max-sentences cap for this send (Digest — explicitly
@@ -288,6 +299,11 @@ const HIGHLIGHTS_MAX_MS = 8000;
 const NOTES_MAX_MS = { voice: 30_000, typed: 60_000 };
 
 const ChatContext = createContext<ChatContextValue | null>(null);
+
+/** The second voice (lib/companion.ts) has already said that it is being looked
+ *  at, so a reply that opens the same way would say it twice. */
+const ACCOMPANIED_NOTE =
+  "[While you work, the app has already told them you heard them and what you are doing. Say nothing between tool calls. Start your reply with the answer itself: no greeting, no \"let me check\", no \"I looked it up\".]";
 
 const MAX_TOOL_ITERATIONS = TOOL_ROUNDS_PER_REPLY;
 
@@ -1122,7 +1138,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMessages((prev) => [...prev, userMsg]);
       persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
-      playSendSound();
+      playSound("sent");
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
       // moves on when the next message is sent.
@@ -1131,6 +1147,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const turnSignal = turnAbort.signal;
       const thisTurn: NonNullable<typeof turnRef.current> = { abort: turnAbort, userId: userMsg.id!, acted: false };
       turnRef.current = thisTurn;
+      turnProgress.begin(userMsg.id!, !!opts?.voiceMode);
       /** Cleared (here or elsewhere) or taken back: nothing more to add. */
       const clearedSince = () => takenBackRef.current.has(userMsg.id!);
 
@@ -1704,6 +1721,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return "";
       }
       let bookBlock: ReturnType<typeof buildBookContextBlock> = null;
+      /** Book text in front of the model this turn (lib/coverage/talked.ts). */
+      const served: Served[] = [];
       if (contextBooks.length > 0) {
         try {
           // Catalog mode needs no text: the spine (with gists) is already in
@@ -1732,6 +1751,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             mode: bookCtxMode,
             mapOnly,
           });
+          for (const b of hydrated) if (!mapOnly.has(b.id) && !(bookCtxMode === "catalog" && bookHasCatalog(b))) {
+            for (const c of b.chapters) if (c.textContent) served.push({ bookId: b.id, from: c.startPage, to: c.endPage, text: c.textContent });
+          }
         } catch (e) {
           if (turnSignal.aborted) {
             // The user stopped the send during hydration — withdraw the empty
@@ -1766,7 +1788,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // made every history token a cache miss on every request. Next turn
       // this message re-enters history WITHOUT that context, so the prefix
       // still matches up to the user's own words.
-      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}\n\n${clockNote()}`;
+      const coverNonce = buildFenceNonce();
+      const covered = coverageNote(contextBooks, (s) => sanitizeInline(s || "Untitled", coverNonce, 100));
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;
@@ -2098,6 +2122,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               } else {
                 iterText += ev.delta;
                 assistantText += ev.delta;
+                if (iterText.length > 80) turnProgress.writing(userMsg.id!);
                 // Sentence cap on this iteration's prose segment — check
                 // only at possible boundaries, never once tool deltas
                 // have started streaming.
@@ -2533,9 +2558,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               permissionsSnapshot: permissionsRef.current,
               programRunnerConfigured: programRunnerConfigured === true,
             };
+            turnProgress.doing(userMsg.id!, t.name!);
             const { result, event } = await executeChatTool(t.name!, t.args || "{}", toolDeps);
+            turnProgress.did(userMsg.id!, event.summary, event.ok);
+            served.push(...servedBy(t.name!, result, (id) => {
+              for (const b of getBooks()) { const c = b.chapters.find((x) => x.id === id); if (c) return { bookId: b.id, from: c.startPage, to: c.endPage }; }
+              return null;
+            }));
 
             assistantEvents.push(event);
+            // Several saved in one go are one sound.
+            if (event.ok && KEEPS.has(t.name!) && !roundCalls.some((c) => c.ok && KEEPS.has(c.name))) playSound("kept");
             roundCalls.push({ name: t.name!, ok: event.ok });
             const r = result as any;
             // Strip UI side-channel fields before the result goes to the model.
@@ -2891,6 +2924,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
 
+        // Which pages this reply talked about, for the books' own record.
+        if (assistantText && !placeholderReply && served.length > 0 && !clearedSince()) {
+          try {
+            const pages = talkedPages(assistantText, served);
+            if (opts?.onTalked) opts.onTalked(pages);
+            else for (const p of pages) coverage.add(p.bookId, "talked", [[p.page, p.page]]);
+          } catch { /* the reply stands without it */ }
+        }
+
         // What the caller SPEAKS (hands-free reads this return): the reply,
         // or — when the model acted without narrating — the last tool
         // event's own sentence, so the spoken channel never goes dark after
@@ -2961,6 +3003,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } finally {
         if (abortRef.current === turnAbort) setIsLoading(false);
         if (turnRef.current === thisTurn) turnRef.current = null;
+        turnProgress.end(userMsg.id!);
       }
     },
     // `messages` is deliberately ABSENT (read via messagesRef) — see the note

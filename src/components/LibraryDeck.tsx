@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { playSound } from "@/lib/sounds";
 import { bookProfile } from "@/lib/bookProfile";
 import { CardEntry, CardSort, MAX_LEVEL, readTimeLabel, readingNow, sortCards, toCard } from "@/lib/bookCard";
 import { ART_H, ART_W, coverArt } from "@/lib/coverArt";
@@ -20,7 +21,10 @@ import type { BookFolder } from "@/lib/bookFolders";
 import { BOOK_CONTEXT_MAX_BOOKS, bookContextStore, bookHasCatalog } from "@/lib/chatBooks";
 import { catalogJobs } from "@/lib/catalogJobs";
 import { useShelfMarks, type ShelfMark } from "@/lib/shelfMarks";
-import { useReadingLog } from "@/hooks/useReadingTimer";
+import { useCoverage, useReadingLog } from "@/hooks/useReadingTimer";
+import CoverageMap from "@/components/CoverageMap";
+import { coverage } from "@/lib/coverage/store";
+import { openPassage } from "@/lib/openPassage";
 import { NO_ACTIVITY, readingLog } from "@/lib/readingLog";
 import { spanOfDays, timeSpent, idleLabel, worthAsking } from "@/lib/bookUse";
 import LibraryTidy from "@/components/LibraryTidy";
@@ -117,6 +121,9 @@ export const CardArt: React.FC<{ book: BookDocument; className?: string }> = ({ 
     </svg>
   );
 };
+
+/** Pages really read. The odd blank page doesn't keep a finished book open. */
+const cardPages = (b: BookDocument) => { const c = coverage.of(b); return c.pct === 100 ? b.pageCount : c.pagesRead; };
 
 const LevelMeter: React.FC<{ card: CardEntry; className?: string }> = ({ card, className = "" }) => (
   <span className={`cc-meter ${className}`} data-full={card.level.maxed || undefined} aria-hidden>
@@ -393,7 +400,9 @@ const BookProfileDialog: React.FC<{
   handlers: DeckHandlers;
   onClose: () => void;
 }> = ({ card, shelves, softDelete, busy, handlers, onClose }) => {
-  const { toggleBookShelf, setBookCover, loadFocus } = useApp();
+  const app = useApp();
+  const { toggleBookShelf, setBookCover, loadFocus } = app;
+  const covered = useCoverage();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState("");
   const coverInput = useRef<HTMLInputElement>(null);
@@ -402,13 +411,15 @@ const BookProfileDialog: React.FC<{
   useEffect(() => { setRenaming(false); }, [book?.id]);
 
   const profile = useMemo(() => {
+    void covered; // a new number whenever the record changes
     if (!book) return null;
     return bookProfile({
       book,
       shelfNames: new Map(shelves.map((s) => [s.id, s.name])),
       lastPage: Math.max(loadLastPage(book.id), 0) > 1 ? loadLastPage(book.id) : card?.activity?.lastPage ?? 0,
+      readPct: coverage.of(book).pct,
     });
-  }, [book, shelves, card?.activity?.lastPage]);
+  }, [book, shelves, card?.activity?.lastPage, covered]);
 
   if (!card || !book || !profile) {
     return <Dialog open={false} onOpenChange={() => onClose()}><DialogContent /></Dialog>;
@@ -557,10 +568,12 @@ const BookProfileDialog: React.FC<{
               <LevelMeter card={card} className="mt-2 !h-3 block" />
               {!level.maxed && level.pagesToNext > 0 && (
                 <p className="mt-1.5 text-[11px] text-on-surface-variant">
-                  {level.pagesToNext} more page{level.pagesToNext === 1 ? "" : "s"} to level {level.level + 1}.
+                  Read {level.pagesToNext} more page{level.pagesToNext === 1 ? "" : "s"} to level {level.level + 1}.
                 </p>
               )}
             </div>
+
+            <CoverageMap key={book.id} book={book} place={profile.progress?.page ?? 0} onOpen={(page) => { onClose(); openPassage(app, book.id, page); }} />
 
             {card.activity && card.use && (
               <div className="rounded-xl bg-surface-container-high p-3">
@@ -738,10 +751,12 @@ const LibraryDeck: React.FC<{
   // Reading positions live in localStorage per book; read them once per list
   // rather than once per card per render.
   const log = useReadingLog();
+  const covered = useCoverage();
   const allCards = useMemo(() => {
+    void covered; // a new number whenever the record changes
     const since = readingLog.since();
-    return allBooks.map((b) => toCard(b, loadLastPage(b.id), { activity: log.get(b.id) ?? NO_ACTIVITY, since }));
-  }, [allBooks, log]);
+    return allBooks.map((b) => toCard(b, loadLastPage(b.id), { activity: log.get(b.id) ?? NO_ACTIVITY, since, pagesRead: cardPages(b) }));
+  }, [allBooks, log, covered]);
   const cardById = useMemo(() => new Map(allCards.map((c) => [c.book.id, c])), [allCards]);
   const cards = useMemo(
     () => books.map((b) => cardById.get(b.id) ?? toCard(b, loadLastPage(b.id))),
@@ -873,6 +888,7 @@ const LibraryDeck: React.FC<{
     setFlying(true);
   };
   const openDeck = (id: string) => {
+    playSound("shelf-open");
     const cab = galleryRef.current?.cabinet(id);
     if (cab && canFly()) {
       takeOff.current = { seats: seatsOf(cab), cabinet: cab.getBoundingClientRect(), mark: cab.querySelector(".cc-case-mark")?.getBoundingClientRect() };
@@ -881,7 +897,8 @@ const LibraryDeck: React.FC<{
     goTo(id, true);
   };
   const closeDeck = () => {
-    if (flight.current) { if (flight.current.opening) flight.current.reverse(); return; }
+    if (flight.current) { if (flight.current.opening) { playSound("shelf-close"); flight.current.reverse(); } return; }
+    playSound("shelf-close");
     const cab = galleryRef.current?.cabinet(deckId);
     if (!cab || !canFly()) { goTo(deckId, false); requestAnimationFrame(() => galleryRef.current?.focus(deckId)); return; }
     const from = new Map<HTMLElement, DOMRect>();
@@ -923,8 +940,8 @@ const LibraryDeck: React.FC<{
 
   // One stable set of card actions, so a memoised tile does not re-render
   // (and close its open menu) every time this component does.
-  const latest = useRef({ handlers, toggleBookShelf, loadFocus });
-  latest.current = { handlers, toggleBookShelf, loadFocus };
+  const latest = useRef({ handlers, toggleBookShelf, loadFocus, cardById });
+  latest.current = { handlers, toggleBookShelf, loadFocus, cardById };
   const actions = useMemo<CardActions>(() => ({
     onInfo: setOpenId,
     onShelves: setShelvesFor,
@@ -944,6 +961,7 @@ const LibraryDeck: React.FC<{
   const toggleOn = useCallback((id: string) => {
     if (!openShelf) return;
     tick();
+    if (!latest.current.cardById.get(id)?.book.folderIds.includes(openShelf.id)) playSound("kept");
     latest.current.toggleBookShelf(id, openShelf.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf"));
   }, [openShelf]);
 
@@ -974,6 +992,7 @@ const LibraryDeck: React.FC<{
     try {
       const made = await createShelf(name);
       startAdding.current = made.id;
+      playSound("shelf-open");
       goTo(made.id, true);
       return true;
     } catch (e) {
@@ -1418,7 +1437,7 @@ const LibraryDeck: React.FC<{
               const mark = marks.get(s.id), on = shelvesBook.folderIds.includes(s.id);
               return (
                 <li key={s.id}>
-                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
+                  <button type="button" className="cc-shelf-row" aria-pressed={on} onClick={() => { tick(); if (!on) playSound("kept"); toggleBookShelf(shelvesBook.id, s.id).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't change that shelf")); }}>
                     <span className="cc-deck-mark" style={mark ? { background: mark.color, color: mark.ink } : undefined} aria-hidden>
                       <span className="material-symbols-outlined">{mark?.glyph ?? "shelves"}</span>
                     </span>

@@ -1,4 +1,4 @@
-"""Does the app's speech detector take the send sound for talking?
+"""Does the app's speech detector take a sound for talking?
    python -I vad.py android/app/src/main/assets/voice/silero_vad.onnx send.wav… --speech spoken.wav
 Needs numpy and onnxruntime. The app calls it talking after 8 frames (0.25 s) over 0.5."""
 import sys, wave, numpy as np, onnxruntime as ort

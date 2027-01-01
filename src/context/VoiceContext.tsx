@@ -27,6 +27,13 @@ import { chapterAt, chapterQuiz } from "@/lib/chapterQuiz";
 import { recallStore } from "@/lib/recallStore";
 import { CONTINUE_READING_EVENT, lendRoom, parseReadOn, placeToContinue, readOn } from "@/lib/readOn";
 import { utilityAsk } from "@/lib/utilityAsk";
+import { makeCompanion } from "@/lib/companion";
+import { turnProgress } from "@/lib/turnProgress";
+import { resolveUtilityModel } from "@/lib/chatHistory";
+import { modelProvider } from "@/lib/providers/registry";
+import { bookContextStore, selectContextBooks } from "@/lib/chatBooks";
+import { coverage } from "@/lib/coverage/store";
+import type { Talked } from "@/lib/coverage/talked";
 import { lastReply, parseVoiceNav, READER_TURN_EVENT, scrollByVoice, TAB_SPOKEN, type VoiceNav, type VoiceTab } from "@/lib/voiceNav";
 
 /**
@@ -57,7 +64,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const app = useApp();
   const { activeTab, activeBookId, setActiveTab, books } = app;
   const { user } = useAuth();
-  const { sendMessage, takeBackTurn, messages, isLoading, injectDisplayMessage } = useChat();
+  const { sendMessage, takeBackTurn, abort, messages, isLoading, injectDisplayMessage } = useChat();
   const { voiceModel, handsFreeTtsRate, selectedModel, utilityModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
@@ -147,10 +154,43 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return did;
   };
 
+  /** The second voice's model: the one chosen for it, else the background
+   *  model. Null (fixed lines only) where that would spend the free questions
+   *  or a free model's few requests a minute. */
+  const companyAsk = () => {
+    const { company, companyModel } = voicePrefs.get();
+    const keys = { selectedModel, utilityModel: companyModel || utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4 };
+    const model = resolveUtilityModel(keys.utilityModel, selectedModel);
+    if (!company || !model) return null;
+    const scarce = ["starter", "nvidia"].includes(modelProvider(model)) || /:free$/i.test(model);
+    if (scarce && !companyModel) return null;
+    return (system: string, said: string, tokens: number, signal: AbortSignal) => utilityAsk(keys, system, said, tokens, signal);
+  };
+  /** Pages the reply drew on, until it has been heard. */
+  const talkedRef = useRef<Talked[]>([]);
+  const spokenPart = useRef(0);
+  if (readAloud.progress) spokenPart.current = readAloud.progress.index / Math.max(1, readAloud.progress.total);
+
   const handsFree = useHandsFree({
+    company: (asked) => (voicePrefs.get().company
+      ? makeCompanion(companyAsk(), asked, {
+        books: selectContextBooks(books ?? [], bookContextStore.get(), activeBookId).map((b) => b.title),
+        before: lastReply(messages)?.text ?? "",
+      })
+      : null),
+    working: () => !!turnProgress.get()?.voice,
+    cancelTurn: abort,
+    onHeard: (part) => {
+      const upTo = part < 0 ? spokenPart.current : part;
+      for (const t of talkedRef.current) if (t.at <= upTo) coverage.add(t.bookId, "talked", [[t.page, t.page]]);
+      talkedRef.current = [];
+    },
     // endSession lets Chat close hands-free when asked to (change_modes).
     // A plain phone command is done right here: no model, no wait, no cost.
-    onUtterance: async (text, ctl) => (await chapterQuiz.hear(text)) ?? (await quizMe(text)) ?? (await phoneNow(text))?.line ?? sendMessage(text, { voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession }),
+    onUtterance: async (text, ctl) => (await chapterQuiz.hear(text)) ?? (await quizMe(text)) ?? (await phoneNow(text))?.line ?? sendMessage(text, {
+      voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession,
+      accompanied: voicePrefs.get().company, onTalked: (pages) => { talkedRef.current = pages; },
+    }),
     takeBack: takeBackTurn,
     onLeftover: (text) => toast("Hands-free is off. This was not sent:", {
       description: `“${text}”`,
