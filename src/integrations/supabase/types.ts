@@ -2820,7 +2820,6 @@ export type Database = {
           updated_at: string
           user_id: string
           utility_model: string | null
-          vercel_api_key: string | null
           video_confirm_threshold: number | null
           video_default_aspect: string | null
           video_default_duration: number | null
@@ -2895,7 +2894,6 @@ export type Database = {
           updated_at?: string
           user_id: string
           utility_model?: string | null
-          vercel_api_key?: string | null
           video_confirm_threshold?: number | null
           video_default_aspect?: string | null
           video_default_duration?: number | null
@@ -2969,7 +2967,6 @@ export type Database = {
           updated_at?: string
           user_id?: string
           utility_model?: string | null
-          vercel_api_key?: string | null
           video_confirm_threshold?: number | null
           video_default_aspect?: string | null
           video_default_duration?: number | null
