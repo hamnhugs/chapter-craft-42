@@ -2,6 +2,8 @@
 // and turns to their page; "Read me this page" follows the voice word by word.
 // No AI and nothing sent: see pages.ts. Plain DOM, because the app isn't here.
 import { answer } from "./pages";
+import clips from "./clips.json";
+import { type Clip, keyOf, onPage, pageCalled, SAID, startsOf } from "./spoken";
 import { startWorm } from "./worm";
 
 interface Heard { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }
@@ -58,7 +60,7 @@ export function startDemo(): void {
   };
 
   hush = () => {
-    turn++; clearInterval(tick); speech?.cancel();
+    turn++; clearInterval(tick); speech?.cancel(); stopClip();
     front.querySelectorAll(".fd-now").forEach((w) => w.classList.remove("fd-now"));
     front.querySelectorAll(".fd-reading").forEach((w) => w.classList.remove("fd-reading"));
     hears.forEach((b) => label(b, false));
@@ -66,10 +68,59 @@ export function startDemo(): void {
     worm.mood("idle");
   };
 
-  /** Says the words; `on` gets each word's number. Resolves true when it got to the end. */
-  async function speak(words: string[], on: (i: number) => void): Promise<boolean> {
-    const mine = turn;
+  // The recordings. One player for all of them: a phone that let it play once,
+  // on a tap, lets it play again after a spoken question.
+  const player = new Audio();
+  player.preload = "auto";
+  let stopClip = () => {};
+  const clipFor = (words: string[]) => (clips as Record<string, Clip>)[keyOf(words.join(""))];
+  const allowSound = () => {
+    const any = Object.values(clips as Record<string, Clip>)[0];
+    if (!any || player.src) return;
+    player.muted = true; player.src = `./voice/${any.file}`;
+    player.play().then(() => { if (player.muted) player.pause(); }, () => {});
+  };
+  /** Plays a recording from one word on. The lit word is read off the player on
+   *  every frame, so a slow network or a stall can't pull the two apart.
+   *  Null: it would not play, so the device's own voice should say it. */
+  function play(clip: Clip, words: string[], from: number, on: (i: number) => void): Promise<boolean | null> {
+    const starts = startsOf(words, clip.at), mine = turn;
+    return new Promise((done) => {
+      let raf = 0, i = from - 1, heard = false;
+      const late = window.setTimeout(() => { if (!heard) { player.pause(); end(null); } }, 5000);
+      const end = (r: boolean | null) => { cancelAnimationFrame(raf); clearTimeout(late); player.onended = player.onerror = null; stopClip = () => {}; done(r); };
+      const frame = () => {
+        raf = requestAnimationFrame(frame);
+        if (player.paused || player.seeking || player.readyState < 2) return;
+        heard = true;
+        let n = Math.max(i, from); while (n + 1 < words.length && starts[n + 1] <= player.currentTime) n++;
+        if (n > i) { i = n; on(n); worm.word(words[n].length); }
+      };
+      stopClip = () => { player.pause(); end(false); };
+      player.onended = () => end(mine === turn);
+      player.onerror = () => end(heard ? false : null);
+      player.muted = false;
+      player.src = `./voice/${clip.file}${from ? `#t=${starts[from]}` : ""}`;
+      player.play().then(() => {}, () => { if (mine === turn && !heard) end(null); });
+      raf = requestAnimationFrame(frame);
+    });
+  }
+
+  /** Says the words from number `from` on; `on` gets each word's number.
+   *  Resolves true when it got to the end. */
+  async function speak(all: string[], on: (i: number) => void, from = 0): Promise<boolean> {
+    const mine = turn, clip = clipFor(all);
     worm.mood("speak");
+    if (clip) {
+      const got = await play(clip, all, from, on);
+      if (got !== null || mine !== turn) return !!got && mine === turn;
+    }
+    return speakHere(all.slice(from), (i) => on(from + i));
+  }
+
+  /** The device's own voice: for anything not recorded, or when sound won't load. */
+  async function speakHere(words: string[], on: (i: number) => void): Promise<boolean> {
+    const mine = turn;
     for (const c of chunksOf(words)) {
       const part = words.slice(c.from, c.to), text = part.join("");
       const starts: number[] = []; part.reduce((n, w) => { starts.push(n); return n + w.length; }, 0);
@@ -176,7 +227,7 @@ export function startDemo(): void {
     hi.textContent = `${title}, ${place}. ${left.get(id) ? "Right where you stopped." : "Reading on."}`;
     const text = v.querySelector<HTMLElement>("[data-passage]")!, spans = wordsOf(text), from = left.get(id) ?? 0, mine = turn;
     text.classList.add("fd-reading");
-    const ok = await speak(spans.slice(from).map((s) => s.textContent! + (/\s$/.test(s.textContent!) ? "" : " ")), (w) => { left.set(id, from + w); spans.forEach((s, k) => s.classList.toggle("fd-now", k === from + w)); });
+    const ok = await speak(spans.map((s) => s.textContent! + (/\s$/.test(s.textContent!) ? "" : " ")), (w) => { left.set(id, w); spans.forEach((s, k) => s.classList.toggle("fd-now", k === w)); }, from);
     if (!ok || mine !== turn) return;
     left.delete(id); hush();
     hi.textContent = "Where next? I’ll remember this page.";
@@ -190,14 +241,14 @@ export function startDemo(): void {
       const spans = wordsOf(text), end = spans.findIndex((s) => stop.test(s.textContent!));
       spans.forEach((s, i) => s.classList.toggle("fd-mark", i <= end));
     }
-    void bubble("Walden and Frankenstein. Thoreau finds it wholesome. The creature is miserable.", aloud);
+    void bubble(SAID.found, aloud);
   }
   function save(aloud: boolean) {
     toDesk();
-    if (!found) return void bubble("Nothing to save yet. Ask who disagrees about being alone.", aloud);
+    if (!found) return void bubble(SAID.nothing, aloud);
     slip.hidden = false;
     if (slip.getBoundingClientRect().bottom > innerHeight || stage!.offsetHeight > innerHeight) slip.scrollIntoView({ behavior: smooth(), block: "center" });
-    void bubble(aloud ? "Saved, with both places. You didn’t touch a book." : `Saved, with both places.${Listener ? " Now tap the microphone and try it out loud." : ""}`, aloud);
+    void bubble(aloud ? SAID.saved : `Saved, with both places.${Listener ? " Now tap the microphone and try it out loud." : ""}`, aloud);
   }
   vols.forEach((v) => v.querySelector("button")!.addEventListener("click", () => { byVoice = false; const on = v.hasAttribute("data-open") && !found; hush(); if (on) { open([]); hi.textContent = "Place kept. Where next?"; } else void readBook(v.dataset.book!); }));
 
@@ -211,11 +262,11 @@ export function startDemo(): void {
     if (r.do === "save") return save(aloud);
     if (r.do === "start") { byVoice = false; location.hash = "#/auth?new=1"; return; }
     if (r.do === "read") { byVoice = false; reply!.hidden = true; const n = Math.max(0, leaves.findIndex((l) => l.getBoundingClientRect().bottom > innerHeight * 0.4)); leaves[n].scrollIntoView({ behavior: smooth(), block: "start" }); return void readFrom(n >= leaves.length - 1 ? 0 : n); }
-    if (r.do === "page") { leaves[r.page - 1].scrollIntoView({ behavior: smooth(), block: "start" }); return tell(`Page ${r.page}. ${leaves[r.page - 1].querySelector("h2")?.textContent ?? ""}.`, aloud); }
+    if (r.do === "page") { leaves[r.page - 1].scrollIntoView({ behavior: smooth(), block: "start" }); return tell(pageCalled(r.page, leaves[r.page - 1].querySelector("h2")?.textContent ?? ""), aloud); }
     if (r.do === "line") {
       light(r.line);
       const page = $(r.line)?.closest(".fd-leaf")?.id.slice(1);
-      return tell(`${r.say} It’s on page ${page}.`, aloud);
+      return tell(onPage(r.say, page), aloud);
     }
     tell(r.say, aloud);
     if (r.do === "none" && !aloud) worm.mood("oops");
@@ -251,7 +302,7 @@ export function startDemo(): void {
     b.hidden = false;
     b.addEventListener("click", () => {
       if (ear) { const e = ear; byVoice = false; deaf(); e.abort(); worm.mood("idle"); return; }
-      byVoice = true; quietTurns = 0; listen();
+      byVoice = true; quietTurns = 0; allowSound(); listen();
     });
   });
 

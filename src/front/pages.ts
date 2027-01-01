@@ -22,7 +22,7 @@ export const LINES: Line[] = [
   { line: "w-kept", say: "Other readers can’t see them. We run the storage, so we could open it.", ask: /\b(who sees|sees?|privacy|private|safe|secure|security|stor(e|ed|age)|kept|keep my (books?|files?|stuff)|spy\w*|steal\w*|servers?|cloud|devices?)\b/g },
   { line: "w-hands", say: "Yes. It answers out loud, then listens again, so your hands stay free.", ask: /\b(handsfree|hands?|voice chat|talk\w*|speak\w*|listens?|listening|cook\w*|walk\w*|dishes|gym|microphone|mic|conversation|ask)\b/g },
   { line: "w-place", say: "Yes, in every book. Say which one, and it reads on from there.", ask: /\b(place|bookmarks?|left off|half (read|finished)|juggl\w*|resume|carry on|stop and)\b/g },
-  { line: "w-read", say: "It reads your books aloud in your device’s own voice, and lights up each word.", ask: /\b(reads?|reading|aloud|out loud|voices?|sound\w*|audio\w*|hear|narrat\w+|accent|listen to|what (is|does) (this|it|bookworm)|what's (this|it)|how does (it|this) work|what do you do|bookworm)\b/g },
+  { line: "w-read", say: "It reads your books aloud and lights up each word. Your device’s own voice is free, and a natural one needs an Inworld account.", ask: /\b(reads?|reading|aloud|out loud|voices?|sound\w*|audio\w*|hear|narrat\w+|accent|listen to|what (is|does) (this|it|bookworm)|what's (this|it)|how does (it|this) work|what do you do|bookworm)\b/g },
 ];
 
 export type Reply =

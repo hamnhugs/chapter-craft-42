@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { answer, LINES } from "@/front/pages";
 import { chunksOf, wordsOf } from "@/front/front";
+import clips from "@/front/clips.json";
+import { everythingSaid, keyOf, startsOf } from "@/front/spoken";
 import { socialApp } from "@/lib/socialApp";
 
 const html = readFileSync("src/front/front.html", "utf8");
@@ -44,6 +46,21 @@ describe("asking the front page", () => {
   });
   it("claims nothing the app can't do", () => {
     expect(dom.body.textContent).not.toMatch(/\bWord (file|doc)|any book|while you drive|unlimited|only you can|never touch|without touching|the (first|only) app|testimonial/i);
+  });
+});
+
+describe("the recordings", () => {
+  it("cover every line the page says, or there are none yet", () => {
+    const have = clips as Record<string, { file: string; at: number[] }>;
+    if (!Object.keys(have).length) return;
+    for (const t of everythingSaid(dom)) expect(have[keyOf(t)]?.file, `Run node docs/front-door/record.mjs: ${t.slice(0, 50)}`).toBeTruthy();
+    for (const c of Object.values(have)) expect(readFileSync(`public/voice/${c.file}`).length).toBeGreaterThan(1000);
+  });
+  it("finds each word's time however the page splits it", () => {
+    // "us," is one word to the voice and two to the page, where "us" is a link.
+    const at = [0, 0, 4, 500, 7, 900];
+    expect(startsOf(["from ", "us", ", ", "not"], at)).toEqual([0, 0.5, 0.5, 0.9]);
+    expect(keyOf("from us, not")).toBe(keyOf("from us , not"));
   });
 });
 
