@@ -1,0 +1,107 @@
+/* Living bubbles: docs/living-bubbles/README.md.
+   Everything that moves here moves by transform or opacity, for a moment, and
+   stops. Nothing changes where a line of text sits. */
+
+/* ---- the skin ---------------------------------------------------------- */
+/* The theme's own box steps back; BubbleSkin paints the theme's background
+   through the living outline. Beats each theme's !important by weight. */
+html:root[data-theme] [data-living="1"]:is(.message-bubble-ai, .message-bubble-user) {
+  isolation: isolate;
+  background: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:root[data-theme] [data-living="1"].message-bubble-ai::before { display: none; }
+.lb-skin { position: absolute; z-index: -1; pointer-events: none; }
+.lb-skin[data-moving] { will-change: transform; }
+.lb-fill { position: absolute; inset: 0; box-sizing: border-box; background-clip: border-box !important; background-origin: content-box !important; }
+.lb-tint { position: absolute; inset: 0; background: linear-gradient(160deg, color-mix(in oklab, var(--skin-tint) 20%, transparent), color-mix(in oklab, var(--skin-tint) 9%, transparent) 70%); }
+.lb-line, .lb-glow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
+.lb-line path { stroke: var(--skin-line); stroke-width: 1.5; stroke-linejoin: round; stroke: color-mix(in oklab, var(--skin-tint) 70%, var(--skin-line)); }
+.lb-line[data-outline="dashed"] path { stroke-dasharray: 7 6; stroke-width: 1.8; }
+.lb-line[data-outline="double"] path { stroke-width: 5; }
+.lb-line[data-outline="double"] .lb-line-in { stroke-width: 2; stroke: hsl(var(--surface-container-high)); }
+.lb-glow path { stroke: var(--skin-tint); stroke-width: 12; opacity: .13; stroke-linejoin: round; }
+
+/* ---- words --------------------------------------------------------------- */
+.xw-in { animation: xw-in 260ms cubic-bezier(.2,.8,.3,1) backwards; }
+.lb-words[data-arriving] .xw-in { display: inline-block; }
+@keyframes xw-in { from { opacity: 0; transform: translateY(.32em) scale(.97); } }
+
+.xw { position: relative; font-kerning: none; font-size-adjust: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.xw[data-whole] { display: inline-block; }
+.xw-word { display: inline-block; white-space: nowrap; }
+.xw-l { display: inline-block; white-space: pre; transform-origin: 50% 80%; }
+.xw-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; user-select: none; }
+
+.xw[data-mark="underline"], .xw[data-mark="highlight"], .xw[data-mark="strike"] { background-repeat: no-repeat; }
+.xw[data-mark="underline"] { text-decoration: underline wavy color-mix(in oklab, var(--xw-mark) 80%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: .22em; }
+.xw[data-mark="strike"] { text-decoration: line-through; text-decoration-thickness: .12em; text-decoration-color: var(--xw-mark); }
+.xw[data-mark="box"] { outline: 1.5px solid var(--xw-mark); outline-offset: .14em; border-radius: .2em; }
+.xw[data-mark="highlight"] { background-image: linear-gradient(transparent 12%, color-mix(in oklab, var(--xw-mark) 30%, transparent) 12% 88%, transparent 88%); background-size: 100% 100%; border-radius: .2em; }
+.xw[data-drawn][data-mark="highlight"] { animation: xw-mark 620ms 300ms cubic-bezier(.5,0,.2,1) backwards; }
+@keyframes xw-mark { from { background-size: 0 100%; } }
+.xw[data-mark="circle"], .xw[data-mark="rays"], .xw[data-mark="sparkle"] { display: inline-block; }
+.xw-art { position: absolute; left: -.35em; top: -.28em; width: calc(100% + .7em); height: calc(100% + .56em); overflow: visible; pointer-events: none; fill: none; stroke: var(--xw-mark); stroke-width: 2; stroke-linecap: round; }
+.xw-art path { vector-effect: non-scaling-stroke; stroke-dasharray: 1; }
+.xw-art[data-kind="sparkle"] path { fill: var(--xw-mark); stroke: none; transform-box: fill-box; transform-origin: center; }
+.xw[data-drawn] .xw-art path { animation: xw-draw 620ms 320ms cubic-bezier(.5,0,.2,1) backwards; }
+.xw[data-drawn] .xw-art[data-kind="sparkle"] path { animation: lb-pop 480ms 300ms cubic-bezier(.34,1.56,.64,1) backwards; }
+@keyframes xw-draw { from { stroke-dashoffset: 1; } }
+
+/* ---- sticker --------------------------------------------------------------- */
+.lb-sticker {
+  position: absolute; top: -18px; right: 26px; z-index: 2; pointer-events: none;
+  font-size: 30px; line-height: 1; rotate: 9deg; user-select: none;
+  /* Die-cut: a white paper edge, then the shadow of something stuck on. */
+  filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 2px 2px rgb(0 0 0 / .35));
+}
+.lb-sticker-you { right: auto; left: 18px; rotate: -10deg; }
+.lb-sticker[data-now] { will-change: transform; }
+.lb-sticker[data-now] { animation: lb-slap 560ms 240ms cubic-bezier(.3,0,.2,1) backwards; }
+@keyframes lb-slap {
+  0% { opacity: 0; transform: translate(14px, -46px) scale(2.3) rotate(34deg); }
+  46% { opacity: 1; transform: scale(.82, .9) rotate(-5deg); }
+  70% { transform: scale(1.12) rotate(3deg); }
+}
+@keyframes lb-pop { from { opacity: 0; transform: scale(.1); } }
+
+/* ---- the aside ---------------------------------------------------------------- */
+.lb-aside {
+  position: relative; max-width: min(100%, 24rem); margin: 1.6rem 0 .1rem 1.1rem; padding-left: 1.15rem;
+  font-family: "Caveat", "Segoe Print", cursive; font-weight: 600; font-size: 1.16rem; line-height: 1.12;
+  color: hsl(var(--on-surface-variant)); rotate: -1.1deg;
+}
+/* Two little bubbles climbing to the big one: thought, not said. */
+.lb-aside::before, .lb-aside::after { content: ""; position: absolute; border-radius: 50%; background: hsl(var(--on-surface-variant) / .55); }
+.lb-aside::before { width: 8px; height: 8px; left: 2px; top: -1px; }
+.lb-aside::after { width: 4.5px; height: 4.5px; left: 9px; top: 9px; }
+.lb-aside[data-now] { animation: lb-aside 620ms 900ms cubic-bezier(.2,.8,.3,1) backwards; }
+@keyframes lb-aside { from { opacity: 0; transform: translateY(-6px); clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% -5% -20% -5%); } }
+
+/* ---- the screen ------------------------------------------------------------------- */
+.lb-screen {
+  display: block; position: relative; width: min(100%, 304px); margin: .95rem 0 .2rem; padding: 7px 7px 0; border-radius: 13px; text-align: left;
+  background: #17151c; border: 1px solid rgb(255 255 255 / .13);
+  box-shadow: 0 1px 0 rgb(255 255 255 / .16) inset, 0 10px 22px -12px rgb(0 0 0 / .65); cursor: pointer;
+}
+.lb-screen canvas { will-change: transform; }
+.lb-screen canvas { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 7px; background: #0d0b12; }
+.lb-screen-title { display: flex; align-items: center; gap: .3rem; height: 23px; padding: 0 3px; font-size: 11px; font-weight: 600; letter-spacing: .01em; color: #cfc8d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-screen-title .material-symbols-outlined { font-size: 14px; }
+.lb-screen:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+/* Hinged at the top edge, like a lid: it swings up from the words. */
+.lb-screen[data-open="now"] { transform-origin: 50% 0; animation: lb-flip 520ms cubic-bezier(.22,1.3,.4,1) backwards; }
+@keyframes lb-flip { from { opacity: 0; transform: perspective(520px) rotateX(-96deg) scale(.94); } 60% { opacity: 1; } }
+
+.lb-drawing { display: flex; align-items: center; gap: 4px; margin-top: .8rem; font-size: .75rem; color: hsl(var(--on-surface-variant)); }
+.lb-drawing span { margin-left: 4px; }
+.lb-drawing i { width: 5px; height: 5px; border-radius: 50%; background: hsl(var(--accent)); animation: lb-dot 1.1s ease-in-out infinite; }
+.lb-drawing i:nth-child(2) { animation-delay: .14s; } .lb-drawing i:nth-child(3) { animation-delay: .28s; }
+@keyframes lb-dot { 50% { transform: translateY(-4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .xw-in, .lb-sticker, .lb-aside, .lb-screen, .xw-art path, .xw { animation: none !important; }
+}
