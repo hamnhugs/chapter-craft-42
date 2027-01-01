@@ -11,7 +11,7 @@ import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
 import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
 import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
-import { playSendSound } from "@/lib/sendSound";
+import { playSound } from "@/lib/sounds";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
 import { coverage } from "@/lib/coverage/store";
@@ -82,6 +82,9 @@ import { attachTurnContext, isModelVisibleMessage, resolveUtilityModel, toolTrac
 import { namespacedNvidiaId, nvidiaModelInfo, nvidiaNoThinkingBody, NVIDIA_STARTER_MODEL } from "@/lib/nvidiaCatalog";
 import { namespacedGeminiId, GEMINI_STARTER_MODEL } from "@/lib/geminiCatalog";
 import { openAppView, type AppViewTarget } from "@/lib/appNav";
+
+/** Tools that put something where it will still be tomorrow. */
+const KEEPS = new Set(["create_memory_entry", "update_memory_entry", "create_wiki", "save_to_library", "save_image_to_memory", "save_file"]);
 
 /** Every registered tool name, in registration order — the input to the gate
  *  map, and the denominator for "how many did we offer this turn". */
@@ -1131,7 +1134,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMessages((prev) => [...prev, userMsg]);
       persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
       chatStats.note(userMsg.id!, "user", Date.now());
-      playSendSound();
+      playSound("sent");
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
       // moves on when the next message is sent.
@@ -2560,6 +2563,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }));
 
             assistantEvents.push(event);
+            // Several saved in one go are one sound.
+            if (event.ok && KEEPS.has(t.name!) && !roundCalls.some((c) => c.ok && KEEPS.has(c.name))) playSound("kept");
             roundCalls.push({ name: t.name!, ok: event.ok });
             const r = result as any;
             // Strip UI side-channel fields before the result goes to the model.

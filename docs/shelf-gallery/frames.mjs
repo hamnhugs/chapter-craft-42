@@ -6,6 +6,9 @@ export default async (t, v) => {
   await t.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SLOW || 1) });
   const run = async (what, f) => { await t.ev(meter); await f(); console.log(`[${v.n}] ${what} ${await t.ev("window.__stop()")}`); };
   await run("glide across 8", async () => { await t.ev("document.querySelector('.cc-case[data-active]').focus()"); for (let i = 0; i < 8; i++) { await t.key("ArrowRight", "ArrowRight", 39); await t.sleep(90); } await t.sleep(900); });
+  // Eight steps can end on the empty "New shelf" place: open a real one.
+  await t.key("Home", "Home", 36); await t.sleep(1200); await t.key("ArrowRight", "ArrowRight", 39); await t.sleep(1000);
   await run("open", async () => { await t.ev("document.querySelector('.cc-case[data-active]').click()"); await t.sleep(1100); });
+  if (!await t.ev("!!document.querySelector('.cc-open [data-book]')")) throw new Error("no shelf with books was opened");
   await run("close", async () => { await t.ev("document.querySelector('[data-back]').click()"); await t.sleep(900); });
 };

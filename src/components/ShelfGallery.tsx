@@ -3,6 +3,7 @@ import type { CardEntry } from "@/lib/bookCard";
 import { seedOf } from "@/lib/bookProfile";
 import { categoryColor } from "@/lib/categoryColors";
 import type { ShelfMark } from "@/lib/shelfMarks";
+import { playSound } from "@/lib/sounds";
 import { landOn, layoutShelf, rowsFor, springStep } from "@/lib/shelfLayout";
 
 /**
@@ -296,7 +297,7 @@ const ShelfGallery = forwardRef<GalleryHandle, {
       const x = el.scrollLeft / s;
       const i = Math.max(0, Math.min(all.length - 1, Math.round(x)));
       if (byHand) Array.from(el.children).forEach((c, k) => (c as HTMLElement).style.setProperty("--p", String(Math.max(0, Math.min(1, 0.5 - (k - x) / 4)))));
-      if (i !== was) { live.current.idx = i; setActive(i); live.current.tick(5); }
+      if (i !== was) { live.current.idx = i; setActive(i); live.current.tick(5); playSound("pass", { place: i, way: Math.sign(i - was) }); }
       window.clearTimeout(settle);
       el.querySelector("[data-rest]")?.removeAttribute("data-rest");
       settle = window.setTimeout(() => {

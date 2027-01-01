@@ -1,7 +1,7 @@
 import { trackAudio } from "@/lib/appAudio";
 import type { Patience } from "@/lib/turnEnd";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
-import { playSendSound } from "@/lib/sendSound";
+import { playSound, type Sound } from "@/lib/sounds";
 import { readVoiceLog } from "@/lib/voiceLog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_DOWNLOAD_URL, checkForAppUpdate, isNativeShell, nativeInfo, openAssistantSettings, wakeBackgroundEnabled, setWakeBackgroundEnabled, wakePhraseEnabled, setWakePhraseEnabled } from "@/lib/nativeShell";
@@ -51,6 +51,8 @@ import { LEAN_MODES, LEAN_MODE_INFO } from "@/lib/leanMode";
 import DeleteAccount from "@/components/DeleteAccount";
 import { validateNvidiaKey } from "@/lib/providers/nvidiaAdapter";
 import { FIGURE_MODELS_PAID, FIGURE_MODELS_FREE, DEFAULT_FIGURE_MODEL } from "@/lib/figureModels";
+
+const HEAR: [Sound, string][] = [["open", "Your turn"], ["sent", "Sent"], ["working", "Working"], ["kept", "Saved"], ["trouble", "Did not work"], ["close", "Hands-free off"], ["shelf-open", "Shelf opens"]];
 
 // The Settings tab — every user preference in one place.
 //
@@ -138,7 +140,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
-  { s: "voice", label: "Sound when sent", anchor: "send-sound", k: "message sent noise chime beep mute earphones" },
+  { s: "voice", label: "Sounds", anchor: "sounds", k: "message sent noise chime beep mute earphones effects shelf click" },
   { s: "voice", label: "Pocket screen", anchor: "pocket", k: "phone dim battery" },
   { s: "research", label: "Web search", anchor: "web-search", k: "tavily burplexity internet" },
   { s: "research", label: "Background quick search", anchor: "quick-search" },
@@ -1321,14 +1323,23 @@ const SettingsPanel: React.FC = () => {
                     </select>
                   </Row>
                 )}
-                <Row id="send-sound" label="Sound when sent" description="A soft pop when your message goes, typed or spoken.">
+                <Row id="sounds" label="Sounds" description="Soft signals: your turn to talk, sent, still working, saved, and shelves opening and closing.">
                   <Switch
                     checked={sendSound}
-                    // Turning it on plays it, so you know what you chose.
-                    onCheckedChange={(on) => { voicePrefs.set("sendSound", on); if (on) playSendSound(); }}
-                    aria-label="Sound when sent"
+                    // Turning it on plays one, so you know what you chose.
+                    onCheckedChange={(on) => { voicePrefs.set("sendSound", on); if (on) playSound("open"); }}
+                    aria-label="Sounds"
                   />
                 </Row>
+                {sendSound && (
+                  <div className="flex flex-wrap gap-2 px-4 pb-4" role="group" aria-label="Hear the sounds">
+                    {HEAR.map(([kind, label]) => (
+                      <Button key={kind} variant="outline" size="sm" className="min-h-10" onClick={() => playSound(kind)}>
+                        <span className="material-symbols-outlined text-base mr-1" aria-hidden>volume_up</span>{label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <Row
                   id="hf-log"
                   label="Hands-free log"

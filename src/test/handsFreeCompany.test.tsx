@@ -10,6 +10,8 @@ const h = vi.hoisted(() => {
   (window as any).SpeechRecognition = FakeSR;
   return h;
 });
+const sounds: string[] = [];
+vi.mock("@/lib/sounds", () => ({ playSound: (k: string) => { sounds.push(k); }, warmSounds: () => {} }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }) }));
 import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
 
@@ -36,7 +38,7 @@ const texts = () => h.spoken.map((s) => s.text);
 const sent = () => send.mock.calls.map((c) => c[0]);
 
 beforeEach(async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers(); sounds.length = 0;
   Object.assign(h, { recs: [], spoken: [], heard: [], lines: {} }); audible = false; working = true;
   send.mockClear(); cancel.mockClear(); takeBack.mockClear().mockReturnValue(true); localStorage.clear();
   box = document.body.appendChild(document.createElement("div")); root = createRoot(box);
@@ -58,6 +60,12 @@ describe("when the second voice speaks", () => {
     expect([hf.state, hf.listeningIn]).toEqual(["thinking", true]);
     await tick(5000); expect(h.spoken).toHaveLength(1); // not chatty
     await tick(4000); expect(texts()[1]).toBe("I'm reading the book now.");
+  });
+  it("the mic opening between its lines does not sound like your turn, and the tick keeps its distance", async () => {
+    await ask(); await tick(2200); await endLine();
+    expect(open()).toBe(true);
+    await tick(3000); expect(sounds).toEqual(["open"]);
+    await tick(2000); expect(sounds).toEqual(["open", "working"]);
   });
   it("does not leave a request that is no question waiting much longer", async () => {
     await say("in Walden tell me about the bean field");
