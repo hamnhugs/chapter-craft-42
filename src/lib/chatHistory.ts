@@ -2,7 +2,7 @@
 // Kept out of ChatContext so they can be unit-tested without the app.
 
 import type { ToolEvent } from "@/lib/chatTools";
-import { GEMINI_PREFIX, NVIDIA_PREFIX, STARTER_MODEL_ID } from "@/lib/providers/registry";
+import { VERCEL_PREFIX, GEMINI_PREFIX, NVIDIA_PREFIX, STARTER_MODEL_ID } from "@/lib/providers/registry";
 
 /** Bubbles the APP wrote into the assistant's slot — error cards and empty-reply
  *  placeholders. Sent back as history, the model reads provider error text as
@@ -55,6 +55,7 @@ export function attachTurnContext(history: any[], suffix: string): any[] {
  *  hosted models carry no per-token price, so it keeps the chat model. */
 const UTILITY_DEFAULTS: Record<string, string> = {
   openrouter: "google/gemini-2.5-flash-lite",
+  vercel: `${VERCEL_PREFIX}google/gemini-2.5-flash-lite`,
   gemini: `${GEMINI_PREFIX}gemini-2.5-flash-lite`,
 };
 
@@ -68,8 +69,8 @@ export function resolveUtilityModel(explicit: string | undefined, chatModel: str
   if (chatModel.startsWith(NVIDIA_PREFIX)) return chatModel;
   // Free questions come from our side: there is no key for a cheaper sibling.
   if (chatModel === STARTER_MODEL_ID) return chatModel;
-  if (/:free$/i.test(chatModel)) return chatModel;
-  const provider = chatModel.startsWith(GEMINI_PREFIX) ? "gemini" : "openrouter";
+  if (/:free$/i.test(chatModel) || /^vercel:.*-free$/i.test(chatModel)) return chatModel;
+  const provider = chatModel.startsWith(GEMINI_PREFIX) ? "gemini" : chatModel.startsWith(VERCEL_PREFIX) ? "vercel" : "openrouter";
   return UTILITY_DEFAULTS[provider] ?? chatModel;
 }
 

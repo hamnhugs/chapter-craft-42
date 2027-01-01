@@ -1,6 +1,7 @@
 import React from "react";
 import { useChatSettings } from "@/hooks/useChatSettings";
-import { cachedMarket, resolveSaved } from "@/lib/modelMarket";
+import { resolveSaved } from "@/lib/modelMarket";
+import { cachedLists } from "@/lib/shops";
 import { openModelPicker } from "@/lib/modelPickerNav";
 import { openSetup } from "@/lib/setupNav";
 import { modelProvider, providerConfigured } from "@/lib/providers/registry";
@@ -9,7 +10,7 @@ import "@/styles/model-chip.css";
 
 /** Which model answers next, in Chat's top corner. Tapping it opens the picker. */
 const ModelChip: React.FC = () => {
-  const { selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
+  const { selectedModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
   const starter = useStarter();
   if (!loaded) return null;
   if (!selectedModel) {
@@ -30,13 +31,13 @@ const ModelChip: React.FC = () => {
       </button>
     );
   }
-  const m = resolveSaved(selectedModel, [cachedMarket()?.models ?? []]);
-  const ready = providerConfigured(modelProvider(selectedModel), { apiKey, geminiApiKey, nvidiaKeyLast4 });
+  const m = resolveSaved(selectedModel, cachedLists());
+  const ready = providerConfigured(modelProvider(selectedModel), { apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 });
   return (
     <button
       type="button"
       className="mp-chip"
-      onClick={() => openModelPicker({ connect: !ready && modelProvider(selectedModel) === "openrouter" })}
+      onClick={() => openModelPicker({ connect: !ready && ["openrouter", "vercel"].includes(modelProvider(selectedModel)) })}
       aria-label={`Chat model: ${m.name}${ready ? "" : ", not connected"}. Change model`}
       title={ready ? "Change the model that answers" : "Connect a provider to use this model"}
     >

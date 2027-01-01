@@ -3,7 +3,7 @@
 // pipeline in ChatContext owns the conversation (tool loop, sentence cap,
 // persistence) and only ever sees the normalized vocabulary below.
 
-export type ProviderId = "openrouter" | "nvidia" | "gemini" | "starter";
+export type ProviderId = "openrouter" | "nvidia" | "gemini" | "vercel" | "starter";
 
 export type FinishReason =
   | "stop"

@@ -109,7 +109,7 @@ const LibraryShelves: React.FC<Props> = ({ books, allBooks, renderBook, filtered
     applyChapterGists, applyBookSummary, applyShelfDigest,
     requestShelfLoad, requestBooksLoad,
   } = useApp();
-  const { selectedModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
+  const { selectedModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = useChatSettings();
   const catJobs = useCatalogJobs();
   const { user } = useAuth();
   // Each shelf's color + glyph. Hovering (or focusing) a shelf card lights up
@@ -218,7 +218,7 @@ const LibraryShelves: React.FC<Props> = ({ books, allBooks, renderBook, filtered
           model: selectedModel,
           keys: {
             apiKey: apiKey || undefined,
-            geminiApiKey: geminiApiKey || undefined,
+            geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined,
             nvidiaKeyLast4: nvidiaKeyLast4 || undefined,
           },
         },
@@ -247,7 +247,7 @@ const LibraryShelves: React.FC<Props> = ({ books, allBooks, renderBook, filtered
           model: selectedModel,
           keys: {
             apiKey: apiKey || undefined,
-            geminiApiKey: geminiApiKey || undefined,
+            geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined,
             nvidiaKeyLast4: nvidiaKeyLast4 || undefined,
           },
         },

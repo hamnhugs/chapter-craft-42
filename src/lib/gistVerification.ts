@@ -88,7 +88,7 @@ export async function verifyGists(
   candidates: GistCandidate[],
   settings: {
     model: string;
-    keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string };
+    keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string };
   },
 ): Promise<VerificationOutcome> {
   if (candidates.length === 0) return { rejected: new Set(), judged: 0, unavailable: false };

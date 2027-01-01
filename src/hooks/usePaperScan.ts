@@ -132,9 +132,9 @@ export function usePaperScan(opts: {
     () => override?.transcribe ?? makeTranscriber({
       visionModel: settings.visionModel,
       selectedModel: settings.selectedModel,
-      keys: { apiKey: settings.apiKey, geminiApiKey: settings.geminiApiKey, nvidiaKeyLast4: settings.nvidiaKeyLast4 },
+      keys: { apiKey: settings.apiKey, geminiApiKey: settings.geminiApiKey, vercelApiKey: settings.vercelApiKey, nvidiaKeyLast4: settings.nvidiaKeyLast4 },
     }),
-    [override?.transcribe, settings.visionModel, settings.selectedModel, settings.apiKey, settings.geminiApiKey, settings.nvidiaKeyLast4],
+    [override?.transcribe, settings.visionModel, settings.selectedModel, settings.apiKey, settings.geminiApiKey, settings.vercelApiKey, settings.nvidiaKeyLast4],
   );
   const transcribeRef = useRef(transcribe);
   transcribeRef.current = transcribe;

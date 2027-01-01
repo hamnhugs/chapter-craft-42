@@ -16,7 +16,9 @@ import { ChatProviderAdapter, ProviderId } from "./types";
 import { openrouterAdapter } from "./openrouterAdapter";
 import { nvidiaAdapter } from "./nvidiaAdapter";
 import { geminiAdapter } from "./geminiAdapter";
+import { vercelAdapter } from "./vercelAdapter";
 import { starterAdapter } from "./starterAdapter";
+import { VERCEL_KEY_URL } from "@/lib/vercelAccount";
 import { starterUsable } from "@/lib/starter";
 
 interface ProviderRecord {
@@ -31,7 +33,7 @@ interface ProviderRecord {
    *  server-side by the relay). This lives here so key selection is one more
    *  table lookup rather than a branch someone forgets to extend — the exact
    *  omission that shipped Gemini chat authenticating with OpenRouter's key. */
-  keyField: "apiKey" | "geminiApiKey" | null;
+  keyField: "apiKey" | "geminiApiKey" | "vercelApiKey" | null;
   /** Where to get a key. Shown in Settings and in "no key" error copy. */
   keyUrl: string;
   /** True when the provider has a genuinely free tier for chat — used to
@@ -43,6 +45,9 @@ interface ProviderRecord {
 
 export const NVIDIA_PREFIX = "nvidia:";
 export const GEMINI_PREFIX = "gemini:";
+/** Vercel AI Gateway. Its ids look exactly like OpenRouter's ("maker/model"),
+ *  so a bare one would be billed to the wrong account: always prefixed. */
+export const VERCEL_PREFIX = "vercel:";
 /** The free first questions (lib/starter.ts). The part after the colon is a
  *  name for people: the function alone decides which model answers. */
 export const STARTER_PREFIX = "starter:";
@@ -82,6 +87,15 @@ const PROVIDERS: ProviderRecord[] = [
     keyField: "geminiApiKey",
     keyUrl: "https://aistudio.google.com/apikey",
     freeChatTier: true,
+  },
+  {
+    id: "vercel",
+    prefix: VERCEL_PREFIX,
+    label: "Vercel",
+    adapter: vercelAdapter,
+    keyField: "vercelApiKey",
+    keyUrl: VERCEL_KEY_URL,
+    freeChatTier: false, // its monthly free credit is small and can run out
   },
   {
     id: "openrouter",
@@ -131,7 +145,7 @@ export function providerKeyUrl(p: ProviderId): string {
 
 /** The settings field holding this provider's browser-side key, or null when
  *  the browser never holds one. */
-export function providerKeyField(p: ProviderId): "apiKey" | "geminiApiKey" | null {
+export function providerKeyField(p: ProviderId): "apiKey" | "geminiApiKey" | "vercelApiKey" | null {
   return recordById(p).keyField;
 }
 
@@ -139,7 +153,7 @@ export function providerKeyField(p: ProviderId): "apiKey" | "geminiApiKey" | nul
  *  every client-visible credential; NVIDIA is presence-only (last4). */
 export function providerConfigured(
   p: ProviderId,
-  keys: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string },
+  keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string },
 ): boolean {
   const field = recordById(p).keyField;
   if (field === null) return recordById(p).ready?.(keys) ?? false;
@@ -149,15 +163,15 @@ export function providerConfigured(
 /** Is there anything at all that could answer? True with any key saved, or with
  *  the free questions chosen. */
 export function canAnswer(
-  s: { apiKey?: string; geminiApiKey?: string; nvidiaKeyLast4?: string; selectedModel?: string },
+  s: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string; selectedModel?: string },
 ): boolean {
-  return !!(s.apiKey || s.geminiApiKey || s.nvidiaKeyLast4) || modelProvider(s.selectedModel || "") === "starter";
+  return !!(s.apiKey || s.geminiApiKey || s.vercelApiKey || s.nvidiaKeyLast4) || modelProvider(s.selectedModel || "") === "starter";
 }
 
 /** The key string to send for this provider ("" when the browser holds none). */
 export function providerKey(
   p: ProviderId,
-  keys: { apiKey?: string; geminiApiKey?: string },
+  keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string },
 ): string {
   const field = recordById(p).keyField;
   return field ? (keys[field] || "") : "";

@@ -65,7 +65,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const { activeTab, activeBookId, setActiveTab, books } = app;
   const { user } = useAuth();
   const { sendMessage, takeBackTurn, abort, messages, isLoading, injectDisplayMessage } = useChat();
-  const { voiceModel, handsFreeTtsRate, selectedModel, utilityModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 } = useChatSettings();
+  const { voiceModel, handsFreeTtsRate, selectedModel, utilityModel, visionModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, stop, pause, resume, isAudioActive } = readAloud;
 
@@ -159,7 +159,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
    *  or a free model's few requests a minute. */
   const companyAsk = () => {
     const { company, companyModel } = voicePrefs.get();
-    const keys = { selectedModel, utilityModel: companyModel || utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4 };
+    const keys = { selectedModel, utilityModel: companyModel || utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 };
     const model = resolveUtilityModel(keys.utilityModel, selectedModel);
     if (!company || !model) return null;
     const scarce = ["starter", "nvidia"].includes(modelProvider(model)) || /:free$/i.test(model);
@@ -226,8 +226,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // The model for the screen agent (lib/phone/screenAgent.ts): the one chosen
   // for Chat, read at every step.
-  const pick = useRef({ model: selectedModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 });
-  pick.current = { model: selectedModel, visionModel, apiKey, geminiApiKey, nvidiaKeyLast4 };
+  const pick = useRef({ model: selectedModel, visionModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 });
+  pick.current = { model: selectedModel, visionModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 };
   useEffect(() => {
     screenAgent.setBrain(makeBrain(() => pick.current));
     return () => screenAgent.setBrain(null);
@@ -262,8 +262,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Questions after a chapter, and reading on (lib/chapterQuiz.ts, lib/readOn.ts).
   const active = useRef(handsFree.active);
   active.current = handsFree.active;
-  const quizNeeds = useRef({ app, keys: { selectedModel, utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4 } });
-  quizNeeds.current = { app, keys: { selectedModel, utilityModel, apiKey, geminiApiKey, nvidiaKeyLast4 } };
+  const quizNeeds = useRef({ app, keys: { selectedModel, utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } });
+  quizNeeds.current = { app, keys: { selectedModel, utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } };
   const canAsk = !!selectedModel;
   useEffect(() => {
     lendRoom({
