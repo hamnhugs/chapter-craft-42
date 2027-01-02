@@ -255,7 +255,15 @@ class ScreenHands : AccessibilityService() {
                 }
                 // Read too soon, a press looks as if it did nothing, and doing it
                 // again is how a thing gets posted twice.
-                if (did != null && before != null && before.print == look.print) { Thread.sleep(1_200); still(mine); look = look() }
+                // Looked at again every 150 ms, up to the old 1.2 s: most screens
+                // that do change are back well before it.
+                if (did != null && before != null && before.print == look.print) {
+                    for (t in 0 until 8) {
+                        Thread.sleep(150); still(mine)
+                        look = look()
+                        if (look.print != before.print) break
+                    }
+                }
                 put(look, before == null || before.print != look.print)
                 if (did != null) out.put("did", did)
                 if (msg.optBoolean("shot")) picture()?.let { out.put("shot", it) } ?: out.put("noShot", "This screen does not allow pictures.")
