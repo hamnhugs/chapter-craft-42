@@ -4,6 +4,20 @@ What a new reader meets first: wake Bookworm up, pick a brain, pick a book,
 ask a question. Rebuilt 2026-12-25, together with removing the built-in chat
 model.
 
+## Two versions
+
+The first screen asks how to start (`SETUP.start`, `asksPath` in `setupNav.ts`):
+
+- **Simple**: no key, no company, no model name. The house answers
+  (`lib/starter.ts`), so it goes straight to the book and then a question.
+  Settings leaves out everything about keys and models (`lib/simpleMode.ts`).
+- **Advanced**: sign in or paste a key, pick a brain, then the book. Every
+  setting shows.
+
+It is asked only of someone with nothing that answers yet. People who already
+use the app, or who came to add a key, never see it. Settings → Account →
+Setup helper brings it back, and Advanced settings there is the same switch.
+
 - `src/components/SetupWizard.tsx` the screens
 - `src/lib/setupCopy.ts` every word in it, the sample story, the reading-level measure
 - `src/lib/brain.ts` the three choices, and proving one works

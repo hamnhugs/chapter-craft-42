@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { brainCards, cleanHello, goodFirstPick, nvidiaCards, questionsPerDollar, wake, wakeFailure } from "@/lib/brain";
 import { BOOK_QUESTIONS, CHAT_QUESTIONS, gradeLevel, SAMPLE, SETUP } from "@/lib/setupCopy";
-import { canOpenStep, nextSetupStep, openingStep } from "@/lib/setupNav";
+import { asksPath, canOpenStep, nextSetupStep, openingStep, pathSteps } from "@/lib/setupNav";
 import { TAB_TIPS } from "@/lib/onboardingTips";
 import { ProviderError } from "@/lib/providers/types";
 import { chosenModel } from "@/hooks/useChatSettings";
@@ -89,6 +89,19 @@ describe("waking it up", () => {
   it("shows only a short clean line of what it said", () => {
     expect(cleanHello('<think>hmm</think> **"Hi! I just woke up."**\n')).toBe("Hi! I just woke up.");
     expect(cleanHello("word ".repeat(80))).toBe("");
+  });
+});
+
+describe("two ways to start", () => {
+  it("asks only someone with nothing that answers, and not when they came to sign in", () => {
+    expect(asksPath({ connected: false, asked: null, path: null })).toBe(true);
+    expect(asksPath({ connected: true, asked: null, path: null })).toBe(false);
+    expect(asksPath({ connected: false, asked: "connect", path: null })).toBe(false);
+    expect(asksPath({ connected: false, asked: null, path: "advanced" })).toBe(false);
+  });
+  it("keeps the brain out of Simple", () => {
+    expect(pathSteps("simple")).toEqual(["connect", "book"]);
+    expect(pathSteps("advanced")).toEqual(["connect", "brain", "book"]);
   });
 });
 

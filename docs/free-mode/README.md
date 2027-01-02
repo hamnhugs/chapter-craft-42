@@ -13,7 +13,7 @@ People who bring no AI key of their own use BookWorm on the house's key. They se
    - List your models, best first (OpenRouter ids). The next one answers when one can't.
    - Set the highest price among them, the questions per person per day, and the most one person may cost per day.
    The monthly cap for everyone together stays under **Messages & free questions**.
-5. In **Admin → Sponsors**, add each business with a name, a headline, a line or two, a link, and a picture if you have one. **Share** (1 to 10) sets how often a sponsor comes up next to the others. **From** and **Until** set when the sponsor is shown. Views and taps are counted per day so you can show a sponsor what they got.
+5. *Sponsors are switched off for now (`SPONSORS_ON` in `src/lib/sponsors.ts`): no card under Chat and no Sponsors page. The tables stay.* Once on, in **Admin → Sponsors**, add each business with a name, a headline, a line or two, a link, and a picture if you have one. **Share** (1 to 10) sets how often a sponsor comes up next to the others. **From** and **Until** set when the sponsor is shown. Views and taps are counted per day so you can show a sponsor what they got.
 
 ## How it stays cheap
 

@@ -8,7 +8,8 @@
 // server), and draws the GIF under the reply. The model never writes a link:
 // only a Giphy media address that the function returned is ever shown.
 //
-// At most one GIF in any five replies, counted from the conversation itself.
+// At most one GIF in any five replies (eight on free mode), counted from the
+// conversation itself.
 
 import { supabase } from "@/integrations/supabase/client";
 import type { ToolEvent } from "@/lib/chatTools";
@@ -19,6 +20,8 @@ const CUE = /\s*\{\s*gif\s*:\s*([\p{L}\p{N}' -]{2,60})\}\s*$/iu;
 const PARTIAL = /\s*\{\s*(?:g(?:i(?:f\s*(?::[^{}]*)?)?)?)?$/i;
 /** Replies in a row a GIF covers: one in any five. */
 export const GIF_EVERY = 5;
+/** On the house's free mode they are for everyone too, only rarer. */
+export const GIF_EVERY_FREE = 8;
 
 export interface GifShown { id: string; url: string; width: number; height: number; title: string }
 
@@ -40,10 +43,10 @@ export function withoutCue(text: string): string {
 type Msg = { role: string; toolEvents?: ToolEvent[] };
 const hasGif = (m: Msg) => !!m.toolEvents?.some((e) => e.gif);
 
-/** May this reply carry one? Not if any of the last four replies did. */
-export function gifAllowed(history: Msg[]): boolean {
+/** May this reply carry one? Not if any of the last `every` - 1 replies did. */
+export function gifAllowed(history: Msg[], every = GIF_EVERY): boolean {
   const replies = history.filter((m) => m.role === "assistant");
-  return !replies.slice(-(GIF_EVERY - 1)).some(hasGif);
+  return !replies.slice(-(every - 1)).some(hasGif);
 }
 
 export const GIF_NOTE =
