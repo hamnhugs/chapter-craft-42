@@ -7,7 +7,13 @@ import { useReadAloud, type ReadAloudController } from "@/hooks/useReadAloud";
 import { useHandsFree, type HandsFreeController } from "@/hooks/useHandsFree";
 import { HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { parseModeCommand } from "@/lib/modeCommands";
-import { PATIENCE_LABEL, useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
+import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
+import { warmSpeech } from "@/lib/inworldTts";
+import { checkInReply, isCheckIn } from "@/lib/checkIn";
+
+/** Said when someone asks for quicker or more patient pauses: there is no
+ *  setting any more (lib/voicePrefs.ts). */
+const NATURAL_PAUSES = "Pauses are automatic now. I answer when you finish, and wait when you're mid-sentence.";
 import { isFinishedPhoneReflex, isPhoneReflex, runPhoneReflex } from "@/lib/phoneTool";
 import { programReflex, runFromIcon, runProgramReflex } from "@/lib/phoneProgramTool";
 import { isFinishedScreenReflex, runScreenReflex, screenCard, screenReflex } from "@/lib/phoneScreenTool";
@@ -27,7 +33,10 @@ import { chapterAt, chapterQuiz } from "@/lib/chapterQuiz";
 import { recallStore } from "@/lib/recallStore";
 import { CONTINUE_READING_EVENT, lendRoom, parseReadOn, placeToContinue, readOn } from "@/lib/readOn";
 import { utilityAsk } from "@/lib/utilityAsk";
-import { makeCompanion } from "@/lib/companion";
+import { makeCompanion, type Companion } from "@/lib/companion";
+import { checkBalance, freeState, freeUtilityModel, isPaidModel } from "@/lib/freeMode";
+import { quickBrief } from "@/lib/quickBrief";
+import { highlightStore } from "@/lib/highlights";
 import { turnProgress } from "@/lib/turnProgress";
 import { resolveUtilityModel } from "@/lib/chatHistory";
 import { modelProvider } from "@/lib/providers/registry";
@@ -67,7 +76,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const { sendMessage, takeBackTurn, abort, messages, isLoading, injectDisplayMessage } = useChat();
   const { voiceModel, handsFreeTtsRate, selectedModel, utilityModel, visionModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = useChatSettings();
   const readAloud = useReadAloud();
-  const { speak, stop, pause, resume, isAudioActive } = readAloud;
+  const { speak, speakStream, stop, pause, resume, duck, isAudioActive } = readAloud;
 
   const { bargeIn } = useVoicePrefs(); // live: a session feels a change at once
 
@@ -111,11 +120,10 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const reading = readOnNow(text);
     if (reading) return reading;
     const mode = parseModeCommand(text, true);
-    if (mode && "patience" in mode) {
-      voicePrefs.set("patience", mode.patience);
-      return `Okay. ${PATIENCE_LABEL[mode.patience]}.`;
-    }
-    if (mode && "handsFree" in mode && mode.handsFree) return "Hands-free is already on.";
+    if (mode && "patience" in mode) return NATURAL_PAUSES;
+    if (mode && "handsFree" in mode && mode.handsFree) return "I'm already listening. Go ahead.";
+    // "Are you there?" on its own: answered at once, with nothing sent.
+    if (isCheckIn(text)) return checkInReply();
     // While steps are being walked through, "next" and "pause" mean the steps.
     const step = walkCommand(text);
     if (step) return walk.command(step);
@@ -160,7 +168,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const companyAsk = () => {
     const { company, companyModel } = voicePrefs.get();
     const keys = { selectedModel, utilityModel: companyModel || utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 };
-    const model = resolveUtilityModel(keys.utilityModel, selectedModel);
+    const chosen = resolveUtilityModel(keys.utilityModel, selectedModel);
+    if (apiKey && isPaidModel(chosen)) void checkBalance(apiKey);
+    // Free mode: the quick voice runs on a quick free Gemini model, or says
+    // its fixed lines; it never waits on a refusal from an empty account.
+    const model = freeState().on && isPaidModel(chosen) ? freeUtilityModel(keys) : chosen;
     if (!company || !model) return null;
     const scarce = ["starter", "nvidia"].includes(modelProvider(model)) || /:free$/i.test(model);
     if (scarce && !companyModel) return null;
@@ -171,13 +183,23 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const spokenPart = useRef(0);
   if (readAloud.progress) spokenPart.current = readAloud.progress.index / Math.max(1, readAloud.progress.total);
 
+  /** The quick voice of the turn in progress: what it has said goes to Chat. */
+  const companionRef = useRef<Companion | null>(null);
   const handsFree = useHandsFree({
-    company: (asked) => (voicePrefs.get().company
-      ? makeCompanion(companyAsk(), asked, {
-        books: selectContextBooks(books ?? [], bookContextStore.get(), activeBookId).map((b) => b.title),
+    company: (asked) => {
+      if (!voicePrefs.get().company) { companionRef.current = null; return null; }
+      const inPlay = selectContextBooks(books ?? [], bookContextStore.get(), activeBookId);
+      // Highlights load on demand: asked for now, they are on the card from
+      // the next turn if they aren't in yet.
+      for (const b of inPlay.slice(0, 2)) void highlightStore.ensure(b.id).catch(() => { /* the card goes without */ });
+      const c = makeCompanion(companyAsk(), asked, {
+        books: inPlay.map((b) => b.title),
         before: lastReply(messages)?.text ?? "",
-      })
-      : null),
+        brief: quickBrief(inPlay, (id) => highlightStore.get(id)),
+      });
+      companionRef.current = c;
+      return c;
+    },
     working: () => !!turnProgress.get()?.voice,
     cancelTurn: abort,
     onHeard: (part) => {
@@ -188,8 +210,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // endSession lets Chat close hands-free when asked to (change_modes).
     // A plain phone command is done right here: no model, no wait, no cost.
     onUtterance: async (text, ctl) => (await chapterQuiz.hear(text)) ?? (await quizMe(text)) ?? (await phoneNow(text))?.line ?? sendMessage(text, {
-      voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession,
+      voiceMode: true, modelOverride: voiceModel || undefined, endHandsFree: ctl.endSession, onSpeakable: ctl.onSpeakable,
       accompanied: voicePrefs.get().company, onTalked: (pages) => { talkedRef.current = pages; },
+      alreadySaid: () => companionRef.current?.said?.() ?? [],
     }),
     takeBack: takeBackTurn,
     onLeftover: (text) => toast("Hands-free is off. This was not sent:", {
@@ -198,15 +221,21 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       action: { label: "Send", onClick: () => { void sendMessage(text).catch(() => { /* it says so itself */ }); } },
     }),
     localCommand: obey,
-    isCommand: (text) => chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
+    isCommand: (text) => isCheckIn(text) || chapterQuiz.isShort(text) || parseReadOn(text, books) !== null || parseModeCommand(text, true) !== null || walkCommand(text) !== null || readNav(text) !== null || programReflex(text) !== null || isFinishedScreenReflex(text) || isFinishedPhoneReflex(text),
     // Hands-free has its own speech speed (read-aloud buttons keep ttsRate).
     speak: (text, opts) => speak(text, { ...opts, rate: handsFreeTtsRate || undefined }),
+    speakStream: (opts) => speakStream({ ...opts, rate: handsFreeTtsRate || undefined }),
     stopSpeaking: stop,
     pauseSpeaking: pause,
     resumeSpeaking: resume,
+    duckSpeaking: duck,
     isAudioActive,
     bargeIn,
   });
+
+  // Hands-free just started: wake the voice's server function now, so its
+  // cold start isn't paid on the first reply.
+  useEffect(() => { if (handsFree.active) warmSpeech(); }, [handsFree.active]);
 
   // The voice for steps being walked through (lib/phone/walk.ts). It waits for
   // Chat to finish its own sentence, so the two never talk over each other.
@@ -334,8 +363,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return true;
     }
     if ("patience" in mode) {
-      voicePrefs.set("patience", mode.patience);
-      toast.success(`When you pause: ${PATIENCE_LABEL[mode.patience]}`);
+      toast(NATURAL_PAUSES);
     } else if (!mode.handsFree) {
       handsFree.stop();
       toast(handsFree.active ? HANDS_FREE_OFF_NOTICE : "Hands-free is already off.");

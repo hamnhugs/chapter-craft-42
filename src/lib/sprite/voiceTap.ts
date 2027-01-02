@@ -56,6 +56,9 @@ interface Tap {
 
 let ctx: AudioContext | null = null;
 let tap: Tap | null = null;
+/** The voice's volume, between the element and the speakers: how hands-free
+ *  fades the voice down when someone starts talking over it (duckVoice). */
+let gain: GainNode | null = null;
 /** Elements already routed. A second createMediaElementSource on the same
  *  element throws, and the element in useReadAloud outlives every session. */
 const routed = new WeakSet<HTMLAudioElement>();
@@ -77,6 +80,52 @@ export function isVoiceTapped(): boolean {
   return tap !== null;
 }
 
+/** The graph every voice plays into: context → gain → speakers, with the
+ *  mouth's analyser hanging off the gain. Built once, the destination first. */
+function graph(): { ctx: AudioContext; input: AudioNode } | null {
+  if (ctx && gain) return { ctx, input: gain };
+  try {
+    const Ctor: typeof AudioContext | undefined =
+      (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    if (!ctx) ctx = new Ctor();
+    if (!gain) {
+      const g = ctx.createGain();
+      g.connect(ctx.destination);
+      gain = g;
+    }
+    if (!tap) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.1;
+      gain.connect(analyser);
+      const rate = ctx.sampleRate || 48000;
+      const binHz = rate / analyser.fftSize;
+      tap = {
+        analyser,
+        // Allocated once, never per frame. Re-allocating these is the classic
+        // way to hand the GC a sawtooth at 60fps.
+        time: new Uint8Array(analyser.fftSize),
+        freq: new Uint8Array(analyser.frequencyBinCount),
+        lowFrom: Math.max(1, Math.floor(300 / binHz)),
+        lowTo: Math.floor(1500 / binHz),
+        highFrom: Math.floor(1500 / binHz),
+        highTo: Math.floor(4000 / binHz),
+      };
+    }
+    return { ctx, input: gain };
+  } catch {
+    return ctx && gain ? { ctx, input: gain } : null;
+  }
+}
+
+/** Where a voice played from decoded audio goes (lib/bufferVoice.ts), so it
+ *  fades and moves the mouth like the element's. Null = no Web Audio here. */
+export function voiceInput(): { ctx: AudioContext; input: AudioNode } | null {
+  return graph();
+}
+
 /**
  * Route `el` through an analyser. Idempotent, and safe to call on every
  * playback. Returns true if a tap is live.
@@ -85,40 +134,35 @@ export function attachVoiceTap(el: HTMLAudioElement): boolean {
   if (tap && routed.has(el)) return true;
   if (routed.has(el)) return false;
   try {
-    const Ctor: typeof AudioContext | undefined =
-      (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return false;
-    if (!ctx) ctx = new Ctor();
-
-    const source = ctx.createMediaElementSource(el);
+    const g = graph();
+    if (!g) return false;
+    const source = g.ctx.createMediaElementSource(el);
     routed.add(el);
-    // FIRST, and on its own line: from here the element's audio reaches the
-    // speakers only through this graph. Everything below is optional; this is not.
-    source.connect(ctx.destination);
-
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.1;
-    source.connect(analyser);
-
-    const rate = ctx.sampleRate || 48000;
-    const binHz = rate / analyser.fftSize;
-    tap = {
-      analyser,
-      // Allocated once, never per frame. Re-allocating these is the classic
-      // way to hand the GC a sawtooth at 60fps.
-      time: new Uint8Array(analyser.fftSize),
-      freq: new Uint8Array(analyser.frequencyBinCount),
-      lowFrom: Math.max(1, Math.floor(300 / binHz)),
-      lowTo: Math.floor(1500 / binHz),
-      highFrom: Math.floor(1500 / binHz),
-      highTo: Math.floor(4000 / binHz),
-    };
-    return true;
+    // From here the element's audio reaches the speakers only through this
+    // graph, whose way to the speakers was connected before anything else.
+    source.connect(g.input);
+    return tap !== null;
   } catch {
     // Already-routed elements, blocked contexts, Safari quirks. The mouth
     // falls back to a synthetic envelope; the voice keeps playing.
+    return false;
+  }
+}
+
+/** Fade the voice to `level` (0..1) over `ms`, on the audio thread, so a busy
+ *  page can't make it step. False when there is no gain to fade (nothing
+ *  tapped yet, or the browser refused one): the caller falls back. */
+export function duckVoice(level: number, ms: number): boolean {
+  if (!ctx || !gain) return false;
+  try {
+    const now = ctx.currentTime;
+    const p = gain.gain;
+    p.cancelScheduledValues(now);
+    p.setValueAtTime(p.value, now);
+    if (ms > 0) p.linearRampToValueAtTime(level, now + ms / 1000);
+    else p.setValueAtTime(level, now);
+    return true;
+  } catch {
     return false;
   }
 }

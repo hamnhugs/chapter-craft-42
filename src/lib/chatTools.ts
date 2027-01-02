@@ -2427,6 +2427,9 @@ export interface ToolEvent {
   /** Not for the person (a refused save on a plain question): only under
    *  the reply's Details. */
   hidden?: boolean;
+  /** A reaction GIF under the reply (lib/gifReactions.ts). Saved with the
+   *  message like `widget`. */
+  gif?: { id: string; url: string; width: number; height: number; title: string };
 }
 
 // ── Tool Foundry helpers ─────────────────────────────────────────────────────

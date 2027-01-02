@@ -63,7 +63,7 @@ const Offer: React.FC<WidgetCardProps> = ({ record, host }) => {
 };
 
 /** A run, while it goes and when it is over. */
-const Going: React.FC<{ run: AgentRun; host: WidgetCardProps["host"] }> = ({ run, host }) => {
+export const Going: React.FC<{ run: AgentRun; host: WidgetCardProps["host"] }> = ({ run, host }) => {
   const [kept, setKept] = useState<ReturnType<typeof keepAs> | null>(null);
   const [name, setName] = useState<string | null>(null);
   const on = !["done", "stopped", "failed"].includes(run.phase);
@@ -82,7 +82,7 @@ const Going: React.FC<{ run: AgentRun; host: WidgetCardProps["host"] }> = ({ run
           {q?.kind === "yesno" && <><Btn main onClick={() => screenAgent.answer("yes")}>Yes</Btn><Btn onClick={() => screenAgent.answer("no")}>No</Btn></>}
           <Btn stop onClick={() => screenAgent.stop()}>Stop</Btn>
         </div>
-      ) : run.phase === "done" && run.steps.length > 0 && !run.cannotKeep && !kept?.widget && (
+      ) : run.phase === "done" && run.steps.length > 0 && !run.cannotKeep && !run.task.repairs && !kept?.widget && (
         name === null ? (
           <div className="cc-widget-card-actions cc-phone-controls"><Btn onClick={() => setName("")}>Save as a program</Btn></div>
         ) : (

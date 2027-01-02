@@ -50,3 +50,6 @@ verify_jwt = false
 [functions.prompt-incubator-sweep]
 verify_jwt = false
 
+
+[functions.gif-search]
+verify_jwt = true

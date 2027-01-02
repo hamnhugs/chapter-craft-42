@@ -98,3 +98,22 @@ None was switched the wrong way. So "take over" and "ask me first" are what the 
   Allow restricted settings.
 - X and LinkedIn forbid automating their apps. The risk to the account is the person's to take.
 - Google Play would not accept an app whose AI plans and acts through this service. Bookworm is not on Google Play.
+
+## Faster (Jan 2, 2027)
+
+What took the time was one model round for every single tap. Reading the screen was already a numbered text list (the
+accessibility tree), and a picture goes only when the list names too little. So:
+
+- **Several sure steps per answer.** `act` takes `then`: up to three more taps, typing, scrolls or keys the model is
+  sure of ("tap search, type, enter"). Each waits its turn and runs only if what it names is still on the screen, and
+  in the same app. It goes through the same permission checks as any other step. One model round instead of three.
+  This follows *Reuse, Rewrite, or Reject* (arXiv 2610.31712), which checks the live state before each reused step
+  and hands back to the model on any mismatch.
+- **A routine that no longer fits is fixed, not just stopped.** When a saved routine's screen step can't find its
+  button (the app changed), the AI takes over in ask mode from that step, finishes the job, and replaces the rest of
+  the routine with what it did, unless a step of it could not run by itself. *SkillDroid* (arXiv 2604.14872) does the
+  same: recompile on failure. Off switch: localStorage `bw_program_repair` = `0`.
+- **Less fixed waiting.** After opening an app it looks every quarter second instead of waiting 0.9 s. The app's own
+  check after a tap that seemed to change nothing now looks every 150 ms, up to the old 1.2 s (needs app 4.9.0).
+
+Saving a finished task as a routine ("save that as …") was already there, and so was playing a routine with no model.

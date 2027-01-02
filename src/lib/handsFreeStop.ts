@@ -52,4 +52,4 @@ export function isStopHandsFreeCommand(utterance: string): boolean {
 }
 
 /** What the app says once the mic is closed — the user may not be looking. */
-export const HANDS_FREE_OFF_NOTICE = "Hands-free is off. Tap the mic when you need me.";
+export const HANDS_FREE_OFF_NOTICE = "Okay, I've stopped listening. Tap the mic when you need me.";

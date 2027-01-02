@@ -74,6 +74,29 @@ class VoiceEngine private constructor(context: Context) {
         ),
     )
 
+    /**
+     * The same VAD, stricter, for someone talking over the reply. The phone's
+     * own voice comes back into the mic, so it must sound surer (0.8) and
+     * last longer (0.35 s) before it counts; the page then fades the voice,
+     * listens, and carries on if it was nothing.
+     */
+    val bargeVad = Vad(
+        am,
+        VadModelConfig(
+            sileroVadModelConfig = SileroVadModelConfig(
+                model = "voice/silero_vad.onnx",
+                threshold = 0.8f,
+                minSilenceDuration = 0.3f,
+                minSpeechDuration = 0.35f,
+                windowSize = 512,
+                maxSpeechDuration = 30f,
+            ),
+            sampleRate = SAMPLE_RATE,
+            numThreads = 1,
+            provider = "cpu",
+        ),
+    )
+
     val asr = OfflineRecognizer(
         am,
         OfflineRecognizerConfig(

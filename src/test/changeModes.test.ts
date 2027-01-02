@@ -79,7 +79,7 @@ describe("change_modes", () => {
     const spoken = await run({ hands_free: false }, { endHandsFree });
     expect(endHandsFree).toHaveBeenCalledTimes(1);
     expect(stop).not.toHaveBeenCalled();
-    expect(spoken.event.summary).toMatch(/hands-free is off/i);
+    expect(spoken.event.summary).toMatch(/stopped listening/i);
     await run({ hands_free: false });
     expect(stop).toHaveBeenCalledTimes(1);
   });
@@ -105,11 +105,21 @@ describe("the hands-free settings", () => {
   it("one copy: told to everyone at once, kept for next time", () => {
     const seen = vi.fn();
     const off = voicePrefs.subscribe(seen);
-    voicePrefs.set("patience", "patient");
-    voicePrefs.set("patience", "quick");
+    voicePrefs.set("company", false);
+    voicePrefs.set("company", true);
     off();
     expect(seen).toHaveBeenCalledTimes(2);
+    expect(voicePrefs.get().company).toBe(true);
+    expect(localStorage.getItem("hands_free_company")).toBe("true");
+  });
+  it("natural pauses and interrupting are not choices: always on", () => {
+    const seen = vi.fn();
+    const off = voicePrefs.subscribe(seen);
+    voicePrefs.set("patience", "patient");
+    voicePrefs.set("bargeIn", false);
+    off();
+    expect(seen).not.toHaveBeenCalled();
     expect(voicePrefs.get().patience).toBe("quick");
-    expect(localStorage.getItem("hands_free_patience")).toBe("quick");
+    expect(voicePrefs.get().bargeIn).toBe(true);
   });
 });

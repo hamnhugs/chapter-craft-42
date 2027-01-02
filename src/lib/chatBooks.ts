@@ -299,6 +299,20 @@ async function fetchTextById(bookId: string, signal?: AbortSignal): Promise<Map<
   return textById;
 }
 
+/** Downloads under way, so a prefetch and the real read share one fetch. */
+const hydrationInflight = new Map<string, Promise<Map<string, string>>>();
+
+/** The turn's signal stops the wait, not a download another caller shares. */
+function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 async function hydrateOne(book: BookDocument, signal?: AbortSignal): Promise<BookDocument> {
   const spine = book.chapters;
   if (spine.length === 0) return book; // nothing isolated — nothing to fetch
@@ -306,7 +320,13 @@ async function hydrateOne(book: BookDocument, signal?: AbortSignal): Promise<Boo
   const idsKey = spine.map((c) => c.id).join("|");
   let entry = hydrationCache.get(book.id);
   if (!entry || entry.idsKey !== idsKey) {
-    entry = { idsKey, textById: await fetchTextById(book.id, signal) };
+    const key = `${book.id}\u0000${idsKey}`;
+    let pending = hydrationInflight.get(key);
+    if (!pending) {
+      pending = fetchTextById(book.id).finally(() => { hydrationInflight.delete(key); });
+      hydrationInflight.set(key, pending);
+    }
+    entry = { idsKey, textById: await untilAborted(pending, signal) };
     hydrationCache.set(book.id, entry);
     if (hydrationCache.size > 32) {
       const oldest = hydrationCache.keys().next().value as string | undefined;
@@ -320,6 +340,14 @@ async function hydrateOne(book: BookDocument, signal?: AbortSignal): Promise<Boo
     textContent: c.textContent || entry!.textById.get(c.id) || "",
   }));
   return { ...book, chapters };
+}
+
+/** Start downloading these books' text now, for a turn that will read it
+ *  shortly (hands-free starts this while notes and highlights are still being
+ *  looked up, instead of after). Best effort: the real read shares the
+ *  download, and a failure here is simply tried again there. */
+export function prefetchBookText(books: BookDocument[]): void {
+  for (const b of books) void hydrateOne(b).catch(() => { /* the real read reports it */ });
 }
 
 export async function hydrateBooksForContext(

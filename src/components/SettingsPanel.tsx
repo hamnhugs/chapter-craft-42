@@ -1,6 +1,7 @@
+import { ADVANCED_SECTIONS, isSimple, setAdvancedSettings, useAdvancedSettings } from "@/lib/simpleMode";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { trackAudio } from "@/lib/appAudio";
 import { expressionLevel, useExpressionLevel } from "@/lib/expression/store";
-import type { Patience } from "@/lib/turnEnd";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import { playSound, type Sound } from "@/lib/sounds";
 import { readVoiceLog } from "@/lib/voiceLog";
@@ -138,7 +139,6 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Voice engine", anchor: "voice-engine", k: "tts model flash fast cheap inworld" },
   { s: "voice", label: "Hands-free speech speed", anchor: "hf-rate", k: "rate" },
   { s: "voice", label: "Talk while it works", anchor: "hf-company", k: "hands-free second ai model companion waiting silence progress updates two voices" },
-  { s: "voice", label: "When I pause", anchor: "patience", k: "hands-free wait silence breath cut off send too soon patience" },
   { s: "voice", label: "App updates", anchor: "app-update", k: "android app version update download apk install" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
@@ -455,7 +455,7 @@ const SettingsPanel: React.FC = () => {
   // localStorage-backed toggles shared with Chat (it re-reads them when shown).
   const [voiceQuickSearch, setVoiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [voiceQuickSearchModel, setVoiceQuickSearchModel] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_MODEL_KEY) || "");
-  const { patience, bargeIn: bargeInEnabled, pocket: pocketScreen, sendSound, company, companyModel } = useVoicePrefs();
+  const { pocket: pocketScreen, sendSound, company, companyModel } = useVoicePrefs();
   const [wakePhrase, setWakePhrase] = useState(() => wakePhraseEnabled());
   const [wakeBackground, setWakeBackground] = useState(() => wakeBackgroundEnabled());
   const wakeAnywhere = nativeInfo().background; // the installed app may be older
@@ -641,15 +641,23 @@ const SettingsPanel: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Simple mode (lib/simpleMode.ts): no keys, no models, no power tools.
+  const advanced = useAdvancedSettings();
+  const { isAdmin } = useIsAdmin();
+  const simple = isSimple({ apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 }, { admin: isAdmin, advanced });
+  const shown = (id: string) => !simple || !ADVANCED_SECTIONS.has(id);
+  useEffect(() => { if (!shown(active)) setActive("voice"); });
+
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
     const title = (s: SectionId) => SECTIONS.find((x) => x.id === s)!.title;
-    return SEARCH_INDEX.filter((e) => {
+    return SEARCH_INDEX.filter((e) => shown(e.s)).filter((e) => {
       const hay = `${e.label} ${e.k || ""} ${title(e.s)}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     }).slice(0, 12);
-  }, [query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, simple]);
 
   const section = SECTIONS.find((s) => s.id === active)!;
   const webSearchBackend = burplexityApiToken ? "Burplexity" : tavilyApiKey ? "Tavily (free)" : null;
@@ -731,9 +739,13 @@ const SettingsPanel: React.FC = () => {
             )
           ) : (
             <>
-              <div className="space-y-0.5">{SECTIONS.filter((s) => !s.power).map(navButton)}</div>
-              <p className="px-2.5 pt-5 pb-1.5 text-[11px] font-semibold text-on-surface-variant/80">Power tools</p>
-              <div className="space-y-0.5">{SECTIONS.filter((s) => s.power).map(navButton)}</div>
+              <div className="space-y-0.5">{SECTIONS.filter((s) => !s.power && shown(s.id)).map(navButton)}</div>
+              {SECTIONS.some((s) => s.power && shown(s.id)) && (
+                <>
+                  <p className="px-2.5 pt-5 pb-1.5 text-[11px] font-semibold text-on-surface-variant/80">Power tools</p>
+                  <div className="space-y-0.5">{SECTIONS.filter((s) => s.power && shown(s.id)).map(navButton)}</div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1325,27 +1337,6 @@ const SettingsPanel: React.FC = () => {
                   </div>
                 </Row>
                 <Row
-                  id="patience"
-                  label="When I pause"
-                  description={patience === "quick"
-                    ? "Sends after about a second of quiet."
-                    : patience === "patient"
-                      ? "Waits about 3 seconds, longer mid-sentence."
-                      : "Waits about 2 seconds, longer mid-sentence."}
-                  more="Hands-free looks at your words to tell a breath from the end. “What is this chapter about?” is sent sooner; stop on “and then the…” and it keeps waiting. Saying “hold on” or “let me think” buys more time."
-                >
-                  <Choice<Patience>
-                    ariaLabel="When I pause"
-                    value={patience}
-                    onChange={(v) => voicePrefs.set("patience", v)}
-                    options={[
-                      { value: "quick", label: "Quick" },
-                      { value: "normal", label: "Normal" },
-                      { value: "patient", label: "Patient" },
-                    ]}
-                  />
-                </Row>
-                <Row
                   id="hf-company"
                   label="Talk while it works"
                   description="A second, faster AI keeps you company while the main one works out your answer."
@@ -1391,14 +1382,6 @@ const SettingsPanel: React.FC = () => {
                   >
                     Copy
                   </Button>
-                </Row>
-                <Row
-                  id="barge-in"
-                  label="Interrupt by talking"
-                  description={isNativeShell ? "Works in a browser, not in the app yet." : bargeInEnabled ? "Talk over a reply to stop it." : "Turn-based — no echo."}
-                  more="When on, hands-free keeps listening while the assistant speaks and stops it the moment you start talking. Headphones give the most reliable results."
-                >
-                  <Switch checked={bargeInEnabled && !isNativeShell} disabled={isNativeShell} onCheckedChange={(on) => voicePrefs.set("bargeIn", on)} aria-label="Interrupt by talking" />
                 </Row>
                 <Row
                   id="pocket"
@@ -1747,6 +1730,11 @@ const SettingsPanel: React.FC = () => {
                   </Button>
                 )}
               </Row>
+              {!isAdmin && !(apiKey || geminiApiKey || vercelApiKey || nvidiaKeyLast4) && (
+                <Row id="advanced" label="Advanced settings" description="Bring your own AI keys and pick models yourself. Off, BookWorm just works on its free mode.">
+                  <Switch checked={advanced} onCheckedChange={(on) => setAdvancedSettings(on)} aria-label="Advanced settings" />
+                </Row>
+              )}
               <Row id="setup" label="Setup helper" description="Three quick steps: sign in, choose a model, add a book.">
                 <Button size="sm" variant="outline" onClick={() => openSetup()}>Run</Button>
               </Row>

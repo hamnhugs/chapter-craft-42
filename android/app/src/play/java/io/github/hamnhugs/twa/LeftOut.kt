@@ -52,6 +52,7 @@ object Schedules {
 object Updater {
     const val ACTION_UPDATE = "none"
     fun appOpened(ctx: Context) {}
+    fun appClosed(ctx: Context) {}
     fun update(ctx: Context) {}
     fun updated(ctx: Context) {}
     fun check(ctx: Context, tell: Boolean) {}

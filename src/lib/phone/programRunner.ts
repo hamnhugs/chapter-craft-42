@@ -42,9 +42,18 @@ const active = () => !!state && !["done", "stopped", "failed"].includes(state.ph
 class Stopped extends Error {}
 /** A step on the screen that does not fit any more ends the program: the taps
  *  after it would land on something else. */
-class Lost extends Error {}
+class Lost extends Error {
+  /** Where a top-level screen step broke: the AI can take it from there. */
+  constructor(message: string, readonly at: number | null = null) { super(message); }
+}
+/** The last thing done may have opened another app, which takes a moment. */
+let leaving = false;
+/** The top-level step being done now, or null inside a repeat or an if. */
+let topAt: number | null = null;
 /** This run has the screen (begin was asked for). */
 let holding = false;
+/** An opened app gets this long to take Bookworm's place on the screen. */
+const ARRIVE_MS = 10_000;
 
 async function until(ms: number, mine: number): Promise<void> {
   const end = Date.now() + ms;
@@ -130,6 +139,19 @@ async function touch(s: Extract<ProgramStep, { fields: unknown }>, mine: number)
     }
   }
 }
+/** After a step that opens something, Bookworm is still in front for a moment,
+ *  and a tap sent then is refused ("own") at once. Only looked at, never
+ *  pressed: a press sent twice could do a thing twice. */
+async function arrive(mine: number): Promise<void> {
+  const end = Date.now() + ARRIVE_MS;
+  for (;;) {
+    const a = await screen.look();
+    if (mine !== gen) throw new Stopped();
+    if (a.ok || a.code !== "own" || Date.now() > end) return; // the step itself says what is wrong
+    await until(250, mine);
+  }
+}
+
 /** A place on the screen never decides a press that matters: what is there now
  *  has to be harmless. */
 async function spotTap(x: number, y: number, long: boolean): Promise<ScreenAnswer> {
@@ -141,9 +163,10 @@ async function spotTap(x: number, y: number, long: boolean): Promise<ScreenAnswe
   return screen.tap({ x, y }, long);
 }
 
-async function go(steps: ProgramStep[], mine: number): Promise<void> {
-  for (const s of steps) {
+async function go(steps: ProgramStep[], mine: number, top = false): Promise<void> {
+  for (const [i, s] of steps.entries()) {
     if (mine !== gen) throw new Stopped();
+    if (top) topAt = i; else if (s.act === "repeat" || s.act === "if") topAt = null;
     if (s.act === "repeat") { for (let i = 0; i < s.times; i++) await go(s.steps, mine); continue; }
     if (s.act === "if") {
       let yes = false;
@@ -163,19 +186,42 @@ async function go(steps: ProgramStep[], mine: number): Promise<void> {
       // Before asking: Stop may come while the phone is still answering.
       if (s.act === "flashlight") lit = s.fields.on === true;
       if (SCREEN_ACTS.includes(s.act)) {
+        if (leaving) { leaving = false; await arrive(mine); }
         const a = await touch(s, mine);
         if (mine !== gen) throw new Stopped();
-        if (!a.ok) throw new Lost(`${sayStep(s)}: ${a.code === "not_found" ? "it is not on the screen" : a.code === "ambiguous" ? "there is more than one of those" : a.error}`);
+        if (!a.ok) throw new Lost(`${sayStep(s)}: ${a.code === "not_found" ? "it is not on the screen" : a.code === "ambiguous" ? "there is more than one of those" : a.error}`, a.code === "not_found" || a.code === "ambiguous" || a.code === "stale" ? topAt : null);
         patch({ done: Math.min(state!.total, state!.done + 1) });
         continue;
       }
       const a = await askPhone(s.act, s.fields);
+      leaving = true;
       if (mine !== gen) throw new Stopped();
       const problem = !a.ok ? a.error || "that did not work" : a.shown === "tap" ? "tap the notification to open it" : a.shown === "waiting" ? "it opens when you unlock the phone" : "";
       if (problem) note(`${sayStep(s)}: ${problem}`);
     }
     patch({ done: Math.min(state!.total, state!.done + 1), endsAt: undefined });
   }
+}
+
+/** Off for a phone where the hand-over misbehaves: localStorage
+ *  "bw_program_repair" = "0". */
+const repairOn = () => { try { return localStorage.getItem("bw_program_repair") !== "0"; } catch { return true; } };
+
+/** Hand a broken routine to the screen agent, in ask mode: anything that
+ *  posts, sends, buys or deletes is still asked about. Its permission is the
+ *  routine's own name and steps, which the person kept. */
+function handOver(program: PhoneProgram, at: number, why: string): void {
+  const rest = program.steps.slice(at).map((st) => sayStep(st).replace(/:$/, "")).join("; ");
+  const id = `repair-${program.id}-${Date.now()}`;
+  patch({ fixing: id }); // the routine's card follows it from here
+  screenAgent.start({
+    id,
+    said: program.name,
+    mode: "ask",
+    note: `This is the user's saved routine "${program.name}". It stopped because the app looks different now (${why}). ` +
+      `What was left to do: ${rest}. Do that from the screen as it is now, then say done.`,
+    repairs: { programId: program.id, keep: at },
+  });
 }
 
 function end(phase: ProgramRun["phase"], line: string) {
@@ -209,11 +255,23 @@ export const programRunner = {
         if (mine !== gen) throw new Stopped();
         if (!b.ok) throw new Lost(b.code === "off" ? "Screen control is off. Turn it on in Settings, under Voice." : b.error);
       }
-      await go(program.steps, mine);
+      topAt = null;
+      leaving = false;
+      await go(program.steps, mine, true);
     };
     void start().then(
       () => { if (mine === gen) { end("done", state!.problems.length ? "Done, with something to look at" : "Done"); wormGesture(state!.problems.length ? "oops" : "cheer"); } },
-      (e) => { if (mine === gen && e instanceof Lost) { note(e.message); end("failed", "It stopped there"); wormGesture("oops"); } else if (mine === gen && !(e instanceof Stopped)) { console.error("[program]", e); end("failed", "It stopped unexpectedly"); } },
+      (e) => {
+        if (mine === gen && e instanceof Lost) {
+          note(e.message);
+          // The app looks different now: the AI takes it from the step that
+          // no longer fits, and what it does then is kept as the new routine.
+          if (e.at !== null && repairOn()) {
+            end("failed", "That step has changed in the app, so I'm working it out");
+            handOver(program, e.at, e.message);
+          } else { end("failed", "It stopped there"); wormGesture("oops"); }
+        } else if (mine === gen && !(e instanceof Stopped)) { console.error("[program]", e); end("failed", "It stopped unexpectedly"); }
+      },
     );
     return runId;
   },

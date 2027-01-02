@@ -1,3 +1,5 @@
+import { isNativeShell } from "@/lib/nativeShell";
+import { BufferVoice, bufferVoiceOn } from "@/lib/bufferVoice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { stripFigureMarkers } from "@/lib/bookFigures";
 import { useChatSettings } from "@/hooks/useChatSettings";
@@ -9,9 +11,10 @@ import {
   completeTtsCapture,
   discardTtsCapture,
 } from "@/lib/ttsAudioCache";
-import { attachVoiceTap, noteWordBoundary, resumeVoiceTap } from "@/lib/sprite/voiceTap";
+import { attachVoiceTap, duckVoice, noteWordBoundary, resumeVoiceTap } from "@/lib/sprite/voiceTap";
 import { markdownLinksToText } from "@/lib/pageLinks";
 import { spokenPages } from "@/lib/spokenPages";
+import { leftToSay } from "@/lib/speakable";
 
 // Unified read-aloud for the merged Chat ("Talk") surface.
 //
@@ -180,6 +183,16 @@ export interface SpeakOptions {
   passing?: boolean;
 }
 
+/** A reply being spoken while it is still being written (speakStream). */
+export interface SpeechStream {
+  /** The reply so far (cumulative, not a delta). Finished sentences in it are
+   *  spoken; an unfinished tail waits for more. */
+  push: (soFar: string) => void;
+  /** No more is coming. `final` is the reply as it ended up: what it adds to
+   *  what was pushed is said too. Safe to call more than once. */
+  end: (final?: string) => void;
+}
+
 export interface ReadAloudController {
   /** Id of the message currently being spoken, or null. */
   speakingId: string | null;
@@ -189,12 +202,20 @@ export interface ReadAloudController {
   /** True while playback is paused in place (the session stays live). */
   isPaused: boolean;
   speak: (text: string, opts?: SpeakOptions) => void;
+  /** Start speaking a reply that is still streaming in. One session, like
+   *  speak(): onDone settles exactly once, after end() and the last sentence,
+   *  or on stop/supersede/error. */
+  speakStream: (opts?: SpeakOptions) => SpeechStream;
   /** Stop any in-flight synthesis/playback (settles the session "stopped"). */
   stop: () => void;
   /** Pause playback in place (barge-in verification) — session stays live. */
   pause: () => void;
   /** Resume playback paused by pause(). */
   resume: () => void;
+  /** Fade the voice to `level` (0..1) over `ms` without stopping it: how
+   *  hands-free softens the voice when someone starts talking over it.
+   *  False where it can't (the browser voice): pause instead. */
+  duck: (level: number, ms: number) => boolean;
   /** User-facing pause/resume toggle (smart-rewinds after a long pause). */
   togglePause: () => void;
   /** Seek ~10s back (Inworld) / previous sentence (browser voice). */
@@ -232,6 +253,14 @@ interface SeekSession {
   /** Browser path: bumped on every (re-)enqueue so utterance events from a
    *  cancelled batch are inert (cancel fires their onend/onerror async). */
   enqueueGen: number;
+  /** speakStream only: true while more chunks may still be added. */
+  open?: boolean;
+  /** Inworld loop: waiting at the end of `chunks` for the next one. */
+  grew?: () => void;
+  /** Inworld loop: fetch a chunk ahead of time. */
+  fetchAhead?: (idx: number) => Promise<ArrayBuffer>;
+  /** Browser path: queue chunks added since the last enqueue. */
+  append?: () => void;
 }
 
 export function useReadAloud(): ReadAloudController {
@@ -274,6 +303,8 @@ export function useReadAloud(): ReadAloudController {
   const heartbeatRef = useRef(0);
   const lastEnqueuedRef = useRef(false); // browser path: final chunk queued
   const browserIdleTicksRef = useRef(0);
+  /** Element-volume fallback for duck(), when no Web Audio gain exists. */
+  const duckTimerRef = useRef<number | null>(null);
 
   const defaultRate = ttsRate || 1.05;
 
@@ -331,7 +362,11 @@ export function useReadAloud(): ReadAloudController {
       try { abortRef.current.abort(); } catch { /* no-op */ }
       abortRef.current = null;
     }
+    // A fade left over from a barge-in must not carry into the next reply.
+    if (duckTimerRef.current) { window.clearInterval(duckTimerRef.current); duckTimerRef.current = null; }
+    duckVoice(1, 0);
     if (audioRef.current) {
+      try { audioRef.current.volume = 1; } catch { /* no-op */ }
       try { audioRef.current.pause(); } catch { /* no-op */ }
       audioRef.current.onended = null;
       audioRef.current.onerror = null;
@@ -356,6 +391,26 @@ export function useReadAloud(): ReadAloudController {
   }, [settleSession]);
 
   const stop = useCallback(() => terminate("stopped"), [terminate]);
+
+  const duck = useCallback((level: number, ms: number): boolean => {
+    const target = Math.min(1, Math.max(0, level));
+    const st = seekStateRef.current;
+    // The browser voice's volume is fixed per utterance: nothing to fade.
+    if (st && st.mode === "browser") return false;
+    if (duckVoice(target, ms)) return true;
+    const a = audioRef.current;
+    if (!a) return false;
+    if (duckTimerRef.current) { window.clearInterval(duckTimerRef.current); duckTimerRef.current = null; }
+    const from = a.volume;
+    const began = Date.now();
+    if (ms <= 0) { a.volume = target; return true; }
+    duckTimerRef.current = window.setInterval(() => {
+      const k = Math.min(1, (Date.now() - began) / ms);
+      try { a.volume = from + (target - from) * k; } catch { /* no-op */ }
+      if (k >= 1 && duckTimerRef.current) { window.clearInterval(duckTimerRef.current); duckTimerRef.current = null; }
+    }, 16);
+    return true;
+  }, []);
 
   // Pause/resume in place — used by the mini-player and by hands-free
   // barge-in verification, so a false alarm (cough, background noise) can
@@ -455,6 +510,10 @@ export function useReadAloud(): ReadAloudController {
     watchdogRef.current = window.setInterval(() => {
       if (session !== sessionRef.current) { stopWatchdog(); return; }
       if (pausedRef.current) { heartbeatRef.current = Date.now(); return; }
+      // A streamed reply waiting on its next sentence (a tool round can take
+      // longer than STALL_MS) is not wedged: the caller always ends it.
+      const live = seekStateRef.current;
+      if (live && live.session === session && live.open) heartbeatRef.current = Date.now();
       const synth = synthRef.current;
       // Dropped-event completion: once the final browser chunk is queued, an
       // engine that is idle AND empty on two consecutive ticks has finished —
@@ -494,10 +553,19 @@ export function useReadAloud(): ReadAloudController {
       }
       const st = seekStateRef.current;
       if (st && st.session === session) st.mode = "browser"; // Inworld fallback lands here mid-session
-      const enqueueFrom = (from: number) => {
+      let queued = -1; // chunks handed to the engine so far (-1: none yet)
+      let lastUtter: SpeechSynthesisUtterance | null = null;
+      const enqueueRange = (from: number, gen: number) => {
         if (session !== sessionRef.current) return;
-        const gen = st ? ++st.enqueueGen : 0;
         const live = () => session === sessionRef.current && (!st || st.enqueueGen === gen);
+        const fin = () => {
+          if (!live()) return;
+          clearId(id);
+          setProgress(null);
+          settleSession(session, "ended");
+        };
+        // A streamed reply still being written has no last chunk yet.
+        const open = !!st?.open;
         for (let idx = from; idx < chunks.length; idx++) {
           const u = new SpeechSynthesisUtterance(chunks[idx]);
           u.rate = rate;
@@ -519,23 +587,35 @@ export function useReadAloud(): ReadAloudController {
             if (e.name === "sentence") return;
             noteWordBoundary(e.charLength);
           };
-          if (idx === chunks.length - 1) {
-            const fin = () => {
-              if (!live()) return;
-              clearId(id);
-              setProgress(null);
-              settleSession(session, "ended");
-            };
+          if (idx === chunks.length - 1 && !open) {
             u.onend = fin;
             u.onerror = fin;
           } else {
             u.onend = bumpHeartbeat;
           }
           synth.speak(u);
+          lastUtter = u;
         }
-        lastEnqueuedRef.current = true;
+        queued = chunks.length;
+        if (!open) {
+          // Closed with nothing new to queue: the last one queued is the end.
+          if (from >= chunks.length && lastUtter) { lastUtter.onend = fin; lastUtter.onerror = fin; }
+          lastEnqueuedRef.current = true;
+        }
+      };
+      const enqueueFrom = (from: number) => {
+        if (session !== sessionRef.current) return;
+        enqueueRange(from, st ? ++st.enqueueGen : 0);
       };
       enqueueRef.current = enqueueFrom;
+      // speakStream: more chunks (or the close) after the first enqueue go on
+      // the end of the engine's queue, without cancelling what is playing.
+      if (st && st.session === session) {
+        st.append = () => {
+          if (queued < 0) return; // the first enqueue (voices loading) takes them all
+          enqueueRange(queued, st.enqueueGen);
+        };
+      }
       try { synth.cancel(); } catch { /* no-op */ }
       const genBefore = st ? st.enqueueGen : 0;
       ensureVoices(synth).then(() => {
@@ -617,9 +697,13 @@ export function useReadAloud(): ReadAloudController {
       const st = seekStateRef.current;
       if (!st || st.session !== session) return;
       // Retain the fetched MP3 chunks so the message can be downloaded later
-      // without re-synthesizing (Inworld bills per character).
-      beginTtsCapture(id, chunks.length);
-      st.buffers.forEach((buf, idx) => { if (buf) addTtsChunkAt(id, idx, buf); });
+      // without re-synthesizing (Inworld bills per character). Not for a
+      // streamed reply: its length is unknown until it ends.
+      const capture = !st.open;
+      if (capture) {
+        beginTtsCapture(id, chunks.length);
+        st.buffers.forEach((buf, idx) => { if (buf) addTtsChunkAt(id, idx, buf); });
+      }
 
       // Fixed for the session: a setting changed mid-read must not switch
       // the performance halfway through a reply (or its cached download).
@@ -651,7 +735,7 @@ export function useReadAloud(): ReadAloudController {
               // session must not write into a NEW capture that reuses the
               // same bubble id (re-speak after a voice change would bake one
               // wrong-voice sentence into the downloadable MP3).
-              if (session === sessionRef.current) addTtsChunkAt(id, idx, buf);
+              if (capture && session === sessionRef.current) addTtsChunkAt(id, idx, buf);
               return buf;
             })
             .finally(() => { inflight.delete(idx); });
@@ -659,13 +743,16 @@ export function useReadAloud(): ReadAloudController {
         }
         return p;
       };
+      st.fetchAhead = getChunk;
 
       const playBuffer = (buf: ArrayBuffer, chunkIdx: number, startAt: number): Promise<"ok" | "blocked"> =>
         new Promise((resolve) => {
           const url = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
           let audio = audioRef.current;
           if (!audio) {
-            audio = new Audio();
+            // In the Android app the voice plays from decoded audio, so it
+            // doesn't take audio focus from the music (lib/bufferVoice.ts).
+            audio = isNativeShell && bufferVoiceOn() ? (new BufferVoice() as unknown as HTMLAudioElement) : new Audio();
             // Persistent progress listeners: audible playback continuously
             // feeds the watchdog heartbeat.
             audio.addEventListener("timeupdate", bumpHeartbeat);
@@ -679,7 +766,7 @@ export function useReadAloud(): ReadAloudController {
             // src, it never nulls the ref). attachVoiceTap connects
             // ctx.destination before it does anything else, so a failure here
             // costs a still mouth, never silent audio.
-            attachVoiceTap(audio);
+            if (audio instanceof HTMLAudioElement) attachVoiceTap(audio);
           }
           // Cheap no-op unless the autoplay policy suspended the context.
           resumeVoiceTap();
@@ -725,12 +812,19 @@ export function useReadAloud(): ReadAloudController {
 
       let i = 0;
       let startAt = 0;
-      while (i < chunks.length) {
+      for (;;) {
+        if (i >= chunks.length) {
+          if (!st.open) break;
+          // A streamed reply: wait for its next sentence (or its end).
+          await new Promise<void>((r) => { st.grew = () => { st.grew = undefined; r(); }; });
+          if (session !== sessionRef.current) return;
+          continue;
+        }
         let buf: ArrayBuffer;
         try {
           buf = await getChunk(i);
         } catch {
-          discardTtsCapture(id); // partial audio would download truncated
+          if (capture) discardTtsCapture(id); // partial audio would download truncated
           if (session !== sessionRef.current) return;
           // Honor a seek posted while this fetch was in flight — the user's
           // navigation must survive the engine handover (an end-seek settles
@@ -772,7 +866,7 @@ export function useReadAloud(): ReadAloudController {
         const status = await playBuffer(buf, i, startAt);
         if (session !== sessionRef.current) return;
         if (status === "blocked") {
-          discardTtsCapture(id);
+          if (capture) discardTtsCapture(id);
           terminate("error");
           return;
         }
@@ -783,7 +877,7 @@ export function useReadAloud(): ReadAloudController {
         i++;
       }
       if (session === sessionRef.current) {
-        completeTtsCapture(id);
+        if (capture) completeTtsCapture(id);
         clearId(id);
         setProgress(null);
         settleSession(session, "ended");
@@ -844,6 +938,93 @@ export function useReadAloud(): ReadAloudController {
     [inworldEnabled, inworldVoiceId, inworldModel, inworldDelivery, inworldDirection, defaultRate, terminate, startWatchdog, inworldSpeakChunks, browserSpeakChunks],
   );
 
+  /** speak(), for a reply still being written: the first finished sentence
+   *  starts the voice, and each one after it is queued as it arrives (Inworld
+   *  fetches one ahead, so there is no gap). Used by hands-free. */
+  const speakStream = useCallback(
+    (opts?: SpeakOptions): SpeechStream => {
+      terminate("superseded"); // settles any prior session, bumps sessionRef
+      const session = sessionRef.current;
+      cbRef.current = { session, onEnd: opts?.onEnd, onDone: opts?.onDone, settled: false };
+      activeSessionRef.current = true;
+      const id = opts?.id || `speak-${Date.now()}`;
+      setSpeakingId(id);
+      const rate = clampRate(opts?.rate, defaultRate);
+      const mode: ReadAloudMode = inworldEnabled && inworldVoiceId ? "inworld" : "browser";
+      const chunks: string[] = [];
+      const st: SeekSession = {
+        session, id, chunks, rate, mode, index: 0,
+        durations: [], buffers: [], seekTo: null, enqueueGen: 0, open: true,
+      };
+      seekStateRef.current = st;
+      startWatchdog(session, id);
+      const live = () => session === sessionRef.current && seekStateRef.current === st;
+
+      let started = false;
+      let raw = "";      // everything pushed so far
+      let pending = "";  // pushed, not yet a chunk (an unfinished sentence)
+      const add = (text: string) => {
+        const clean = stripMarkdownForTts(text);
+        const pieces = clean ? splitIntoChunks(clean) : [];
+        for (const piece of pieces) { chunks.push(piece); st.durations.push(null); st.buffers.push(null); }
+        if (!started) {
+          if (!chunks.length) return;
+          started = true;
+          if (mode === "inworld") void inworldSpeakChunks(chunks, id, session, rate);
+          else browserSpeakChunks(chunks, id, session, rate);
+          return;
+        }
+        if (st.mode === "inworld") {
+          // Fetch the next sentence while this one plays, and wake the loop
+          // if it is already waiting at the end.
+          const next = st.index + 1;
+          if (next < chunks.length) st.fetchAhead?.(next).catch(() => { /* awaited later */ });
+          st.grew?.();
+        } else {
+          st.append?.();
+        }
+      };
+      const takeFinished = () => {
+        // Everything up to the last finished sentence (an end mark and a
+        // space) or line break; an unfinished tail stays pending.
+        const m = /^[\s\S]*(?:[.!?…]["'”’)\]]*\s+|\n)/.exec(pending);
+        if (!m) return;
+        const done = m[0];
+        pending = pending.slice(done.length);
+        add(done);
+      };
+      const push = (soFar: string) => {
+        if (!live() || !st.open) return;
+        // The reply is only ever pushed as it grows. Anything else was
+        // rewritten, and end(final) sorts that out.
+        if (!soFar.startsWith(raw)) return;
+        pending += soFar.slice(raw.length);
+        raw = soFar;
+        takeFinished();
+      };
+      const end = (final?: string) => {
+        if (!st.open) return;
+        if (!live()) { st.open = false; return; }
+        const rest = final === undefined ? pending : leftToSay(raw.slice(0, raw.length - pending.length), final);
+        pending = "";
+        raw = final ?? raw;
+        st.open = false; // before the last add, so the engines know it is the last
+        if (rest.trim()) add(rest);
+        if (!started) {
+          // Nothing was ever said (an empty reply): settle like speak("") does.
+          clearId(id);
+          setProgress(null);
+          settleSession(session, "ended");
+          return;
+        }
+        if (st.mode === "inworld") st.grew?.();
+        else st.append?.();
+      };
+      return { push, end };
+    },
+    [inworldEnabled, inworldVoiceId, defaultRate, terminate, startWatchdog, inworldSpeakChunks, browserSpeakChunks, clearId, settleSession],
+  );
+
   useEffect(() => () => { stop(); stopWatchdog(); }, [stop, stopWatchdog]);
 
   return {
@@ -852,9 +1033,11 @@ export function useReadAloud(): ReadAloudController {
     progress,
     isPaused,
     speak,
+    speakStream,
     stop,
     pause,
     resume,
+    duck,
     togglePause,
     skipBack,
     skipForward,
