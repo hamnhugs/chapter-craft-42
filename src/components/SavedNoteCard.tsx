@@ -45,10 +45,13 @@ export function SavedNoteCard({
   notes,
   onOpenNote,
   onOpenNotebook,
+  onOpenPage,
 }: {
   notes: SavedNoteEvent[];
   onOpenNote: (entryId: string) => void;
   onOpenNotebook?: (notebookId: string) => void;
+  /** Straight to the spot in the book, without going through the note. */
+  onOpenPage?: (bookId: string, page: number, quote: string | null) => void;
 }) {
   if (notes.length === 0) return null;
   const first = notes[0];
@@ -58,13 +61,15 @@ export function SavedNoteCard({
     else onOpenNote(first.entryId);
   };
   const label = many ? `${headline(first, notes.length)}. Open the notebook.` : `${headline(first, 1)}: ${first.title}.${first.at ? ` Added ${exactDate(first.at)}.` : ""} Open the note.`;
+  const page = pageText(first.pageLabel, first.page);
   return (
+    <div className="w-full max-w-[26rem] min-w-0">
     <button
       type="button"
       onClick={open}
       aria-label={label}
       data-testid="saved-note-card"
-      className="saved-note-card group/card mt-2 w-full max-w-[26rem] min-w-0 text-left rounded-2xl border border-primary/30 bg-surface-container-high px-4 py-3 shadow-md transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
+      className="saved-note-card group/card mt-2 w-full min-w-0 text-left rounded-2xl border border-primary/30 bg-surface-container-high px-4 py-3 shadow-md transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
     >
       <span className="flex items-center gap-2">
         <span className="saved-note-check grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" aria-hidden>
@@ -92,6 +97,17 @@ export function SavedNoteCard({
         </>
       )}
     </button>
+    {!many && onOpenPage && first.bookId && first.page ? (
+      <button
+        type="button"
+        onClick={() => onOpenPage(first.bookId!, first.page!, first.quote ?? null)}
+        className="mt-2 inline-flex h-11 max-w-full items-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        <span className="material-symbols-outlined text-[18px]" aria-hidden>menu_book</span>
+        <span className="truncate">Open {page || "the page"}</span>
+      </button>
+    ) : null}
+    </div>
   );
 }
 

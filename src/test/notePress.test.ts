@@ -77,7 +77,7 @@ describe("ChatPanel long-press wiring", () => {
   });
 
   it("offers an undo, so a misfire costs one tap", () => {
-    expect(block).toContain("deleteVoiceNote(note.id)");
+    expect(block).toContain("undoMoment(saved.entryId)");
     expect(block).toContain('label: "Undo"');
   });
 
