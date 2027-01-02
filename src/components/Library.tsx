@@ -20,6 +20,8 @@ import { catalogJobs, useCatalogJobs } from "@/lib/catalogJobs";
 import { figureJobs, useFigureJobs } from "@/lib/figureJobs";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { autoTagBooks } from "@/lib/autoTag";
+import { again } from "@/lib/background/again";
+import { backgroundOn, isWaiting } from "@/lib/background/house";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -371,7 +373,7 @@ const Library: React.FC = () => {
   // on the book card is where the reasons are explained.
   const enqueueFigures = (bookId: string, file: File) => {
     if (!autoExtractFigures) return;
-    if (!apiKey && !isAdmin) return;
+    if (!backgroundOn() && !apiKey && !isAdmin) return;
     const book = booksRef.current.find((b) => b.id === bookId);
     figureJobs.enqueue({
       bookId,
@@ -384,7 +386,8 @@ const Library: React.FC = () => {
   };
 
   const enqueueCatalog = (bookId: string) => {
-    if (!autoCatalogOnUpload) return;
+    // On the house it costs nobody anything, so there is nothing to opt into.
+    if (!autoCatalogOnUpload && !backgroundOn()) return;
     catalogJobs.enqueue({
       bookId,
       getBook: () => booksRef.current.find((b) => b.id === bookId),
@@ -570,6 +573,7 @@ const Library: React.FC = () => {
         try { await updateBookTags(r.id, r.category, r.tags); } catch { /* next book */ }
       }
     } catch (e) {
+      if (isWaiting(e)) { for (const b of targets) again.note("tags", b.id); return; }
       console.warn("Auto-tag on upload skipped:", e);
     }
   };
@@ -617,7 +621,7 @@ const Library: React.FC = () => {
     // a minute of anyone's first visit; a slow one finishes behind Chat.
     for (let i = 0; chaptersComing && i < 120 && !find()?.chapters.length; i++) {
       const job = structureJobs.get(bookId);
-      if (job?.status === "error" || job?.status === "done") break;
+      if (job?.status === "error" || job?.status === "done" || job?.status === "waiting") break;
       await new Promise((r) => setTimeout(r, 500));
     }
     const job = structureJobs.get(bookId)?.status;
@@ -755,7 +759,7 @@ const Library: React.FC = () => {
           const priorBook = books.find((b) => b.id === finalBookId);
           const isPdfUpload = fileToUpload.name.toLowerCase().endsWith(".pdf");
           // Auto-chapterize is a Pro feature (also enforced in the edge function).
-          if (planLoaded && !isPaid) {
+          if (planLoaded && !isPaid && !backgroundOn()) {
             // Not in the middle of someone's first minute here.
             if (isPdfUpload && !forSetup) {
               toast("Auto-chapterize is a Pro feature — upgrade to detect chapters automatically.", { id: "auto-structure-pro" });
@@ -869,7 +873,7 @@ const Library: React.FC = () => {
 
   const runDetect = (book: BookDocument) => {
     if (!book.fileName.toLowerCase().endsWith(".pdf")) return;
-    if (planLoaded && !isPaid) {
+    if (planLoaded && !isPaid && !backgroundOn()) {
       openPricing("auto-structure");
       return;
     }
@@ -911,7 +915,7 @@ const Library: React.FC = () => {
     // exempt) — the run could only end in a 402 AFTER the minutes-long PDF
     // scan. Say what actually unblocks it, before any scanning; the retired
     // paywall (openPricing no-ops under OPEN_ACCESS) is not the answer.
-    if (!apiKey && adminLoaded && !isAdmin) {
+    if (!backgroundOn() && !apiKey && adminLoaded && !isAdmin) {
       toast("Figure extraction needs your OpenRouter API key — add one in Settings → API keys.");
       return;
     }
@@ -958,6 +962,7 @@ const Library: React.FC = () => {
     for (const [id, j] of Object.entries(catJobs)) if (live((j as { status?: string })?.status)) m.set(id, "Writing summary…");
     for (const [id, j] of Object.entries(figJobs)) if (live((j as { status?: string })?.status)) m.set(id, "Finding figures…");
     for (const [id, j] of Object.entries(jobs)) if (live((j as { status?: string })?.status)) m.set(id, "Finding chapters…");
+    for (const [id, j] of [...Object.entries(catJobs), ...Object.entries(jobs)]) if (j.status === "waiting" && !m.has(id)) m.set(id, "Waiting its turn");
     return m;
   }, [jobs, figJobs, catJobs]);
 

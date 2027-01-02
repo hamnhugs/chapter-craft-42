@@ -23,6 +23,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { houseFetch } from "../_shared/house-llm.ts";
+import { jsonIn } from "../_shared/house-pick.ts";
 import { embedBatch, EMBEDDING_DIMS, EMBEDDING_MODEL_ID } from "../_shared/embed.ts";
 
 const corsHeaders = {
@@ -137,7 +139,7 @@ serve(async (req) => {
       const gists = cluster.map((r) => r.gist).filter(Boolean).slice(0, 10);
       if (gists.length === 0) continue;
 
-      const draft = await draftPrompt(gists, existingNames);
+      const draft = await draftPrompt(user.id, gists, existingNames);
       if (!draft) continue;
       if (nameCollides(draft.name, existingNames)) continue;
 
@@ -202,9 +204,7 @@ interface Draft {
  * so the human gate is what makes this safe, not the wording below. The
  * instruction to describe rather than follow is belt, not braces.
  */
-async function draftPrompt(gists: string[], existingNames: string[]): Promise<Draft | null> {
-  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-  if (!LOVABLE_API_KEY) return null;
+async function draftPrompt(userId: string, gists: string[], existingNames: string[]): Promise<Draft | null> {
 
   const system =
     "You write system prompts for a reading and writing assistant. You will be shown several of ONE user's recent requests that none of their saved prompts fitted. " +
@@ -217,16 +217,19 @@ async function draftPrompt(gists: string[], existingNames: string[]): Promise<Dr
   const userMsg = `Requests that fitted none of their prompts:\n${gists.map((g) => `- ${g}`).join("\n")}\n\nDraft the prompt now.`;
 
   try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [{ role: "system", content: system }, { role: "user", content: userMsg }],
-        response_format: { type: "json_object" },
-        temperature: 0.4,
-      }),
-    });
+    const ask = { messages: [{ role: "system", content: system }, { role: "user", content: userMsg }], response_format: { type: "json_object" } };
+    // On the house's free models when background jobs are switched on. None
+    // free: the messages stay, and the next sweep drafts from them.
+    let res = await houseFetch(userId, "new-prompts", ask);
+    if (!res) {
+      const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+      if (!LOVABLE_API_KEY) return null;
+      res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "google/gemini-2.5-flash", ...ask, temperature: 0.4 }),
+      });
+    }
     if (!res.ok) {
       console.error("drafting call failed:", res.status, (await res.text()).slice(0, 200));
       return null;
@@ -234,7 +237,8 @@ async function draftPrompt(gists: string[], existingNames: string[]): Promise<Dr
     const j = await res.json();
     const raw = j.choices?.[0]?.message?.content;
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
+    const parsed = jsonIn(raw);
+    if (!parsed) return null;
     // A model that says the cluster has no single purpose is telling us there
     // is no prompt to write. Believe it rather than shipping a vague one.
     if (parsed.confident === false) return null;

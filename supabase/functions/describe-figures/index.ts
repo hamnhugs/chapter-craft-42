@@ -20,6 +20,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isEntitled } from "../_shared/entitled.ts";
+import { houseFetch } from "../_shared/house-llm.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -188,10 +189,18 @@ serve(async (req) => {
     const rawRequested = String(body?.model || "").trim() || settingsModel;
     const requestedModel = isOpenRouterId(rawRequested) ? rawRequested : DEFAULT_MODEL;
 
-    let endpoint: string;
-    let key: string;
-    let model: string;
-    if (orKey) {
+    const messages = buildMessages(bookTitle, figures, candidates);
+    // On the house's free models that can see, when background jobs are
+    // switched on. None free: the app tries this batch again in a moment.
+    const house = await houseFetch(user.id, "figures", { messages, max_tokens: 4000, response_format: { type: "json_object" } }, { vision: true });
+    if (house?.status === 503) return json({ error: "Every free model that can see pictures is busy. Try again in a few minutes." }, 503);
+
+    let endpoint = "";
+    let key = "";
+    let model = "";
+    if (house) {
+      // Answered already.
+    } else if (orKey) {
       endpoint = "https://openrouter.ai/api/v1/chat/completions";
       key = orKey;
       model = requestedModel;
@@ -212,8 +221,7 @@ serve(async (req) => {
         : DEFAULT_MODEL;
     }
 
-    const messages = buildMessages(bookTitle, figures, candidates);
-    const aiResp = await callModel(endpoint, key, model, messages);
+    const aiResp = house ?? await callModel(endpoint, key, model, messages);
     if (!aiResp.ok) {
       const t = await aiResp.text().catch(() => "");
       // Attribute errors to the provider that actually served the request.
@@ -274,7 +282,7 @@ serve(async (req) => {
       };
     });
 
-    return json({ results, model_used: model });
+    return json({ results, model_used: model || aiJson?.model || "" });
   } catch (e: any) {
     console.error("[describe-figures]", e?.message || e);
     return json({ error: e?.message || "describe-figures failed" }, 500);

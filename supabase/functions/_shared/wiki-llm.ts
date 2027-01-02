@@ -1,7 +1,13 @@
 // Helper to route wiki LLM calls through OpenRouter (when the user has chosen
 // a wiki_model + has an OpenRouter key) or the Lovable AI Gateway by default.
+//
+// wikiFetch first offers the job to the house's free models (house-llm.ts),
+// and only uses the target above while those are switched off.
+
+import { houseFetch } from "./house-llm.ts";
 
 export interface WikiLlmTarget {
+  userId: string;
   url: string;
   headers: Record<string, string>;
   model: string;
@@ -29,6 +35,7 @@ export async function resolveWikiLlm(
 
   if (wikiModel && openrouterKey) {
     return {
+      userId,
       url: "https://openrouter.ai/api/v1/chat/completions",
       headers: {
         Authorization: `Bearer ${openrouterKey}`,
@@ -42,6 +49,7 @@ export async function resolveWikiLlm(
   }
 
   return {
+    userId,
     url: "https://ai.gateway.lovable.dev/v1/chat/completions",
     headers: {
       Authorization: `Bearer ${LOVABLE_API_KEY}`,
@@ -50,4 +58,12 @@ export async function resolveWikiLlm(
     model: DEFAULT_MODEL,
     provider: "lovable",
   };
+}
+
+/** The request every wiki job makes. `body` needs no model: the target's is
+ *  filled in. With free background jobs on, a 503 means "later". */
+// deno-lint-ignore no-explicit-any
+export async function wikiFetch(llm: WikiLlmTarget, job: string, body: any): Promise<Response> {
+  return await houseFetch(llm.userId, job, body)
+    ?? await fetch(llm.url, { method: "POST", headers: llm.headers, body: JSON.stringify({ model: llm.model, ...body }) });
 }

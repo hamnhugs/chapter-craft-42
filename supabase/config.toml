@@ -53,3 +53,10 @@ verify_jwt = false
 
 [functions.gif-search]
 verify_jwt = true
+
+[functions.background-ask]
+verify_jwt = true
+
+# Woken by pg_cron with a token the database made for itself, not by a person.
+[functions.background-tick]
+verify_jwt = false

@@ -1,5 +1,6 @@
 import { loadPdfjs } from "@/lib/pdfjsLazy";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { WaitingError } from "@/lib/background/house";
 import { supabase } from "@/integrations/supabase/client";
 import { Chapter } from "@/types/library";
 
@@ -269,6 +270,7 @@ async function callAutoStructure(body: {
 }): Promise<{ entries: { i: number; title: string; level: number; kind: string; page: number }[]; doc_type: string }> {
   const { data, error } = await supabase.functions.invoke("auto-structure", { body });
   if (error) throw new Error(error.message || "AI request failed");
+  if ((data as any)?.waiting) throw new WaitingError();
   if ((data as any)?.error) throw new Error((data as any).error);
   const entries = (data as any)?.entries;
   if (!Array.isArray(entries) || entries.length === 0) {

@@ -27,6 +27,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useVisitTracker } from "@/hooks/useVisitTracker";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import LibraryReader from "@/components/wormholes/LibraryReader";
+import { useBackgroundKeeper } from "@/hooks/useBackgroundKeeper";
 import { useAutoSleepCycle } from "@/hooks/useAutoSleepCycle";
 import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
 import { isNativeShell, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
@@ -316,6 +317,7 @@ const Shell: React.FC = () => {
       <WormCoach />
       <LibraryReader />
       <LibrarianKeeper />
+      <BackgroundKeeper />
       <AdInterstitial />
     </div>
   );
@@ -324,6 +326,8 @@ const Shell: React.FC = () => {
 /** Keeps the shelves in order, whichever tab is open. On its own, so its
  *  progress does not redraw the shell. */
 const LibrarianKeeper: React.FC = () => { useLibrarianKeeper(); return null; };
+/** Background jobs that had to wait for a free model. */
+const BackgroundKeeper: React.FC = () => { useBackgroundKeeper(); return null; };
 
 /** Voice wraps the whole shell, so hands-free outlives any one tab. */
 const Index: React.FC = () => (

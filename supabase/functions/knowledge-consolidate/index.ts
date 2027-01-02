@@ -37,7 +37,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { resolveWikiLlm } from "../_shared/wiki-llm.ts";
+import { resolveWikiLlm, wikiFetch, type WikiLlmTarget } from "../_shared/wiki-llm.ts";
 import {
   markProcessed,
   enqueueEntries,
@@ -133,7 +133,7 @@ async function reconsolidate(
   supabase: any,
   userId: string,
   lovableKey: string,
-  llm: { url: string; headers: Record<string, string>; model: string },
+  llm: WikiLlmTarget,
   wikiId: string | null,
 ): Promise<{ processed: number; edges_created: number; conflicts_inserted: number; edge_ids: string[] }> {
 
@@ -250,11 +250,7 @@ async function reconsolidate(
         .join("\n\n");
 
       // Ask the LLM for edges — zero is an acceptable answer.
-      const resp = await fetch(llm.url, {
-        method: "POST",
-        headers: llm.headers,
-        body: JSON.stringify({
-          model: llm.model,
+      const resp = await wikiFetch(llm, "link-notes", {
           messages: [
             {
               role: "system",
@@ -296,9 +292,10 @@ async function reconsolidate(
             },
           }],
           tool_choice: { type: "function", function: { name: "propose_edges" } },
-        }),
       });
 
+      // No free model right now: this note and the rest wait for the next run.
+      if (resp.status === 503) break;
       if (!resp.ok) { processedIds.push(item.id); continue; }
 
       const aiData = await resp.json();
@@ -449,7 +446,7 @@ export function cleanHook(raw: unknown): string | null {
 async function writeHooks(
   supabase: any,
   userId: string,
-  llm: { url: string; headers: Record<string, string>; model: string },
+  llm: WikiLlmTarget,
   wikiId: string | null,
 ): Promise<{ written: number; entry_ids: string[] }> {
   try {
@@ -469,11 +466,7 @@ async function writeHooks(
     const listing = notes
       .map((n, i) => `[${i}] ${n.title}\n${(n.content || "").replace(/\s+/g, " ").slice(0, 500)}`)
       .join("\n\n");
-    const resp = await fetch(llm.url, {
-      method: "POST",
-      headers: llm.headers,
-      body: JSON.stringify({
-        model: llm.model,
+    const resp = await wikiFetch(llm, "note-lines", {
         messages: [
           {
             role: "system",
@@ -504,7 +497,6 @@ async function writeHooks(
           },
         }],
         tool_choice: { type: "function", function: { name: "write_hooks" } },
-      }),
     });
     if (!resp.ok) return { written: 0, entry_ids: [] };
     const d = await resp.json();

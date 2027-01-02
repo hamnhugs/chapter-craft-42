@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
 import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
+import { forJob, isWaiting } from "@/lib/background/house";
 import { verifyGists, type GistCandidate } from "@/lib/gistVerification";
 import type { BookDocument, Chapter } from "@/types/library";
 
@@ -38,6 +39,8 @@ export interface GistRunResult {
    *  like `failed`, and reported apart from it because the cause is
    *  different: the model answered, it was just wrong. */
   rejected: number;
+  /** No free model could answer for some: they run by themselves later. */
+  waiting?: boolean;
   /** Chapters skipped because they already had a gist. */
   skipped: number;
   /** Set when the run stopped early on a DB failure. Everything in `written`
@@ -190,6 +193,7 @@ export async function generateBookGists(
   settings: { model: string; keys: GistKeys },
   onProgress?: (msg: string) => void,
 ): Promise<GistRunResult> {
+  settings = forJob("gists", settings);
   // ── Pre-flight: everything that should fail BEFORE any model spend ──────
   // (review-confirmed: probing the column after the first LLM batch bought a
   //  wasted batch on every pre-migration attempt).
@@ -221,6 +225,7 @@ export async function generateBookGists(
   const written: Record<string, string> = {};
   let failed = 0;
   let rejected = 0;
+  let waiting = false;
   // Built once — it describes the book, not the batch.
   const roster = contextRoster(book.chapters);
 
@@ -279,7 +284,10 @@ export async function generateBookGists(
           },
         ],
       });
-    } catch {
+    } catch (e) {
+      // Waiting: the other batches are asked too, so the server has all of
+      // them to work on while the app is away.
+      waiting ||= isWaiting(e);
       // Provider hiccup — this batch's chapters count as failed; later
       // batches still run so a transient error doesn't waste the whole pass.
       failed += batch.length;
@@ -347,5 +355,5 @@ export async function generateBookGists(
     }
   }
 
-  return { written, failed, rejected, skipped };
+  return { written, failed, rejected, skipped, ...(waiting ? { waiting } : {}) };
 }

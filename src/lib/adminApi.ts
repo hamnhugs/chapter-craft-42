@@ -174,3 +174,28 @@ export const saveAdminFreeMode = (f: Omit<AdminFreeMode, "spent_today" | "people
     _ongoing: f.ongoing, _questions_day: f.questions_day, _usd_day_each: f.usd_day_each,
     _upstream: f.upstream, _models: f.models, _price_in: f.price_in, _price_out: f.price_out,
   });
+
+// ── Background jobs on free models ──────────────────────────────────────────
+
+export interface BackgroundModel {
+  provider: "openrouter" | "gemini" | "nvidia"; model: string; label: string; rank: number; score: number | null;
+  vision: boolean; resting_until: string | null; last_ok_at: string | null; last_error: string | null;
+}
+export interface BackgroundJobState {
+  today: number; waiting: number; last_at: string | null; last_model: string | null;
+  failed_at: string | null; failed_why: string | null; failed_status: string | null; next_try_at: string | null;
+}
+export interface AdminBackground {
+  settings: { enabled: boolean; picker_model: string; per_person: number; per_day: number; picked_at: string | null; pick_notes: string; ticked_at: string | null };
+  models: BackgroundModel[];
+  jobs: Record<string, BackgroundJobState>;
+}
+export const fetchAdminBackground = async () => (await call("admin_background")) as AdminBackground | null;
+export const saveAdminBackground = (s: AdminBackground["settings"]) =>
+  call("admin_background_save", { _enabled: s.enabled, _picker_model: s.picker_model.trim(), _per_person: s.per_person, _per_day: s.per_day });
+/** Choose the free models again, now. */
+export async function pickBackgroundModels(): Promise<{ kept: string[]; notes: string[] }> {
+  const { data, error } = await supabase.functions.invoke("background-ask", { body: { action: "pick" } });
+  if (error || !data) throw new Error("The models could not be chosen. Is background-ask deployed?");
+  return data as { kept: string[]; notes: string[] };
+}
