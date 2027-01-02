@@ -80,6 +80,52 @@ export function isVoiceTapped(): boolean {
   return tap !== null;
 }
 
+/** The graph every voice plays into: context → gain → speakers, with the
+ *  mouth's analyser hanging off the gain. Built once, the destination first. */
+function graph(): { ctx: AudioContext; input: AudioNode } | null {
+  if (ctx && gain) return { ctx, input: gain };
+  try {
+    const Ctor: typeof AudioContext | undefined =
+      (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    if (!ctx) ctx = new Ctor();
+    if (!gain) {
+      const g = ctx.createGain();
+      g.connect(ctx.destination);
+      gain = g;
+    }
+    if (!tap) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.1;
+      gain.connect(analyser);
+      const rate = ctx.sampleRate || 48000;
+      const binHz = rate / analyser.fftSize;
+      tap = {
+        analyser,
+        // Allocated once, never per frame. Re-allocating these is the classic
+        // way to hand the GC a sawtooth at 60fps.
+        time: new Uint8Array(analyser.fftSize),
+        freq: new Uint8Array(analyser.frequencyBinCount),
+        lowFrom: Math.max(1, Math.floor(300 / binHz)),
+        lowTo: Math.floor(1500 / binHz),
+        highFrom: Math.floor(1500 / binHz),
+        highTo: Math.floor(4000 / binHz),
+      };
+    }
+    return { ctx, input: gain };
+  } catch {
+    return ctx && gain ? { ctx, input: gain } : null;
+  }
+}
+
+/** Where a voice played from decoded audio goes (lib/bufferVoice.ts), so it
+ *  fades and moves the mouth like the element's. Null = no Web Audio here. */
+export function voiceInput(): { ctx: AudioContext; input: AudioNode } | null {
+  return graph();
+}
+
 /**
  * Route `el` through an analyser. Idempotent, and safe to call on every
  * playback. Returns true if a tap is live.
@@ -88,48 +134,14 @@ export function attachVoiceTap(el: HTMLAudioElement): boolean {
   if (tap && routed.has(el)) return true;
   if (routed.has(el)) return false;
   try {
-    const Ctor: typeof AudioContext | undefined =
-      (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return false;
-    if (!ctx) ctx = new Ctor();
-
-    const source = ctx.createMediaElementSource(el);
+    const g = graph();
+    if (!g) return false;
+    const source = g.ctx.createMediaElementSource(el);
     routed.add(el);
-    // FIRST: from here the element's audio reaches the speakers only through
-    // this graph. Everything below is optional; this is not. A gain sits in
-    // the way when one can be made, and the mouth listens after it, so a
-    // faded voice also moves the mouth less.
-    let out: AudioNode = source;
-    try {
-      const g = ctx.createGain();
-      source.connect(g);
-      g.connect(ctx.destination);
-      gain = g;
-      out = g;
-    } catch {
-      source.connect(ctx.destination);
-    }
-
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.1;
-    out.connect(analyser);
-
-    const rate = ctx.sampleRate || 48000;
-    const binHz = rate / analyser.fftSize;
-    tap = {
-      analyser,
-      // Allocated once, never per frame. Re-allocating these is the classic
-      // way to hand the GC a sawtooth at 60fps.
-      time: new Uint8Array(analyser.fftSize),
-      freq: new Uint8Array(analyser.frequencyBinCount),
-      lowFrom: Math.max(1, Math.floor(300 / binHz)),
-      lowTo: Math.floor(1500 / binHz),
-      highFrom: Math.floor(1500 / binHz),
-      highTo: Math.floor(4000 / binHz),
-    };
-    return true;
+    // From here the element's audio reaches the speakers only through this
+    // graph, whose way to the speakers was connected before anything else.
+    source.connect(g.input);
+    return tap !== null;
   } catch {
     // Already-routed elements, blocked contexts, Safari quirks. The mouth
     // falls back to a synthetic envelope; the voice keeps playing.

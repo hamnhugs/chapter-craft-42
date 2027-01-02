@@ -8,6 +8,7 @@ import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
 import { voiceLog } from "@/lib/voiceLog";
+import { findGif, gifAllowed, GIF_NOTE, takeGifCue, withoutCue } from "@/lib/gifReactions";
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
@@ -77,6 +78,7 @@ import { checkBalance, freeState, isPaidModel, noteRefusal, routeModel, warmFree
 import { starterUsable } from "@/lib/starter";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
+import { freeModeOngoing } from "@/lib/starter";
 import { studioToolsActive } from "@/lib/studioTools";
 import { highlightsForTurn } from "@/lib/highlights";
 import { TOOL_ROUNDS_PER_REPLY } from "@/lib/deepResearchPrompt";
@@ -1154,6 +1156,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // The last free question has been answered: the way on, with their words
       // still in the box, instead of an error.
       if (modelProvider(chosen) === "starter" && !starterUsable()) {
+        if (freeModeOngoing()) {
+          toast.message("You've used today's free questions. They come back tomorrow.");
+          throw new NotSetUpError();
+        }
         openSetup("connect");
         throw new NotSetUpError();
       }
@@ -1672,7 +1678,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (copy[i].id === assistantId) {
               copy[i] = {
                 ...copy[i],
-                content: assistantText,
+                // A GIF cue is never shown, not even half-written.
+                content: withoutCue(assistantText),
                 reasoning: turnReasoning || undefined,
                 viaModel: viaModelRef,
                 usage: turnUsage,
@@ -1860,7 +1867,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let quickSaid: string[] = [];
       try { quickSaid = opts?.alreadySaid?.() ?? []; } catch { /* a nicety */ }
       const saidNote = quickSaid.length ? `\n\n${alreadySaidNote(quickSaid)}` : "";
-      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}\n\n${clockNote()}`;
+      // A reaction GIF may close this reply: never in Deep Research, and at
+      // most one in any five replies (lib/gifReactions.ts).
+      const gifOk = !deepResearch && gifAllowed(messagesRef.current);
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}${gifOk ? `\n\n${GIF_NOTE}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;
@@ -2063,9 +2073,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let speakHeld = false;
         const offerSpeakable = () => {
           if (!opts?.onSpeakable || speakHeld || claimFix) return;
-          const cut = lastSentenceEnd(assistantText);
+          // Nor is it ever said.
+          const sayable = withoutCue(assistantText);
+          const cut = lastSentenceEnd(sayable);
           if (cut <= spokenUpTo) return;
-          const soFar = assistantText.slice(0, cut);
+          const soFar = sayable.slice(0, cut);
           // Anything the app may still rewrite is not said early: a claim
           // that claimCheck will correct, or a tool call written as text
           // (and, to be safe, anything that looks like markup or code).
@@ -2889,6 +2901,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             lensChipsHolder = chips.length > 0 ? chips : undefined;
             if (expand || lensChipsHolder) updateAssistant();
           } catch { /* lens is best-effort — never block the reply */ }
+        }
+
+        // The reply's GIF: its cue comes off the text, and the GIF itself is
+        // looked up (a second and a half at most) so it is saved with it.
+        {
+          const cue = takeGifCue(assistantText);
+          if (cue.query !== null) {
+            assistantText = cue.text;
+            const gif = gifOk && !clearedSince()
+              ? await Promise.race([findGif(cue.query, turnSignal), new Promise<null>((r) => setTimeout(() => r(null), 1500))])
+              : null;
+            if (gif) assistantEvents.push({ name: "gif", summary: gif.title, ok: true, gif });
+            updateAssistant();
+          }
         }
 
         if (!clearedSince() && (assistantText || turnImages.length > 0 || turnVideos.length > 0 || turnSplats.length > 0 || artifacts.length > 0 || assistantEvents.length > 0)) {

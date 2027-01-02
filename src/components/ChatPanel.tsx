@@ -1,4 +1,6 @@
+import { GifReaction } from "@/components/GifReaction";
 import { lazyFresh } from "@/lib/lazyFresh";
+import { SponsorSlot } from "@/components/SponsorSlot";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
@@ -26,7 +28,7 @@ import { useVoice } from "@/context/VoiceContext";
 import { useVoicePrefs } from "@/lib/voicePrefs";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { isEmbeddingModel } from "@/lib/utils";
-import { canAnswer, describeModel } from "@/lib/providers/registry";
+import { canAnswer, describeModel, modelProvider } from "@/lib/providers/registry";
 import { useDictation } from "@/hooks/useDictation";
 import { requestSettingsSection } from "@/lib/settingsNav";
 import { WORKSPACE_OPEN_EVENT } from "@/lib/appNav";
@@ -1678,6 +1680,7 @@ const ChatPanel: React.FC = () => {
             {msg.role === "assistant" && <ReplyAside id={msg.id} onShow={() => rowActs.current.followTail(70)} />}
             {/* Plugin cards: what Chat read or changed, drawn by the plugin.
                 UNDER the reply, so a card sits beneath the sentence about it. */}
+            {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.gif ? <GifReaction key={`g${idx}`} gif={ev.gif} /> : null)}
             {msg.role === "assistant" && msg.toolEvents?.map((ev, idx) => ev.widget ? (
               <WidgetCard key={`w${idx}`} record={ev.widget} live={liveWidgetKey === `${i}:${idx}`} hostFor={widgetHostFor} />
             ) : null)}
@@ -1804,6 +1807,13 @@ const ChatPanel: React.FC = () => {
             )}
           />
         ))}
+
+        {/* Free mode is paid by local sponsors: one card under the chat,
+            moving on every four replies (lib/sponsors.ts). */}
+        {!isPaid && !isLoading && modelProvider(selectedModel) === "starter" && (() => {
+          const replies = messages.filter((m) => m.role === "assistant" && !m.displayOnly).length;
+          return replies >= 2 ? <SponsorSlot turn={Math.floor(replies / 4)} /> : null;
+        })()}
 
         {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
           <div className="flex flex-col items-start max-w-[85%]">

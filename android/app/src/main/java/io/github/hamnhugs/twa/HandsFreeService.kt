@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -194,6 +195,11 @@ class HandsFreeService : Service() {
                 maxOf(minBuf, rate * 2 * 2),
             )
             if (r.state == AudioRecord.STATE_INITIALIZED) {
+                // Where the phone has one, take the app's own voice out of
+                // what the mic hears, so talking over it is heard as talking.
+                if (AcousticEchoCanceler.isAvailable()) {
+                    try { AcousticEchoCanceler.create(r.audioSessionId)?.enabled = true } catch (e: Exception) { Log.w(TAG, "echo canceler", e) }
+                }
                 try { r.startRecording() } catch (e: IllegalStateException) { Log.w(TAG, "startRecording", e) }
                 if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) return r
             }
@@ -216,6 +222,10 @@ class HandsFreeService : Service() {
         var listenId: String? = null
         var continuous = false
         var speaking = false
+        // Talking over the reply: heard by the stricter VAD while the page
+        // speaks and no recognizer is open.
+        var overVoice = false
+        var bargeQuietUntil = 0L
 
         fun endListen() {
             val id = listenId ?: return
@@ -278,6 +288,10 @@ class HandsFreeService : Service() {
                 }
                 if (n == 0) continue
                 val samples = FloatArray(n) { frame[it] / 32768f }
+                if (overVoice && !(VoiceHub.handsFree && VoiceHub.handsFreeState == "speaking" && listenId == null)) {
+                    engine.bargeVad.reset()
+                    overVoice = false
+                }
 
                 if (listenId != null) {
                     spotting = false
@@ -290,6 +304,20 @@ class HandsFreeService : Service() {
                     drainTurns()
                     // Words or not: a cough must not look like endless speech.
                     if (ended && listenId != null) VoiceHub.emit("speech-end", "id" to listenId)
+                } else if (VoiceHub.handsFree && VoiceHub.handsFreeState == "speaking") {
+                    spotting = false
+                    engine.bargeVad.acceptWaveform(samples)
+                    val now = engine.bargeVad.isSpeechDetected()
+                    while (!engine.bargeVad.empty()) engine.bargeVad.pop()
+                    val t = SystemClock.elapsedRealtime()
+                    if (now && !overVoice && t >= bargeQuietUntil) {
+                        // Once per stretch of speech, and not again for a
+                        // moment: the page is checking this one.
+                        VoiceHub.emit("barge")
+                        bargeQuietUntil = t + 1500
+                        Log.i(TAG, "talked over the reply")
+                    }
+                    overVoice = now
                 } else if (VoiceHub.spotting()) {
                     if (!spotting) {
                         // Fresh stream: no half-heard phrase from before.
