@@ -28,6 +28,7 @@ import PromptLibrary from "@/components/PromptLibrary";
 import ApiKeyManager from "@/components/ApiKeyManager";
 import EquilibriumLinkRow from "@/components/EquilibriumLinkRow";
 import CoveredLinkRow from "@/components/CoveredLinkRow";
+import MailNotesRow from "@/components/MailNotesRow";
 import ImageModelsSettings from "@/components/ImageModelsSettings";
 import VideoModelsSettings from "@/components/VideoModelsSettings";
 import SplatModelsSettings from "@/components/SplatModelsSettings";
@@ -166,6 +167,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "appearance", label: "Living bubbles", anchor: "living-bubbles", k: "animation emoji gif cartoon effects fonts stickers expression motion" },
   { s: "appearance", label: "Drift with the season", anchor: "seasonal", k: "hemisphere accent" },
   { s: "account", label: "Plan", anchor: "plan", k: "upgrade pro billing email" },
+  { s: "account", label: "Email to notes", anchor: "mail-notes", k: "gmail mail inbox secret code" },
   { s: "account", label: "Developer API keys", anchor: "dev-keys", k: "bookworm api" },
   { s: "account", label: "Setup helper", anchor: "setup", k: "wizard onboarding" },
   { s: "permissions", label: "AI tool permissions", k: "delete allow tools" },
@@ -1759,6 +1761,9 @@ const SettingsPanel: React.FC = () => {
               </Disclosure>
               <Disclosure id="covered" icon="payments" label="Covered" summary="Link your wall of subscriptions and spending, so Chat can read it and change it for you">
                 <CoveredLinkRow />
+              </Disclosure>
+              <Disclosure id="mail-notes" icon="forward_to_inbox" label="Email to notes" summary="Email yourself with a secret code in the subject, and it becomes a note">
+                <MailNotesRow />
               </Disclosure>
               <Disclosure id="dev-keys" icon="code" label="Developer API keys" summary="Keys for the Bookworm API — separate from your AI provider keys">
                 <ApiKeyManager />
