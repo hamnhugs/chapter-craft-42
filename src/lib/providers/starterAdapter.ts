@@ -1,6 +1,7 @@
 // The free first questions: Bookworm answers through our own function, which
 // picks the model and holds the purse (supabase/functions/starter-chat).
 import { relayAdapter } from "./nvidiaAdapter";
+import { noteCreditsUsed } from "@/lib/credits";
 import { noteStarterUsed } from "@/lib/starter";
 import type { ChatProviderAdapter } from "./types";
 
@@ -18,7 +19,7 @@ export const starterAdapter: ChatProviderAdapter = {
   id: "starter",
   async *streamChat(req) {
     // The extras belong to other companies' models; this one takes none.
-    try { yield* relay.streamChat({ ...req, extraBody: undefined }); } finally { noteStarterUsed(); }
+    try { yield* relay.streamChat({ ...req, extraBody: undefined }); } finally { noteStarterUsed(); noteCreditsUsed(); }
   },
   async completeChat(req) {
     try { return await relay.completeChat({ ...req, extraBody: undefined }); } finally { noteStarterUsed(); }

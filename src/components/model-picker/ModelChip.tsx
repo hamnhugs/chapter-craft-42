@@ -5,6 +5,7 @@ import { cachedLists } from "@/lib/shops";
 import { openModelPicker } from "@/lib/modelPickerNav";
 import { openSetup } from "@/lib/setupNav";
 import { modelProvider, providerConfigured } from "@/lib/providers/registry";
+import { creditsAnswer, dollars, useCredits } from "@/lib/credits";
 import { useStarter } from "@/lib/starter";
 import "@/styles/model-chip.css";
 
@@ -12,12 +13,20 @@ import "@/styles/model-chip.css";
 const ModelChip: React.FC = () => {
   const { selectedModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, loaded } = useChatSettings();
   const starter = useStarter();
+  const credits = useCredits();
   if (!loaded) return null;
   if (!selectedModel) {
     return (
       <button type="button" className="mp-chip" onClick={() => openSetup()} title="Choose what answers in Chat">
         <span className="mp-chip-off" aria-hidden />
         <span className="mp-chip-name">Choose a model</span>
+      </button>
+    );
+  }
+  if (modelProvider(selectedModel) === "starter" && credits && creditsAnswer(credits)) {
+    return (
+      <button type="button" className="mp-chip" onClick={() => openSetup("connect")} title="Your credits answer with a stronger model. See Settings, Account.">
+        <span className="mp-chip-name">{dollars(credits.usd)} of credits</span>
       </button>
     );
   }

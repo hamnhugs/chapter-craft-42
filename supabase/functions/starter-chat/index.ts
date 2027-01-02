@@ -9,11 +9,15 @@
 //   3. Afterwards that is replaced by what the gateway says it cost. When it
 //      says nothing, or the person leaves half way, the full amount stands.
 //
+// Someone with credits (docs/credits/README.md) gets the stronger model they
+// bought, on the same terms: the most it could cost is set aside from their
+// credits first. Not enough left: free mode, as for everyone.
+//
 // Errors use nvidia-chat's shape: { error: { message, code } }.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { heldUsd, isQuestion, realUsd, upstreamBody, usageReader } from "./money.ts";
+import { cutShortUsd, heldUsd, isQuestion, realUsd, upstreamBody, usageReader } from "./money.ts";
 
 const UPSTREAM = "https://ai.gateway.lovable.dev/v1/chat/completions";
 /** Free mode on the house's own OpenRouter key (starter_settings.upstream). */
@@ -35,7 +39,15 @@ serve(async (req) => {
 
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let usageId: string | null = null;
+  let creditId: string | null = null;
   const settle = async (usd: number, failed = false) => {
+    if (creditId) {
+      const id = creditId;
+      creditId = null;
+      const { error } = await admin.rpc("credits_settle", { _id: id, _usd: failed ? 0 : usd });
+      if (error) console.error("credits_settle:", error.message);
+      return;
+    }
     if (!usageId) return;
     const id = usageId;
     usageId = null;
@@ -55,21 +67,33 @@ serve(async (req) => {
     if (!Array.isArray(body?.messages) || !body.messages.length) return err("messages are required", "bad_request", 400);
 
     const { data: rows, error: setErr } = await admin.rpc("starter_model");
-    const price = rows?.[0];
+    let price = rows?.[0];
     if (setErr || !price) return err("Free questions are not set up.", "server", 503);
 
     // Which key pays. Neither key ever leaves this function.
-    const viaOpenRouter = price.upstream === "openrouter";
-    const upstreamKey = viaOpenRouter ? Deno.env.get("OPENROUTER_HOUSE_KEY") : Deno.env.get("LOVABLE_API_KEY");
+    let viaOpenRouter = price.upstream === "openrouter";
+    const houseKey = Deno.env.get("OPENROUTER_HOUSE_KEY");
+
+    // Credits first. A database without them answers with an error: free mode.
+    const { data: bought } = houseKey ? await admin.rpc("credits_model", { _user_id: user.id }) : { data: null };
+    if (bought?.[0]?.model) {
+      const most = heldUsd(upstreamBody(body, bought[0].model, [bought[0].model]), bought[0]);
+      if (most !== null) creditId = (await admin.rpc("credits_begin", { _user_id: user.id, _usd: most })).data ?? null;
+      if (creditId) {
+        price = { ...bought[0], upstream: "openrouter", models: [bought[0].model] };
+        viaOpenRouter = true;
+      }
+    }
+    const upstreamKey = viaOpenRouter ? houseKey : Deno.env.get("LOVABLE_API_KEY");
     if (!upstreamKey) return err("Free questions are not set up.", "server", 503);
     const send = upstreamBody(body, price.model, viaOpenRouter ? price.models : undefined);
     const held = heldUsd(send, price);
     if (held === null) return err("That is too much to send at once.", "bad_request", 413);
-    const { data: begun, error: beginErr } = await admin.rpc("starter_begin", {
+    const { data: begun, error: beginErr } = creditId ? { data: null, error: null } : await admin.rpc("starter_begin", {
       _user_id: user.id, _question: isQuestion(body), _usd: held,
     });
     if (beginErr) return err("Free questions are not set up.", "server", 503);
-    if (!begun?.[0]?.usage_id) {
+    if (!creditId && !begun?.[0]?.usage_id) {
       const why = begun?.[0]?.why;
       return why === "used"
         ? err("You have used your free questions.", "credits", 402)
@@ -77,7 +101,7 @@ serve(async (req) => {
           ? err("You've used today's free questions. They come back tomorrow.", "rate_limit", 429)
           : err("The free questions have run out for this month.", "credits", 402);
     }
-    usageId = begun[0].usage_id;
+    usageId = creditId ? null : begun[0].usage_id;
 
     const upstream = await fetch(viaOpenRouter ? OPENROUTER : UPSTREAM, {
       method: "POST",
@@ -106,6 +130,22 @@ serve(async (req) => {
 
     // Passed through as it arrives; the bill is read on the way past.
     const reader = usageReader();
+    if (creditId) {
+      // Their own money: stopped half way, they pay for what there was.
+      const src = upstream.body.getReader();
+      const done = async () => { const u = reader.usage(); await settle(u ? realUsd(u, price) : Math.min(held, cutShortUsd(send, reader.pieces(), price))); };
+      return new Response(new ReadableStream<Uint8Array>({
+        async pull(out) {
+          try {
+            const r = await src.read();
+            if (r.done) { await done(); out.close(); return; }
+            reader.push(r.value);
+            out.enqueue(r.value);
+          } catch (e) { await done(); out.error(e); }
+        },
+        async cancel() { await done(); await src.cancel().catch(() => {}); },
+      }), { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
+    }
     const watched = upstream.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, out) { reader.push(chunk); out.enqueue(chunk); },
       async flush() { const u = reader.usage(); await settle(u ? realUsd(u, price) : held); },

@@ -64,3 +64,6 @@ verify_jwt = false
 # Called by a script in someone's own Gmail, which has its own key and no session.
 [functions.mail-note]
 verify_jwt = false
+
+[functions.credits-checkout]
+verify_jwt = true

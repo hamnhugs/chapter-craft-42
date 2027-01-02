@@ -57,6 +57,13 @@ export function realUsd(u: { prompt_tokens?: number; completion_tokens?: number;
   return perMillion(tokensIn, tokensOut, p);
 }
 
+/** Stopped half way, so no bill came: what was sent, and the pieces that had
+ *  arrived. Someone's own credits pay this, so not the worst case. */
+export function cutShortUsd(send: { messages: unknown; tools?: unknown }, pieces: number, p: Price): number {
+  const m = measure(send.messages), t = measure(send.tools);
+  return Math.round(perMillion((m.text + t.text) / 3.5 + m.images * IMAGE_TOKENS, pieces * 1.3, p) * 1e6) / 1e6;
+}
+
 /** A question is a person's own message. Rounds where the app hands back what
  *  a tool found, and quiet jobs that don't stream, are not. */
 export function isQuestion(body: any): boolean {
@@ -66,8 +73,9 @@ export function isQuestion(body: any): boolean {
 /** Reads the bill out of the stream without holding on to the reply. */
 export function usageReader() {
   const dec = new TextDecoder();
-  let rest = "", found: any = null;
+  let rest = "", found: any = null, pieces = 0;
   const line = (l: string) => {
+    if (l.startsWith("data: {")) pieces++;
     if (!l.startsWith("data:") || !l.includes('"usage"')) return;
     try { found = JSON.parse(l.slice(5))?.usage ?? found; } catch { /* a cut line */ }
   };
@@ -77,6 +85,7 @@ export function usageReader() {
       rest = parts.pop() ?? "";
       parts.forEach(line);
     },
+    pieces: () => pieces,
     usage() { line(rest); rest = ""; return found as { prompt_tokens?: number; completion_tokens?: number } | null; },
   };
 }

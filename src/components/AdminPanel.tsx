@@ -1,4 +1,5 @@
 import AdminBackground from "@/components/AdminBackground";
+import AdminCredits from "@/components/AdminCredits";
 import AdminFreeMode from "@/components/AdminFreeMode";
 import AdminSponsors from "@/components/AdminSponsors";
 import { SPONSORS_ON } from "@/lib/sponsors";
@@ -147,7 +148,7 @@ const AdminPanel: React.FC = () => {
         )}
         {section === "users" && <UsersSection users={users} />}
         {section === "door" && <AdminDoor />}
-        {section === "free" && <AdminFreeMode />}
+        {section === "free" && <><AdminFreeMode /><AdminCredits /></>}
         {section === "background" && <AdminBackground />}
         {SPONSORS_ON && section === "sponsors" && <AdminSponsors />}
         {section === "neurons" && <NeuronsSection wikis={wikis} />}

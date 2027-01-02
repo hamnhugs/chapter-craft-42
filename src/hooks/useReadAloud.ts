@@ -3,6 +3,7 @@ import { BufferVoice, bufferVoiceOn } from "@/lib/bufferVoice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { stripFigureMarkers } from "@/lib/bookFigures";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { dressVoice } from "@/lib/freeVoice";
 import { contextBefore, synthesizeSpeech, type VoiceStyle } from "@/lib/inworldTts";
 import { computeBackTarget, computeForwardTarget, type SeekPos } from "@/lib/ttsSeek";
 import {
@@ -567,7 +568,7 @@ export function useReadAloud(): ReadAloudController {
         // A streamed reply still being written has no last chunk yet.
         const open = !!st?.open;
         for (let idx = from; idx < chunks.length; idx++) {
-          const u = new SpeechSynthesisUtterance(chunks[idx]);
+          const u = dressVoice(new SpeechSynthesisUtterance(chunks[idx]));
           u.rate = rate;
           // Every utterance feeds the watchdog heartbeat; word-boundary
           // events (local voices) make it beat continuously during audio.

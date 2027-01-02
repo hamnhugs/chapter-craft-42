@@ -1,6 +1,7 @@
 // The free first questions: how many are left. The count is kept by the server
 // (starter_status); this only remembers its last answer.
 import { useSyncExternalStore } from "react";
+import { checkCredits, creditsAnswer } from "@/lib/credits";
 import { supabase } from "@/integrations/supabase/client";
 
 /** Tokens one request may hold: what supabase/functions/starter-chat accepts. */
@@ -30,6 +31,7 @@ export function readStatus(rows: unknown): StarterState | null {
 export function checkStarter(userId: string): Promise<StarterState | null> {
   if (forUser !== userId) { forUser = userId; asking = null; set(null); }
   return (asking ??= (async () => {
+    void checkCredits(userId);
     try {
       void supabase.rpc("free_mode_ongoing" as never).then(({ data }) => { ongoing = data === true; }, () => { /* older database */ });
       const { data, error } = await supabase.rpc("starter_status" as never);
@@ -52,5 +54,5 @@ let ongoing = false;
 export const freeModeOngoing = () => ongoing;
 
 /** Not known yet counts as yes: the server has the last word either way. */
-export const starterUsable = () => state === null || state.open;
+export const starterUsable = () => state === null || state.open || creditsAnswer();
 export const useStarter = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => state, () => state);
