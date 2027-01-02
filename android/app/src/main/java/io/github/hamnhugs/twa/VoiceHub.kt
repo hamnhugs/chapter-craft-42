@@ -47,6 +47,9 @@ object VoiceHub {
     @Volatile var handsFree = false
     /** listening / thinking / speaking — for the notification line. */
     @Volatile var handsFreeState = "listening"
+    /** The page is reading aloud: a reply, or a book. */
+    @Volatile var speaking = false
+        private set
     /** The page's open recognizer, if any (hands-free turn or dictation). */
     @Volatile var openListen: String? = null
 
@@ -103,6 +106,9 @@ object VoiceHub {
     /** A conversation is on (or starting): the page must run at full speed. */
     fun live() = handsFree || wakePending || openListen != null
 
+    /** The page must go on behind other apps and with the screen off. */
+    fun pageBusy() = live() || speaking
+
     fun needsMic() = live() || (wakeEnabled && (appForeground || wakeBackground))
 
     fun hasMicPermission(ctx: Context) =
@@ -123,6 +129,7 @@ object VoiceHub {
         } else if (running != null) {
             running.stopSelf()
         }
+        SpeakingService.sync(ctx)
         WebHost.place()
     }
 
@@ -167,6 +174,19 @@ object VoiceHub {
         sync(ctx)
     }
 
+    fun setSpeaking(ctx: Context, on: Boolean) {
+        if (speaking == on) return
+        speaking = on
+        sync(ctx)
+    }
+
+    /** Stop on the "Reading aloud" notification. */
+    fun stopSpeaking(ctx: Context) {
+        emit("speaking-stop")
+        WebHost.hush()
+        setSpeaking(ctx, false)
+    }
+
     private fun chime() {
         try {
             val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
@@ -178,6 +198,7 @@ object VoiceHub {
     /** The page reloaded or died: whatever it had open is gone. */
     fun pageReset() {
         handsFree = false
+        speaking = false
         openListen?.let { commands.add(Command.StopListen(it, flush = false)) }
         openListen = null
         ScreenHands.pageGone()

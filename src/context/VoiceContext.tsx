@@ -24,7 +24,8 @@ import { programRunner } from "@/lib/phone/programRunner";
 import { walk, walkCommand, type WalkVoice } from "@/lib/phone/walk";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { holdReloads } from "@/lib/lazyFresh";
-import { isNativeShell, PROGRAM_ICON_EVENT, takePendingProgram, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
+import { appAudioBusy, onAppAudio } from "@/lib/appAudio";
+import { isNativeShell, nativeSpeaking, onNative, PROGRAM_ICON_EVENT, takePendingProgram, takePendingWake, WAKE_PHRASE_EVENT } from "@/lib/nativeShell";
 import { useAuth } from "@/hooks/useAuth";
 import { readingLog } from "@/lib/readingLog";
 import { loadLastPage, savedPageOf } from "@/hooks/useReaderPrefs";
@@ -77,6 +78,16 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const { voiceModel, handsFreeTtsRate, selectedModel, utilityModel, visionModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 } = useChatSettings();
   const readAloud = useReadAloud();
   const { speak, speakStream, stop, pause, resume, duck, isAudioActive } = readAloud;
+
+  // In the Android app, a reply or a book being read goes on when the app is
+  // left, and its notification can stop it.
+  const reading = readAloud.isSpeaking && !readAloud.isPaused;
+  useEffect(() => {
+    const tell = () => nativeSpeaking(reading || appAudioBusy());
+    tell();
+    return onAppAudio(tell);
+  }, [reading]);
+  useEffect(() => onNative("speaking-stop", () => stop()), [stop]);
 
   const { bargeIn } = useVoicePrefs(); // live: a session feels a change at once
 

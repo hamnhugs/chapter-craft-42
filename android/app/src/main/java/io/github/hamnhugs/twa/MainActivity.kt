@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         super.onStart()
         VoiceHub.appForeground = true
         VoiceHub.sync(this)
+        WebHost.tellFront()
         ScreenHands.frontChanged()
         Schedules.look(this)
         ProgramService.start(this) // if Android refused it from the background
@@ -109,6 +110,7 @@ class MainActivity : Activity() {
         // The page is not paused here: with a conversation on it keeps running
         // with the screen off (WebHost.place decides).
         VoiceHub.appForeground = false
+        WebHost.tellFront()
         VoiceHub.sync(this)
         ScreenHands.frontChanged()
         super.onStop()

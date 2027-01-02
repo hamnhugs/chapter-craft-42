@@ -40,6 +40,7 @@ On this computer: `cd android && ./gradlew bundlePlayRelease` (unsigned without 
    - Account deletion: `https://bookwormstudio.com/delete-account.html`
    - Sign-in needed: give the reviewers a test account with a book in it.
    - Ads: none. Audience: 13 and over, not made for children.
+   - Foreground service, media playback: "BookWorm reads a reply or a book aloud and goes on when the person leaves the app. A notification shows the whole time and has a Stop button."
    - Foreground service, microphone: "The person turns on hands-free or the wake phrase, and the app listens for their voice with the screen off. A notification shows the whole time and has a Stop button." It wants a short video of that.
    - Data safety: email, the person's files, messages and app activity are collected, sent encrypted, and can be deleted. Speech is turned into words on the phone and the sound is not sent.
 

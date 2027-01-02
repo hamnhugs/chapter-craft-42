@@ -15,9 +15,9 @@
 // `window.SpeechRecognition` at module load must see them.
 //
 // Protocol: JSON strings both ways, `{ type, ...fields }`. Page → app:
-// hello, wake-enable, assistant-settings, update-check, handsfree-start, handsfree-stop, handsfree-state,
+// hello, wake-enable, assistant-settings, update-check, handsfree-start, handsfree-stop, handsfree-state, speaking,
 // listen, listen-stop, tts-speak, tts-stop, signin-google. App → page: info,
-// wake, handsfree-stop, listen-start, speech-start, final, listen-end,
+// wake, front, speaking-stop, handsfree-stop, listen-start, speech-start, final, listen-end,
 // listen-error, tts-start, tts-boundary, tts-end, tts-error, session, notice.
 
 import { installNativeSpeech } from "@/lib/nativeSpeech";
@@ -138,6 +138,43 @@ export const nativeHandsFree = {
   state: (state: string) => sendNative({ type: "handsfree-state", state }),
 };
 
+// ── In front, or not ────────────────────────────────────────────────────────
+// While it talks or listens behind another app, the app keeps the page counted
+// as visible, or Chromium freezes it after a quiet minute (PageView.kt). The
+// page still has to know it is not being looked at: reading time, animations,
+// "press pause" meant for the app in front. So document.hidden says so, as it
+// would have by itself.
+
+let away = false;
+
+function installFront(): void {
+  const real = Object.getOwnPropertyDescriptor(Document.prototype, "hidden")?.get;
+  const hidden = () => away || !!real?.call(document);
+  Object.defineProperty(document, "hidden", { configurable: true, get: hidden });
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden() ? "hidden" : "visible") });
+  onNative("front", (msg) => {
+    const was = hidden();
+    away = msg.on === false;
+    if (was !== hidden()) document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+}
+
+// ── Reading aloud ───────────────────────────────────────────────────────────
+
+/** Between two sentences, or a book's two pages, it is still reading. */
+const SPEAKING_TAIL_MS = 3_000;
+let saidSpeaking = false;
+let speakingTail: ReturnType<typeof setTimeout> | undefined;
+
+/** Tells the app a voice is reading, so it goes on when the app is left. */
+export function nativeSpeaking(on: boolean): void {
+  if (!isNativeShell) return;
+  clearTimeout(speakingTail);
+  if (on === saidSpeaking) return;
+  const tell = () => { saidSpeaking = on; sendNative({ type: "speaking", on }); };
+  if (on) tell(); else speakingTail = setTimeout(tell, SPEAKING_TAIL_MS);
+}
+
 // ── Google sign-in ──────────────────────────────────────────────────────────
 // Google refuses to sign in inside a WebView. The app opens
 // public/native-signin.html in a Chrome Custom Tab, which signs in there and
@@ -190,6 +227,7 @@ if (isNativeShell) {
     if (msg && typeof msg.type === "string") dispatch(msg);
   };
 
+  installFront();
   installNativeSpeech({ send: sendNative, on: onNative });
 
   onNative("info", (msg) => {
