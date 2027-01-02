@@ -1336,11 +1336,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (apiKey && isPaidModel(pickedModel)) void checkBalance(apiKey);
       warmFreeLists(providerKeys);
       const model = routeModel(pickedModel, providerKeys, { voice: isVoice, images: hasUploads, tools: !leanMode }, opts?.freeTried ?? []);
-      if (model !== pickedModel && !opts?.freeTried?.length) {
+      // Also on the resend after a refusal: that is how the first message of
+      // an empty account gets here. One notice, updated if it moves on again.
+      if (model !== pickedModel) {
+        const why = freeState().why;
         toast(`Free mode: answering with ${describeModel(model)}`, {
-          description: freeState().why === "in-debt"
+          id: "free-mode",
+          description: why === "in-debt"
             ? "Your OpenRouter balance is below zero, so even its free models are refused until it is topped up."
-            : "Your OpenRouter balance is empty. Your own model comes back once there is credit.",
+            : why === "no-credit"
+              ? "Your OpenRouter balance is empty. Your own model comes back once there is credit."
+              : "Your own model can't take more questions right now.",
         });
       }
       const { provider: turnProviderId, localId: turnLocalId } = resolveModel(model);

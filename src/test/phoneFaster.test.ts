@@ -20,6 +20,7 @@ const phone = async (f: Record<string, unknown>) => {
   if (op !== "line") did.push({ ...f, op });
   if (f.action === "open_app") { const to = Object.keys(pages).find((k) => pages[k].app.toLowerCase() === String(f.app).toLowerCase()); if (!to) return { ok: false, code: "not_found", error: "Not on this phone." }; here = to; stamp++; return { ok: true, name: pages[to].app, shown: "opened" }; }
   if (op === "begin" || op === "end") return { ok: true };
+  if (ownLooks > 0 && (op === "look" || op === "tap")) { ownLooks--; return { ok: false, code: "own", error: "BookWorm itself is on the screen." }; }
   if (op === "look") return { ok: true, ...look(false) };
   if (op === "tap") {
     const find = f.find as ScreenFind | undefined;
@@ -33,6 +34,7 @@ const phone = async (f: Record<string, unknown>) => {
   if (op === "key") { if (f.key === "enter" && here === "search") { here = "results"; } stamp++; return { ok: true, ...look(true) }; }
   return { ok: true };
 };
+let ownLooks = 0; // looks during which Bookworm is still in front
 let calls = 0;
 const n = (p: string, name: string) => Number(p.match(new RegExp(`\\[(\\d+)\\] "${name}`))?.[1] ?? -1);
 function model(...moves: Array<(p: string) => Record<string, unknown>>) {
@@ -48,7 +50,7 @@ const settle = (ms = 8_000) => vi.advanceTimersByTimeAsync(ms);
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear(); programStore.reload(); programRunner.reset(); screenAgent.reset(); autoMode.stop();
-  did = []; here = "home"; stamp = 1; field = ""; calls = 0;
+  did = []; ownLooks = 0; here = "home"; stamp = 1; field = ""; calls = 0;
   pages = {
     home: { app: "One UI Home", pkg: "launcher", els: [{ t: "Clock", k: "item" }] },
     tube: { app: "Tube", pkg: "com.tube", els: [{ t: "Home" }, { d: "Search", id: "search_button", to: "search" }] },
@@ -124,5 +126,36 @@ describe("a saved routine that no longer fits", () => {
     programRunner.run(programStore.byId("p2")!);
     await settle(10_000);
     expect(screenAgent.get()).toBeNull();
+  });
+
+  it("says on the run which task is fixing it", async () => {
+    programStore.save({ id: "p3", name: "y", savedAt: 0, steps: [{ act: "open_app", fields: { app: "Tube" } }, { act: "tap", fields: { find: { text: "Gone" } } }] });
+    model(() => ({ do: "give_up", text: "It is not there." }));
+    programRunner.run(programStore.byId("p3")!);
+    await settle(10_000);
+    expect(programRunner.get()?.fixing).toBe(screenAgent.get()?.task.id);
+  });
+});
+
+describe("a routine that opens an app", () => {
+  const steps = [{ act: "open_app" as const, fields: { app: "Tube" } }, { act: "tap" as const, fields: { find: { desc: "Search" } } }];
+
+  it("waits for the app to take Bookworm's place before the first tap", async () => {
+    programStore.save({ id: "w1", name: "w", savedAt: 0, steps });
+    ownLooks = 5;
+    programRunner.run(programStore.byId("w1")!);
+    await settle();
+    expect(programRunner.get()?.phase).toBe("done");
+    expect(did.filter((d) => d.op === "tap")).toHaveLength(1); // looked, not tapped again and again
+    expect(here).toBe("search");
+  });
+
+  it("still stops, and says why, when the app never comes", async () => {
+    programStore.save({ id: "w2", name: "w", savedAt: 0, steps });
+    ownLooks = 1_000;
+    programRunner.run(programStore.byId("w2")!);
+    await settle(15_000);
+    expect(programRunner.get()?.phase).toBe("failed");
+    expect(programRunner.get()?.problems.join()).toMatch(/BookWorm itself/);
   });
 });

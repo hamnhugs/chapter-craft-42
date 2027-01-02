@@ -4,6 +4,8 @@ import { useProgramsLinked } from "@/lib/phone/phoneLink";
 import { describeProgram, programStore } from "@/lib/phone/programs";
 import { programRunner } from "@/lib/phone/programRunner";
 import type { PhoneProgram, ProgramCardData, ProgramRunCardData } from "@/lib/phone/programTypes";
+import { useOutcome } from "@/lib/phoneScreenTool";
+import { Going, useScreenRun } from "./ScreenCard";
 import { isRunning, Problems, ProgramSteps, RunStatus, SavedButtons, StopButton, useFollowFocus, useProgramRun, usePrograms } from "./ProgramList";
 
 /**
@@ -79,7 +81,7 @@ const Offer: React.FC<WidgetCardProps> = ({ record, live }) => {
   );
 };
 
-const Run: React.FC<WidgetCardProps> = ({ record, live }) => {
+const Run: React.FC<WidgetCardProps> = ({ record, live, host }) => {
   const { runId, program } = record.data as ProgramRunCardData;
   const linked = useProgramsLinked();
   const now = useProgramRun();
@@ -87,9 +89,15 @@ const Run: React.FC<WidgetCardProps> = ({ record, live }) => {
   // The newest card also follows a run started again from its own button.
   const run = now && (now.runId === runId || (live && now.program.id === program.id)) ? now : null;
   const on = isRunning(run);
+  // A step that no longer fitted went to the AI: what it does, asks and
+  // reports belongs on this card, or the card would only say "did not finish".
+  const agent = useScreenRun();
+  const report = useOutcome(run?.fixing ?? "");
+  const fixing = run?.fixing && agent?.task.id === run.fixing ? agent : null;
   // The saved one, as it is now. Gone since: nothing to run without its steps in view.
   const stored = usePrograms().find((p) => p.id === program.id);
   const again = linked && !on && stored && <button type="button" className="cc-widget-btn" aria-label={`Run ${program.name} again`} onClick={() => programRunner.run(stored)}>Run again</button>;
+  if (fixing && !["done", "stopped", "failed"].includes(fixing.phase)) return <Going run={fixing} host={host} />;
   // A run still going stays whole, even with newer cards below it.
   if (!run || (!live && !on)) {
     return (
@@ -103,10 +111,11 @@ const Run: React.FC<WidgetCardProps> = ({ record, live }) => {
   return (
     <div className="cc-widget-card" data-live data-kind="program-run" {...follow}>
       <div className="cc-widget-card-head">
-        <Icon name={run.phase === "done" && !run.problems.length ? "task_alt" : "bolt"} />
+        <Icon name={(run.phase === "done" && !run.problems.length) || fixing?.phase === "done" ? "task_alt" : "bolt"} />
         <span className="cc-widget-card-title cc-phone-wrap">{program.name}</span>
       </div>
-      <RunStatus run={run} />
+      {fixing?.phase !== "done" && <RunStatus run={run} />}
+      {report && <p className="cc-phone-step" role="status">{report}</p>}
       <div className="cc-widget-card-actions cc-phone-controls">{on ? <StopButton /> : again}</div>
     </div>
   );

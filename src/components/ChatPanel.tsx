@@ -1,6 +1,7 @@
 import { GifReaction } from "@/components/GifReaction";
 import { lazyFresh } from "@/lib/lazyFresh";
 import { SponsorSlot } from "@/components/SponsorSlot";
+import { OPEN_ACCESS } from "@/lib/openAccess";
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
 import { useChat } from "@/context/ChatContext";
@@ -1809,8 +1810,9 @@ const ChatPanel: React.FC = () => {
         ))}
 
         {/* Free mode is paid by local sponsors: one card under the chat,
-            moving on every four replies (lib/sponsors.ts). */}
-        {!isPaid && !isLoading && modelProvider(selectedModel) === "starter" && (() => {
+            moving on every four replies (lib/sponsors.ts). Open access counts
+            everyone as paid, so there the free model alone decides. */}
+        {(OPEN_ACCESS || !isPaid) && !isLoading && modelProvider(selectedModel) === "starter" && (() => {
           const replies = messages.filter((m) => m.role === "assistant" && !m.displayOnly).length;
           return replies >= 2 ? <SponsorSlot turn={Math.floor(replies / 4)} /> : null;
         })()}

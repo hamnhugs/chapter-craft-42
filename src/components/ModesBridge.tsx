@@ -7,7 +7,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { expressionLevel } from "@/lib/expression/store";
 import { getMemoryMode, setMemoryMode } from "@/lib/knowledgeApi";
 import { registerModes, type ModeChange, type ModeState } from "@/lib/modesTool";
-import { isNativeShell } from "@/lib/nativeShell";
+import { isNativeShell, nativeBarge } from "@/lib/nativeShell";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
 import type { ThemeId } from "@/lib/themes";
 
@@ -45,7 +45,7 @@ const ModesBridge: React.FC = () => {
         deep_research: l.isPaid && l.chat.chatDeepResearch,
         off_the_record: memory === "retrieval",
         when_i_pause: l.prefs.patience,
-        interrupt_by_talking: l.prefs.bargeIn && !isNativeShell,
+        interrupt_by_talking: l.prefs.bargeIn && (!isNativeShell || nativeBarge()),
         pocket_screen: l.prefs.pocket,
         talk_while_working: l.prefs.company,
         hands_free_speed: l.settings.handsFreeTtsRate,
@@ -70,7 +70,7 @@ const ModesBridge: React.FC = () => {
         }
         if (c.when_i_pause) voicePrefs.set("patience", c.when_i_pause);
         if (c.interrupt_by_talking !== undefined) {
-          if (c.interrupt_by_talking && isNativeShell) not.interrupt_by_talking = "it works in a browser, not in the Android app";
+          if (c.interrupt_by_talking && isNativeShell && !nativeBarge()) not.interrupt_by_talking = "it needs version 4.9 or newer of the Android app";
           else voicePrefs.set("bargeIn", c.interrupt_by_talking);
         }
         if (c.pocket_screen !== undefined) voicePrefs.set("pocket", c.pocket_screen);
