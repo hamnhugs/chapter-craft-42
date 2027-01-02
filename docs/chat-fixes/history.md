@@ -56,3 +56,27 @@ Sources: [Supabase: Postgres Changes](https://supabase.com/docs/guides/realtime/
 [its filters](https://supabase.com/docs/guides/realtime/postgres-changes-filters),
 [empty results under RLS](https://supabase.com/kb/troubleshooting/why-is-my-select-returning-an-empty-data-array-and-i-have-data-in-the-table-xvOPgx),
 [offline-first patterns](https://alamb-hex.github.io/blog/2026/01/21/building-true-offline-first-pwas).
+
+# Still disappearing sometimes (2027-01-02)
+
+Reported again. Five ways it could still look gone were found by reading the
+code; none could be tied to the report for certain, and all are fixed:
+
+1. **Chat opened on its empty page** until the history had downloaded, and for
+   as long as the connection was bad. The last 60 messages are now kept on the
+   device and shown at once; the account's answer replaces them.
+2. **An answer that broke off part-way was replaced by the error.** What had
+   been said now stays, marked as cut off, and is saved.
+3. **Closing the app in the middle of an answer lost it.** It is noted down
+   every second and a half, found on the next open, and saved. If its question
+   is gone (the chat was cleared), it is dropped.
+4. **One message that could not be drawn took down all of Chat**, on every
+   open. Now only that message falls back to its plain words.
+5. **A message taken back on another device could look like a clear** when it
+   was the oldest of the hundred asked about, and took older ones off the
+   screen. The ones before it are now checked first.
+
+`src/lib/chatKeep.ts` (copy and draft), `src/components/MessageGuard.tsx`. The
+copy stays in this browser and goes with a clear or a sign-out. Two cases were
+added to `history.mjs`; they have not been run yet (no browser where this was
+written).
