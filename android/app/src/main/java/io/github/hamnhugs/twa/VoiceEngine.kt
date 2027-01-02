@@ -11,6 +11,8 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 
@@ -21,6 +23,8 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
  *  - [kws]  keyword spotter for "activate hands free mode" (zipformer 3.3M)
  *  - [vad]  Silero VAD: where a spoken turn starts and ends
  *  - [asr]  Moonshine Tiny (2026 quantized): the turn's words
+ *  - [speaker] CAM++ (voxceleb): whose voice it was. Loaded only when somebody
+ *           has asked for their voice to be known (VoicePrint.kt)
  *
  * Settings match the desktop tests recorded in docs/native-hands-free: 36/36
  * wake phrases caught and 0 false triggers in 96 near-miss sentences at
@@ -112,6 +116,22 @@ class VoiceEngine private constructor(context: Context) {
             ),
         ),
     )
+
+    private val speaker by lazy {
+        SpeakerEmbeddingExtractor(am, SpeakerEmbeddingExtractorConfig(model = "voice/speaker.onnx", numThreads = 2, debug = false, provider = "cpu"))
+    }
+
+    /** What this voice is like, as numbers; null when it is too short to say. */
+    fun voice(samples: FloatArray): FloatArray? {
+        val stream = speaker.createStream()
+        return try {
+            stream.acceptWaveform(samples, SAMPLE_RATE)
+            stream.inputFinished()
+            if (speaker.isReady(stream)) speaker.compute(stream) else null
+        } finally {
+            stream.release()
+        }
+    }
 
     /** Words in one finished turn ("" for noise). */
     fun transcribe(samples: FloatArray): String {

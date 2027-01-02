@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import java.util.Locale
 
 /**
@@ -34,6 +35,7 @@ class PhoneTts(context: Context) : TextToSpeech.OnInitListener {
         if (loc.language != "en" || tts.isLanguageAvailable(loc) < TextToSpeech.LANG_AVAILABLE) {
             tts.language = Locale.US
         }
+        bestVoice()
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = VoiceHub.emit("tts-start", "id" to id)
             override fun onDone(id: String) = VoiceHub.emit("tts-end", "id" to id)
@@ -46,6 +48,23 @@ class PhoneTts(context: Context) : TextToSpeech.OnInitListener {
         })
         pending?.invoke()
         pending = null
+    }
+
+    /**
+     * The free voice, at its best: of the voices already on this phone for its
+     * language, the one Android rates highest. Only when that beats the one
+     * in use, so somebody who chose a voice in Android's settings keeps it
+     * unless it is a poorer one. Never one that needs a connection.
+     */
+    private fun bestVoice() {
+        try {
+            val now = tts.voice ?: return
+            val best = tts.voices.orEmpty()
+                .filter { it.locale.language == now.locale.language && it.locale.country == now.locale.country }
+                .filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
+                .maxWithOrNull(compareBy<Voice> { it.quality }.thenByDescending { it.latency }.thenBy { it.name }) ?: return
+            if (best.quality > now.quality) tts.voice = best
+        } catch (e: RuntimeException) { /* some engines list nothing: keep theirs */ }
     }
 
     fun speak(id: String, text: String, rate: Double, pitch: Double) {

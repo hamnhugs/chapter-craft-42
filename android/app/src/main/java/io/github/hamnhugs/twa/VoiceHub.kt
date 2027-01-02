@@ -123,6 +123,7 @@ object VoiceHub {
         } else if (running != null) {
             running.stopSelf()
         }
+        EarbudTap.follow(ctx, handsFree)
         WebHost.place()
     }
 

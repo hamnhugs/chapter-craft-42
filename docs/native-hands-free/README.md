@@ -1,5 +1,7 @@
 # Hands-free with the screen off, and the wake phrase
 
+**Around other people (only your voice, earbud tap): see docs/hands-free-public/README.md.**
+
 **Since app 4.2 the wake phrase also works with the screen off and the app closed: see docs/wake-anywhere/README.md.**
 
 **Status (2026-12-12):**

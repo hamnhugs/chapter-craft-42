@@ -4,6 +4,7 @@
 #   keyword spotter  — zipformer gigaspeech 3.3M (int8)      → wake phrase
 #   voice activity   — Silero VAD                              → turn endings
 #   recognizer       — Moonshine Tiny English, quantized 2026  → transcripts
+#   speaker          — 3D-Speaker CAM++, voxceleb (28 MB)      → whose voice
 # Idempotent: skips what is already there. Used by CI and local builds.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -21,6 +22,8 @@ get() { # url dest
 
 get "$REL/v2.0.4/sherpa-onnx-2.0.4.aar" "$LIBS/sherpa-onnx-2.0.4.aar"
 get "$REL/asr-models/silero_vad.onnx" "$VOICE/silero_vad.onnx"
+# "recongition" is how the release is spelled.
+get "$REL/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx" "$VOICE/speaker.onnx"
 
 if [ ! -s "$VOICE/kws/encoder.int8.onnx" ]; then
   echo "↓ keyword spotter"

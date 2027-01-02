@@ -131,6 +131,7 @@ const STATE_WORD: Record<string, string> = {
   listening: "Listening",
   thinking: "Thinking",
   speaking: "Speaking",
+  paused: "Paused",
 };
 
 /** Chrome ink: the worm's clay, taken down to a whisper. */
