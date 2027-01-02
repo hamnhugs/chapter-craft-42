@@ -36,6 +36,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { computeLockedWikiIds } from "@/lib/neuronAccess";
 import { usePromptPresets } from "@/hooks/usePromptPresets";
 import { buildChatSystemPrompt, buildFenceNonce, fenced, loadedFocusLabel, sanitizeBlock, sanitizeInline, type LoadedFocus, type UsedMemory } from "@/lib/buildChatSystemPrompt";
+import { asksAboutNotes, exchangeToKeep } from "@/lib/moments";
 import { lensVerdict, type MemoryImageCandidate } from "@/lib/memoryLens";
 import { findSentenceCapIndex, truncateAtSentenceCap } from "@/lib/sentenceCap";
 import { isReflexEnabled } from "@/lib/reflex";
@@ -1300,7 +1301,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // "Access all neurons" toggle widens that — paid plans only. The same
       // rule is enforced in chatTools (search_wiki) and, ultimately, by RLS:
       // locked-neuron content never leaves the database for free accounts.
-      const allNeurons = accessAllNeurons && isPaid;
+      const allNeurons = (accessAllNeurons && isPaid) || asksAboutNotes(trimmed);
       const lockedIds = computeLockedWikiIds(wikis, isPaid, planLoaded);
       // Locked neurons keep scoping retrieval (RLS hides their content) but
       // their names are withheld from the prompt — same rule as before, now
@@ -2614,6 +2615,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const toolDeps = {
               // A plain question only gets an answer (lib/saveIntent.ts).
               saveRequested,
+              allNotes: asksAboutNotes(trimmed),
+              exchange: askedInMessage ? exchangeToKeep(trimmed, messagesRef.current.filter((m) => m.id !== assistantId && m.id !== userMsg.id)) : null,
               // Only what they typed or said, never what a tool or a book did.
               userSaid: wordsOfTurn(trimmed, messagesRef.current.filter((m) => m.role === "user" && m.id !== userMsg.id && typeof m.content === "string").map((m) => m.content)),
               books,

@@ -222,6 +222,14 @@ export async function verifyPassagePage(
   return Promise.race([work, timeout]);
 }
 
+/** The words on one page of a book's PDF; "" when it has none or can't be read. */
+export async function pageText(bookId: string, loadBookFile: ((id: string) => Promise<string>) | undefined, page: number): Promise<string> {
+  if (!loadBookFile || !bookId) return "";
+  const book = await openBook(bookId, loadBookFile).catch(() => null);
+  if (!book || page < 1 || page > book.source.numPages) return "";
+  return book.source.text(page).catch(() => "");
+}
+
 /** File page for a printed page label (a link like "p. xii"); null if the
  *  book has no labels or none matches. */
 export async function pageForLabel(

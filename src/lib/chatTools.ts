@@ -37,6 +37,7 @@ import {
 } from "@/lib/imageGen";
 import { getRecallStates } from "@/lib/memoryLens";
 import { resolveNoteRef, cleanHook } from "@/lib/notesIndex";
+import { MOMENT_TAG, withExchange, type Exchange } from "@/lib/moments";
 import { NOTE_ENTRY_TYPES, NOTE_FORMAT_GUIDE, NOTE_MAX_CHARS, normalizeEntryType, type NoteEdit, applyNoteEdits, lazyRewriteReason, noteOutline, repairNoteMarkdown, saveNoteSnapshot } from "@/lib/noteMarkdown";
 import { buildFenceNonce as fenceNonce, fenced, sanitizeInline, sanitizeBlock, stripRunToolSignature, stripRunProgramSignature } from "@/lib/buildChatSystemPrompt";
 import { focusBookId, type LoadAction, type NeuronChoice } from "@/lib/counselFocus";
@@ -247,6 +248,11 @@ export interface ToolDeps {
    *  (lib/saveIntent.ts)? false ⇒ create_memory_entry refuses quietly.
    *  Undefined (programs, labs) ⇒ no gate. */
   saveRequested?: boolean;
+  /** "Save that": the question and answer before this message, kept inside
+   *  the note word for word (lib/moments.ts). */
+  exchange?: Exchange | null;
+  /** They asked about their notes: search every notebook this turn. */
+  allNotes?: boolean;
 
 
   burplexityApiToken?: string;
@@ -4242,8 +4248,10 @@ export async function executeChatTool(
         if (range?.error) return { result: { error: range.error }, event: { name, summary: "Couldn't read the dates", ok: false } };
         if (!q && !range) return { result: { error: "Empty query" }, event: { name, summary: "Empty query", ok: false } };
         const limit = Math.min(25, Math.max(1, Number(args.limit) || 10));
-        const { activeWikiId, activeWikiIds, retrievalWikiIds, allNeurons, notebookFree } = await getNeuronScope();
-        if (notebookFree) {
+        const scope = await getNeuronScope();
+        const { activeWikiId, activeWikiIds, retrievalWikiIds } = scope;
+        const allNeurons = scope.allNeurons || deps.allNotes === true;
+        if (scope.notebookFree && !allNeurons) {
           return {
             result: {
               entries: [],
@@ -8743,13 +8751,14 @@ export async function executeChatTool(
             };
           }
           const body = repairNoteMarkdown(cleanNoteBody(rawBody));
+          body.text = withExchange(body.text, deps.exchange);
           const { data, error } = await supabase.rpc("memory_entry_upsert" as any, {
             _id: null,
             _wiki_id: activeWikiId,
             _title: title,
             _content: body.text,
             _entry_type: normalizeEntryType(args.entry_type),
-            _tags: Array.isArray(args.tags) ? args.tags : [],
+            _tags: [...(Array.isArray(args.tags) ? args.tags : []), ...(deps.exchange ? [MOMENT_TAG] : [])],
             _confidence: typeof args.confidence === "number" ? args.confidence : 0.8,
           });
           if (error) throw error;

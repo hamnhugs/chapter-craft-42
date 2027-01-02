@@ -22,6 +22,10 @@ import { usePlan } from "@/hooks/usePlan";
 import { openPricing } from "@/components/PricingDialog";
 import { FREE_NEURON_LIMIT, computeLockedWikiIds } from "@/lib/neuronAccess";
 import NotebookFormDialog, { deleteNotebookWithConfirm } from "@/components/NotebookFormDialog";
+import AllNotes from "@/components/AllNotes";
+import { NotebookCover } from "@/components/NotebookCover";
+import { booksByNotebook, fetchNoteSources, type NoteSource } from "@/lib/notebookCovers";
+import type { BookDocument } from "@/types/library";
 import WormSays from "@/components/onboarding/WormSays";
 import {
   MAX_NOTEBOOK_DEPTH,
@@ -38,6 +42,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // shut, and which were opened last. Neither is worth a database column.
 const COLLAPSED_KEY = "cc_notebooks_collapsed";
 const RECENT_KEY = "cc_notebooks_recent";
+const VIEW_KEY = "cc_notebooks_view";
 const RECENT_SHOWN = 4;
 /** "Jump back in" only earns its row once the list is long enough to scroll. */
 const RECENT_MIN_NOTEBOOKS = 6;
@@ -65,7 +70,7 @@ function writeIds(key: string, ids: string[]) {
  * search box finds a notebook by name from the first letter.
  */
 const WikiLibrary: React.FC<{ store?: NotebookStore }> = ({ store = supabaseNotebooks }) => {
-  const { activeWikiIds, refreshWikis, openNotebook } = useApp();
+  const { activeWikiIds, refreshWikis, openNotebook, books } = useApp();
   const { isPaid, loaded: planLoaded } = usePlan();
   const [wikisWithStats, setWikisWithStats] = useState<WikiWithStats[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,6 +88,22 @@ const WikiLibrary: React.FC<{ store?: NotebookStore }> = ({ store = supabaseNote
 
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(readIds(COLLAPSED_KEY)));
   const [recentIds, setRecentIds] = useState<string[]>(() => readIds(RECENT_KEY));
+
+  // Notebooks, or every note in all of them.
+  const [view, setView] = useState<"notebooks" | "notes">(() => { try { return sessionStorage.getItem(VIEW_KEY) === "notes" ? "notes" : "notebooks"; } catch { return "notebooks"; } });
+  const show = (v: "notebooks" | "notes") => { setView(v); try { sessionStorage.setItem(VIEW_KEY, v); } catch { /* lasts the visit */ } };
+
+  // Each notebook wears the covers of the books its notes come from.
+  const [sources, setSources] = useState<NoteSource[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () => { fetchNoteSources().then((s) => { if (live) setSources(s); }).catch(() => { /* they keep their colours */ }); };
+    read();
+    window.addEventListener("knowledge-entries-changed", read);
+    return () => { live = false; window.removeEventListener("knowledge-entries-changed", read); };
+  }, []);
+  const booksOf = useMemo(() => booksByNotebook(sources, books), [sources, books]);
+  const noteBooks = useMemo(() => [...(booksByNotebook(sources.map((s) => ({ ...s, wiki_id: "all" })), books).get("all") ?? [])], [sources, books]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -242,6 +263,15 @@ const WikiLibrary: React.FC<{ store?: NotebookStore }> = ({ store = supabaseNote
           </Button>
         </section>
 
+        {!query && visible.length > 0 && (
+          <div role="group" aria-label="Show" className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-surface-container-low p-1">
+            {([["notebooks", "Notebooks"], ["notes", "All notes"]] as const).map(([v, name]) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => show(v)}
+                className={`h-10 rounded-lg text-sm font-semibold ${view === v ? "bg-surface-container-highest text-foreground shadow-sm" : "text-on-surface-variant hover:text-foreground"}`}>{name}</button>
+            ))}
+          </div>
+        )}
+
         {query ? (
           <>
             {nameMatches.length > 0 && (
@@ -281,6 +311,8 @@ const WikiLibrary: React.FC<{ store?: NotebookStore }> = ({ store = supabaseNote
               </p>
             ) : null}
           </>
+        ) : view === "notes" && visible.length > 0 ? (
+          <AllNotes noteBooks={noteBooks} />
         ) : loading && wikisWithStats.length === 0 ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="w-6 h-6 animate-spin text-on-surface-variant" />
@@ -335,6 +367,7 @@ const WikiLibrary: React.FC<{ store?: NotebookStore }> = ({ store = supabaseNote
                 <NotebookRow
                   key={node.wiki.id}
                   node={node}
+                  books={booksOf.get(node.wiki.id) ?? NO_BOOKS}
                   hasNesting={hasNesting}
                   folded={collapsed.has(node.wiki.id)}
                   locked={lockedIds.has(node.wiki.id)}
@@ -370,14 +403,17 @@ const WikiLibrary: React.FC<{ store?: NotebookStore }> = ({ store = supabaseNote
 };
 
 // =====================================================
-// NotebookRow: one 56px row of the tree. The name opens the notebook; the
+// NotebookRow: one 64px row of the tree. The name opens the notebook; the
 // arrow folds what is inside it; ⋯ (or right-click) for the rest.
 // =====================================================
 
 const INDENT = 22;
+const NO_BOOKS: BookDocument[] = [];
 
 const NotebookRow: React.FC<{
   node: NotebookNode<WikiWithStats>;
+  /** The books its notes come from, for its cover. */
+  books: readonly BookDocument[];
   /** Whether any notebook is nested: only then do rows reserve room for the arrow. */
   hasNesting: boolean;
   folded: boolean;
@@ -389,7 +425,7 @@ const NotebookRow: React.FC<{
   onNewInside: () => void;
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ node, hasNesting, folded, locked, inCounsel, tourTarget, onToggle, onOpen, onNewInside, onEdit, onDelete }) => {
+}> = ({ node, books, hasNesting, folded, locked, inCounsel, tourTarget, onToggle, onOpen, onNewInside, onEdit, onDelete }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const { wiki, depth, children } = node;
   const canNestInside = depth < MAX_NOTEBOOK_DEPTH;
@@ -408,7 +444,7 @@ const NotebookRow: React.FC<{
           onClick={onToggle}
           aria-expanded={!folded}
           aria-label={`${folded ? "Show" : "Hide"} the ${plural(children.length, "notebook")} inside ${wiki.name}`}
-          className="h-14 w-11 shrink-0 flex items-center justify-center text-on-surface-variant hover:text-foreground"
+          className="h-16 w-11 shrink-0 flex items-center justify-center text-on-surface-variant hover:text-foreground"
         >
           <ChevronRight className={`w-4 h-4 transition-transform ${folded ? "" : "rotate-90"}`} />
         </button>
@@ -422,13 +458,9 @@ const NotebookRow: React.FC<{
           if ((e.key === "ArrowRight" && folded) || (e.key === "ArrowLeft" && !folded)) { e.preventDefault(); onToggle(); }
         }}
         title={locked ? "Locked on the free plan — upgrade to open" : undefined}
-        className={`flex-1 min-w-0 h-14 flex items-center gap-3 pr-2 text-left focus-visible:outline-none focus-visible:bg-surface-container-high ${hasNesting ? "" : "pl-4"}`}
+        className={`flex-1 min-w-0 h-16 flex items-center gap-3 pr-2 text-left focus-visible:outline-none focus-visible:bg-surface-container-high ${hasNesting ? "" : "pl-4"}`}
       >
-        <span
-          aria-hidden
-          className="w-3 h-3 rounded-full shrink-0"
-          style={{ backgroundColor: wiki.cover_color || "#7C3AED" }}
-        />
+        <NotebookCover books={books} color={wiki.cover_color || "#7C3AED"} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 min-w-0">
             <span className={`truncate text-sm font-semibold ${locked ? "text-on-surface-variant" : "text-foreground"}`}>

@@ -34,7 +34,10 @@ import { canAnswer, describeModel, modelProvider } from "@/lib/providers/registr
 import { useDictation } from "@/hooks/useDictation";
 import { requestSettingsSection } from "@/lib/settingsNav";
 import { WORKSPACE_OPEN_EVENT } from "@/lib/appNav";
-import VoiceNotesPanel, { appendVoiceNote, deleteVoiceNote } from "@/components/VoiceNotesPanel";
+import VoiceNotesPanel from "@/components/VoiceNotesPanel";
+import { exchangeAt, findPlace, momentsNotebook, saveMoment, undoMoment } from "@/lib/moments";
+import { savedPageOf } from "@/hooks/useReaderPrefs";
+import type { SavedNoteEvent } from "@/lib/toolEventView";
 import { classifyNotePress, NOTE_PRESS } from "@/lib/notePress";
 // Lazy: ResponseBlocks pulls recharts (~large) but only renders when a model emits chart blocks
 const ResponseBlocks = lazyFresh(() => import("@/components/ResponseBlocks"));
@@ -107,7 +110,7 @@ const MessageRow = React.memo(
 );
 
 const ChatPanel: React.FC = () => {
-  const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook } = useApp();
+  const { books, activeBookId, activeWiki, activeWikiId, activeWikis, activeWikiIds, toggleNeuronInSession, unloadAllNeurons, setActiveTab, setActiveBook, shelves, openNotebook, wikis, refreshWikis, loadChapterTextStrict, loadBookFile } = useApp();
   const { user } = useAuth();
   const starters = useStarters();
   const {
@@ -282,7 +285,9 @@ const ChatPanel: React.FC = () => {
   // Configured in the Settings tab; read-only here.
   const [voiceQuickSearch] = useState(() => localStorage.getItem(VOICE_QUICK_SEARCH_KEY) === "true");
   const [pendingSearchCount, setPendingSearchCount] = useState(0);
-  const [selectionCapture, setSelectionCapture] = useState<{ text: string; top: number; left: number } | null>(null);
+  const [selectionCapture, setSelectionCapture] = useState<{ text: string; index: number; top: number; left: number } | null>(null);
+  const shownMessages = useRef(messages);
+  shownMessages.current = messages;
   const [workspaceOpen, setWorkspaceOpen] = useState(() => localStorage.getItem("counsel_workspace_open") === "1");
   const [workspaceSelectedId, setWorkspaceSelectedId] = useState<string | null>(null);
   const workspaceItems = useWorkspaceItems();
@@ -694,9 +699,13 @@ const ChatPanel: React.FC = () => {
         setSelectionCapture(null);
         return;
       }
+      const at = range.startContainer.parentElement?.closest("[data-bubble-id]")?.getAttribute("data-bubble-id");
+      const index = shownMessages.current.findIndex((m, k) => `chat-${m.id || k}` === at);
+      if (index < 0) { setSelectionCapture(null); return; }
       const rect = range.getBoundingClientRect();
       setSelectionCapture({
         text,
+        index,
         top: Math.max(88, rect.top - 42),
         left: Math.min(window.innerWidth - 190, Math.max(12, rect.left + rect.width / 2 - 95)),
       });
@@ -718,7 +727,7 @@ const ChatPanel: React.FC = () => {
 
   const hasSelection = () => !!window.getSelection()?.toString().trim();
 
-  const startLongPress = (text: string, e: React.TouchEvent) => {
+  const startLongPress = (i: number, e: React.TouchEvent) => {
     longPressFiredRef.current = false;
     if (longPressTimer.current) window.clearTimeout(longPressTimer.current);
     const t = e.touches[0];
@@ -745,22 +754,59 @@ const ChatPanel: React.FC = () => {
       longPressFiredRef.current = true;
       // Buzz on commit, so the hand knows it happened without looking.
       try { (navigator as any).vibrate?.(30); } catch { /* no-op */ }
-      const note = await appendVoiceNote(text);
-      if (!note) return;
-      // Deliberately does NOT open the notes panel any more. A save is a small
-      // thing; burying the transcript under a panel made every misfire cost a
-      // dismissal, and the toast already says where the note went.
-      toast.success("Saved to voice notes", {
+      await keepMoment(i);
+    }, NOTE_PRESS.holdMs);
+  };
+
+  // ----- Keep a moment: the question, the answer and the page together -----
+  // Deliberately opens nothing. A save is a small thing; burying the
+  // transcript under a panel made every misfire cost a dismissal. The card
+  // under the bubble says where it went and opens the page.
+  const [moments, setMoments] = useState<Record<string, SavedNoteEvent>>({});
+  const keeping = useRef(new Set<string>());
+  /** `only`: just the words they picked out of the reply. */
+  const keepMoment = async (i: number, only?: string) => {
+    const msg = messages[i];
+    const whole = exchangeAt(messages.map((m) => ({ ...m, content: stripFigureMarkers(m.content) })), i);
+    if (!msg || !whole) return;
+    const ex = only && msg.role === "assistant" ? { ...whole, answer: only } : whole;
+    const key = bubbleId(msg, i);
+    if (!only && moments[key]) { toast("You already kept this one."); return; }
+    if (keeping.current.has(key)) return;
+    if (!user) { toast.error("Sign in to save notes"); return; }
+    keeping.current.add(key);
+    const wait = toast.loading("Keeping this moment…");
+    try {
+      const reply = msg.role === "assistant" ? msg : messages.slice(i + 1).find((m) => m.role === "assistant");
+      const about = replyBookIds(reply ?? msg);
+      const place = await findPlace(ex, {
+        books, bookIds: about, loadText: loadChapterTextStrict, loadBookFile,
+        // Only for what was said just now: an old message has nothing to do
+        // with the page open today.
+        reading: activeBookId && about.includes(activeBookId) && !msg.restored ? { bookId: activeBookId, page: savedPageOf(activeBookId) } : null,
+      }).catch(() => null);
+      const { wiki, made } = await momentsNotebook(activeWiki, wikis);
+      const saved = await saveMoment(ex, place, wiki);
+      if (made) void refreshWikis();
+      setMoments((m) => ({ ...m, [key]: saved }));
+      toast.success(`Kept in ${wiki.name}`, {
+        id: wait,
         duration: NOTE_PRESS.undoMs,
         action: {
           label: "Undo",
           onClick: async () => {
-            const gone = await deleteVoiceNote(note.id);
-            toast[gone ? "success" : "error"](gone ? "Voice note removed" : "Could not remove that voice note");
+            const gone = await undoMoment(saved.entryId);
+            if (gone) setMoments((m) => { const next = { ...m }; delete next[key]; return next; });
+            toast[gone ? "success" : "error"](gone ? "Removed" : "Could not remove that note");
           },
         },
       });
-    }, NOTE_PRESS.holdMs);
+    } catch (e) {
+      console.warn("[moment]", e);
+      toast.error("That didn't save. Try again.", { id: wait });
+    } finally {
+      keeping.current.delete(key);
+    }
   };
   const trackLongPress = (e: React.TouchEvent) => {
     const p = pressRef.current;
@@ -796,11 +842,6 @@ const ChatPanel: React.FC = () => {
       try { (navigator as any).vibrate?.(20); } catch { /* no-op */ }
       openCopyPanel(text);
     }
-  };
-
-  const saveBubbleToNotes = async (text: string) => {
-    const note = await appendVoiceNote(text);
-    if (note) { toast.success("Saved to notes"); setNotesPanelOpen(true); }
   };
 
   // Open a chat artifact in the Workspace panel (instead of a one-off modal).
@@ -856,6 +897,11 @@ const ChatPanel: React.FC = () => {
   const figureBookTitle = useCallback((bookId: string) => booksRefForFigures.current.find((b) => b.id === bookId)?.title, []);
   const openFigurePage = useCallback(
     (bookId: string, page: number) => openPassage({ setActiveBook, setActiveTab }, bookId, page),
+    [setActiveBook, setActiveTab],
+  );
+
+  const openNotePage = useCallback(
+    (bookId: string, page: number, quote: string | null) => openPassage({ setActiveBook, setActiveTab }, bookId, page, quote),
     [setActiveBook, setActiveTab],
   );
 
@@ -1252,7 +1298,7 @@ const ChatPanel: React.FC = () => {
     programmaticScrollUntilRef.current = Date.now() + 400;
     log.scrollTop = log.scrollHeight;
   };
-  const rowNow = { followTail, setReported, handleSpeak, openCopyPanel, saveBubbleToNotes, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
+  const rowNow = { followTail, setReported, handleSpeak, openCopyPanel, keepMoment, handleDownloadAudio, openArtifactInWorkspace, openFiledItem, startLongPress, countBubbleTap, openNotebook };
   const rowActs = useRef(rowNow);
   // The reply being written right now: its words arrive one by one.
   const tail = messages[messages.length - 1];
@@ -1388,14 +1434,14 @@ const ChatPanel: React.FC = () => {
         <button
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
-            saveBubbleToNotes(selectionCapture.text);
+            void keepMoment(selectionCapture.index, selectionCapture.text);
             setSelectionCapture(null);
             window.getSelection()?.removeAllRanges();
           }}
           className="fixed z-[60] px-3 py-2 rounded-full bg-primary-container text-on-primary-container text-xs font-semibold shadow-lg flex items-center gap-1.5"
           style={{ top: selectionCapture.top, left: selectionCapture.left }}
         >
-          <BookmarkPlus className="w-3.5 h-3.5" /> Save selection
+          <BookmarkPlus className="w-3.5 h-3.5" /> Keep this part
         </button>
       )}
 
@@ -1457,7 +1503,7 @@ const ChatPanel: React.FC = () => {
             key={msg.id || i}
             deps={[
               msg, i, speakingId === bubbleId(msg, i), downloadableTtsId === bubbleId(msg, i), handsFree.active,
-              liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", writingId === msg.id, contextBookIds, widgetHostFor, openFigurePage, setActiveTab,
+              liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", writingId === msg.id, contextBookIds, widgetHostFor, openFigurePage, setActiveTab, moments[bubbleId(msg, i)],
             ]}
             draw={() => (
           <div data-bubble-id={bubbleId(msg, i)} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"} max-w-[85%] min-w-0 ${msg.role === "user" ? "ml-auto" : ""} group`}>
@@ -1486,7 +1532,7 @@ const ChatPanel: React.FC = () => {
               hidden={!!msg.displayOnly && !msg.content && !!msg.toolEvents?.length}
               className={`relative group max-w-full min-w-0 [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto ${msg.role === "user" ? "message-bubble-user bg-primary-container text-on-primary-container" : "message-bubble-ai bg-surface-container-high text-foreground border-l-2 border-primary-container/20"} p-5 shadow-sm leading-relaxed select-text`}
               style={{ WebkitTouchCallout: "none" } as React.CSSProperties}
-              onTouchStart={(e) => rowActs.current.startLongPress(stripFigureMarkers(msg.content), e)}
+              onTouchStart={(e) => rowActs.current.startLongPress(i, e)}
               // The fired flag must be CONSUMED here, not just read: media frames
               // stop touchstart propagation (so startLongPress never re-arms and
               // resets it), and a stale true would preventDefault — i.e. kill —
@@ -1670,14 +1716,18 @@ const ChatPanel: React.FC = () => {
                   <span className="material-symbols-outlined text-base" aria-hidden="true">download</span>
                 </button>
               )}
-              <button
-                onClick={() => rowActs.current.saveBubbleToNotes(stripFigureMarkers(msg.content))}
-                className="hidden md:flex absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center w-7 h-7 rounded-full bg-surface-container-highest text-on-surface-variant hover:text-primary shadow-md"
-                title="Save to notes"
-                aria-label="Save to notes"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5" />
-              </button>
+              {msg.content && writingId !== msg.id && (
+                <button
+                  onClick={() => void rowActs.current.keepMoment(i)}
+                  title="Keep this moment: the question, the answer and the page"
+                  aria-label="Keep this moment"
+                  aria-pressed={!!moments[bubbleId(msg, i)]}
+                  className={`absolute -bottom-3.5 ${msg.role === "user" ? "right-4" : "left-4"} h-7 px-2.5 rounded-full bg-surface-container-highest border border-outline-variant/20 shadow-sm inline-flex items-center gap-1 text-[11px] font-semibold ${moments[bubbleId(msg, i)] ? "text-primary" : "text-on-surface-variant"} hover:text-primary hover:bg-surface-container-high transition-colors select-none`}
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" aria-hidden />
+                  {moments[bubbleId(msg, i)] ? "Kept" : "Keep"}
+                </button>
+              )}
             </div>
             {msg.role === "assistant" && <ReplyAside id={msg.id} onShow={() => rowActs.current.followTail(70)} />}
             {/* Plugin cards: what Chat read or changed, drawn by the plugin.
@@ -1688,8 +1738,11 @@ const ChatPanel: React.FC = () => {
             ) : null)}
             {msg.role === "assistant" && (() => {
               const saved = viewToolEvents(msg.toolEvents).saved;
-              return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => rowActs.current.openNotebook(id)} /> : null;
+              return saved.length > 0 ? <SavedNoteCard notes={saved} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenNotebook={(id) => rowActs.current.openNotebook(id)} onOpenPage={openNotePage} /> : null;
             })()}
+            {moments[bubbleId(msg, i)] && (
+              <SavedNoteCard notes={[moments[bubbleId(msg, i)]]} onOpenNote={(id) => openNote({ setActiveTab }, id)} onOpenPage={openNotePage} />
+            )}
             {msg.role === "assistant" && viewToolEvents(msg.toolEvents).filed.map((f) => (
               <FiledItemCard key={f.itemId} file={f} onOpen={(id) => rowActs.current.openFiledItem(id)} />
             ))}
