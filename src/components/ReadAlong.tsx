@@ -1,4 +1,5 @@
 import { holdAppAudio } from "@/lib/appAudio";
+import { onNative } from "@/lib/nativeShell";
 import { chapterQuiz, questionsOn, setQuestionsOn } from "@/lib/chapterQuiz";
 import { HEARD_SHARE } from "@/lib/coverage/marks";
 import { coverage } from "@/lib/coverage/store";
@@ -756,6 +757,8 @@ const ReadAlong: React.FC<ReadAlongProps> = (props) => {
     carryRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId]);
+
+  useEffect(() => onNative("speaking-stop", () => stopReading()), [stopReading]);
 
   // Lock-screen / headset controls while reading (Chrome Android, desktop).
   useEffect(() => {

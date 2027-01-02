@@ -35,7 +35,8 @@ import org.json.JSONObject
  * NOTHING counts as visible, by design (visible = !paused && (!attached ||
  * window visible)). So during a conversation in the background the view is
  * taken out of its window; otherwise it is left hidden, or paused, and costs
- * next to nothing.
+ * next to nothing. While its window still exists the view stays in it and is
+ * kept "seen" instead ([PageView]), because of what follows.
  *
  * That holds only for a view that was NEVER in a window. One that has been and
  * was taken out counts as hidden (Chromium, BrowserViewRenderer::IsClientVisible).
@@ -54,7 +55,7 @@ object WebHost {
     private val siteHosts = setOf(site.host!!, "www.${site.host}")
     private val siteOrigins = siteHosts.map { "${site.scheme}://$it${if (site.port > 0) ":${site.port}" else ""}" }.toSet()
 
-    private var web: WebView? = null
+    private var web: PageView? = null
     private var wrapper: MutableContextWrapper? = null
     private var proxy: JavaScriptReplyProxy? = null
     private var tts: PhoneTts? = null
@@ -90,7 +91,7 @@ object WebHost {
         (w.parent as? ViewGroup)?.removeView(w)
         w.webChromeClient = null
         wrapper!!.baseContext = a.applicationContext
-        if (!VoiceHub.needsMic() && !ProgramService.running && !ScreenHands.working && !Schedules.calling) close() else place()
+        if (!VoiceHub.needsMic() && !VoiceHub.speaking && !ProgramService.running && !ScreenHands.working && !Schedules.calling) close() else place()
     }
 
     /** Nothing left to listen for and no window: let the page go. */
@@ -118,11 +119,15 @@ object WebHost {
     fun place() {
         val w = web ?: return
         val a = activity
-        val live = VoiceHub.live() || ProgramService.running || ScreenHands.working || Schedules.calling
+        val busy = VoiceHub.pageBusy()
+        val live = busy || ProgramService.running || ScreenHands.working || Schedules.calling
         val bar = ScreenHands.instance?.pageHolder()
+        // Before the view moves: on its way out of sight is when it counts.
+        w.keepSeen = busy && !VoiceHub.appForeground
         when {
             VoiceHub.appForeground && a != null -> { putInWindow(a); w.onResume() }
             bar != null -> { bar.hold(w); w.onResume() }
+            busy && a != null -> { putInWindow(a); w.onResume() }
             live -> { (w.parent as? ViewGroup)?.removeView(w); w.onResume() }
             a != null -> { putInWindow(a); w.onResume() } // hidden with its window
             else -> w.onPause()
@@ -139,7 +144,7 @@ object WebHost {
         val app = ctx.applicationContext
         if (tts == null) tts = PhoneTts(app)
         val wrap = MutableContextWrapper(activity ?: app)
-        val w = WebView(wrap)
+        val w = PageView(wrap)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         w.settings.apply {
             javaScriptEnabled = true
@@ -190,6 +195,11 @@ object WebHost {
     }
 
     fun notice(text: String, error: Boolean = false) = reply("notice", "text" to text, "error" to error)
+
+    /** The app came to the front, or left it: [PageView] may hide that. */
+    fun tellFront() = reply("front", "on" to VoiceHub.appForeground)
+
+    fun hush() { tts?.stop() }
 
     /** Said by the phone itself, for when there may be no page to say it. */
     fun say(text: String) {
@@ -297,6 +307,7 @@ object WebHost {
             }
             "assistant-settings" -> activity?.openAssistantSettings()
             "handsfree-start" -> withMic(ctx, { VoiceHub.sessionStarted(ctx) }, {})
+            "speaking" -> VoiceHub.setSpeaking(ctx, msg.optBoolean("on"))
             "handsfree-stop" -> { VoiceHub.handsFree = false; MusicDuck.release(ctx); VoiceHub.sync(ctx) }
             "handsfree-state" -> {
                 VoiceHub.handsFreeState = msg.optString("state")

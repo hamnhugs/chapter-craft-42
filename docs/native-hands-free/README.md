@@ -8,6 +8,24 @@
 - Speech models: tested on a desktop with synthetic voices.
 - **Never run on a real phone.** The APK is compiled in CI (`build-apk.yml`).
 
+## Behind other apps and with the screen off (2027-01-02, app 4.9)
+
+Reported on the Galaxy A16: hands-free went quiet in the background. Reproduced there (Android 16, WebView 159):
+the page stopped running 61 seconds after the app was left.
+
+- **Why.** Chromium freezes a page after one minute out of sight without sound (`kStopInBackground` in
+  `page_scheduler_impl.cc`): timers, network answers and messages. Taking the WebView out of its window does not
+  help: one that was ever in a window counts as hidden outside it (`BrowserViewRenderer::IsClientVisible`).
+- **Hands-free.** While a conversation is on, `PageView.kt` keeps telling the page its window is visible. The page
+  hears the truth in a `front` message, and `nativeShell.ts` makes `document.hidden` say it, so everything in the
+  page that rests when hidden still does.
+- **Reading aloud without hands-free.** There was no service at all, so Android counted the app as idle, and logged
+  "background playback would be muted". `SpeakingService.kt` (type mediaPlayback) now runs while a reply or a book
+  is read, with a Stop button. Android 17 requires this:
+  https://developer.android.com/about/versions/17/changes/bg-audio
+- **Left.** If the app is swiped away in the middle of a conversation its window is gone, and the page can still
+  freeze after a silent minute. Play Store: the mediaPlayback service needs its own declaration in Play Console.
+
 ## What it does
 
 - **"Activate hands free mode":**
