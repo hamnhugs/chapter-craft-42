@@ -100,6 +100,7 @@ class HandsFreeService : Service() {
 
     override fun onDestroy() {
         MusicDuck.release(this) // never leave other apps' music turned down
+        EarbudTap.follow(this, handsFree = false)
         alive = false
         thread?.interrupt()
         thread = null
@@ -129,6 +130,7 @@ class HandsFreeService : Service() {
             VoiceHub.handsFree -> when (VoiceHub.handsFreeState) {
                 "thinking" -> "Hands-free — thinking…"
                 "speaking" -> "Hands-free — speaking"
+                "paused" -> "Hands-free — paused"
                 else -> "Hands-free — listening"
             }
             VoiceHub.wakePending -> "Starting hands-free…"
@@ -247,7 +249,8 @@ class HandsFreeService : Service() {
                 val text = engine.transcribe(turn.slice(seg.start - rate / 2, seg.start) + seg.samples)
                 Log.i(TAG, "turn: ${seg.samples.size / 16} ms, ${text.length} letters")
                 if (text.isEmpty()) continue
-                VoiceHub.emit("final", "id" to id, "text" to text)
+                // Scored without the half second before: that may be someone else.
+                VoiceHub.emit("final", "id" to id, "text" to text, "voice" to VoicePrint.hear(applicationContext, engine, seg.samples))
                 if (!continuous) { endListen(); return }
             }
         }

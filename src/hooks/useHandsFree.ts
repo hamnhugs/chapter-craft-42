@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SpeakEndReason, SpeechStream } from "@/hooks/useReadAloud";
+import { whoSpoke, type PauseWhy } from "@/lib/whoSpoke";
 import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { holdReloads } from "@/lib/lazyFresh";
-import { isNativeShell, nativeBarge, nativeHandsFree, onNative, wakePhraseEnabled } from "@/lib/nativeShell";
+import { isNativeShell, nativeBarge, nativeHandsFree, onNative, sendNative, wakePhraseEnabled } from "@/lib/nativeShell";
 import { listenForTurn, type TurnListener } from "@/lib/turnListener";
 import { guessTurn, turnWaitMs, wordsAfter } from "@/lib/turnEnd";
 import { isCancel, type Companion } from "@/lib/companion";
@@ -164,6 +165,7 @@ const COMPANY_UNSURE_MS = 2200;    // most requests: what follows is still heard
 const COMPANY_CALL_MS = 500;      // a turn taken back at once costs no extra call
 const COMPANY_GAPS_MS = [9000, 12_000, 16_000, 22_000, 30_000]; // quiet before each update: further apart, as too much chatter is worse than none
 const SILENCE_STOP_MS = 5 * 60_000;
+const PAUSED_STOP_MS = 30 * 60_000; // paused for lunch with someone: much later, but not all day
 // A reply that streams in fast is not spoken over a sentence that may still be
 // going on: a turn that doesn't read as finished gets this long, from the
 // send, for its speaker to carry on (the mic is still open for it).
@@ -239,6 +241,12 @@ export interface HandsFreeController {
   listeningIn: boolean;
   /** What the second voice is saying right now. */
   saying: string | null;
+  /** Still on, but leaving them alone: they tapped, or are talking to someone. */
+  paused: PauseWhy | null;
+  pause: (why?: PauseWhy) => void;
+  resume: () => void;
+  /** Words that were left out as someone else's were theirs: take them. */
+  itWasMe: () => void;
 }
 
 export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
@@ -251,6 +259,10 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   const [interim, setInterim] = useState("");
   const [listeningIn, setListeningIn] = useState(false);
   const [saying, setSaying] = useState<string | null>(null);
+  const [paused, setPaused] = useState<PauseWhy | null>(null);
+  const pausedRef = useRef<PauseWhy | null>(null);
+  /** The pause caught a reply in the middle: resume says the rest. */
+  const pausedSpeechRef = useRef(false);
 
   const recRef = useRef<TurnListener | null>(null);
   const activeRef = useRef(false);
@@ -317,7 +329,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
 
   const setFsm = useCallback((s: HandsFreeState) => {
     stateRef.current = s;
-    if (isNativeShell && activeRef.current) nativeHandsFree.state(s); // the app's notification line
+    if (isNativeShell && activeRef.current) nativeHandsFree.state(pausedRef.current ? "paused" : s); // the app's notification line
     if (s !== "listening" && s !== "idle") lastActivityRef.current = Date.now();
     setState(s);
   }, []);
@@ -449,7 +461,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         if (sentRef.current !== null) return;
         // "Your turn", when the mic really is open. Not for a recogniser that
         // is only replaced, and not on Android's browser, which beeps itself.
-        if (stateRef.current !== "listening" && !IS_ANDROID_WEB) playSound("open");
+        if (stateRef.current !== "listening" && !IS_ANDROID_WEB && !pausedRef.current) playSound("open");
         setFsm("listening");
       },
       onMore,
@@ -541,6 +553,9 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     const attempt = () => {
       cooldownRef.current = null;
       if (!activeRef.current || busyRef.current) return;
+      // Paused by a tap: the next one opens it. (Paused because they are
+      // talking with someone, it stays open, for "I'm back" alone.)
+      if (pausedRef.current === "tap") return;
       // A hidden tab's recogniser is ended at once by the browser. Coming back
       // to the page opens the mic.
       if (document.hidden && !isNativeShell) return;
@@ -703,7 +718,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
           await new Promise((r) => window.setTimeout(r, 200));
           if (!mineNow() || co.over) return;
           const now = Date.now();
-          if (!optsRef.current.working?.() || now - began < COMPANY_CALL_MS) continue;
+          if (pausedRef.current || !optsRef.current.working?.() || now - began < COMPANY_CALL_MS) continue;
           if (!asked) { asked = true; void company.first().then((l) => { opener = l; }, () => { opener = ""; }); }
           if (co.line || co.aside || appAudioBusy() || optsRef.current.isAudioActive?.()) continue;
           if (recRef.current?.hearing() || recRef.current?.settling()) continue;
@@ -727,6 +742,8 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
      *  this turn is over (stopped, or carried on from). */
     const quietMic = async (): Promise<boolean> => {
       const mine = mineNow;
+      // Paused meanwhile: the answer keeps until they are back.
+      while (mine() && pausedRef.current) await new Promise((r) => window.setTimeout(r, 150));
       const until = Date.now() + TALKING_MAX_MS;
       if (co) {
         // No new lines; let the one being said, and whoever spoke, finish.
@@ -763,7 +780,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         const armBarge = () => {
           if (settled) return;
           bargeCallbackRef.current = () => {
-            if (settled || verifyingRef.current) return;
+            if (settled || verifyingRef.current || pausedRef.current) return;
             bargeCallbackRef.current = null; // one verification at a time
             const o = optsRef.current;
             if (!o.pauseSpeaking || !o.resumeSpeaking) {
@@ -821,7 +838,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
         // The ONLY exit from "speaking": the TTS session settles. Real
         // playout events + useReadAloud's stall watchdog guarantee this
         // fires exactly once — ended, stopped, superseded, or error.
-        begin(({ reason }) => { optsRef.current.onHeard?.(reason === "ended" ? 1 : -1); finish(); });
+        begin(({ reason }) => { optsRef.current.onHeard?.(reason === "ended" ? 1 : -1); if (reason === "ended") whoSpoke.answered(); finish(); });
       });
     };
     // SPEAKING WHILE IT IS WRITTEN: the reply's first finished sentence starts
@@ -943,6 +960,79 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     }
   }, [teardownRecognition, closeMic, keepForNext, setFsm]);
 
+  /** Leave them alone, without ending the conversation.
+   *  "tap": an earbud, or the button. Whatever it was in the middle of waits,
+   *  a half-said reply included, and the next tap carries on from there.
+   *  "talking": they are talking with someone. What was being answered was
+   *  most likely part of that, so it is dropped, not kept for later. */
+  const pause = useCallback((why: PauseWhy = "tap") => {
+    if (!activeRef.current || pausedRef.current) return;
+    voiceLog("paused", why);
+    const rest = why === "tap" && !verifyingRef.current ? unsent() : "";
+    pausedRef.current = why;
+    setPaused(why);
+    whoSpoke.setPaused(true);
+    playSound("close");
+    lastActivityRef.current = Date.now();
+    teardownRecognition();
+    setInterim("");
+    if (why === "talking") {
+      heldRef.current = null;
+      queuedRef.current = "";
+      if (busyRef.current) {
+        turnRef.current += 1; // the turn in progress must not speak
+        if (stateRef.current === "thinking") optsRef.current.cancelTurn?.();
+        busyRef.current = false;
+        companyRef.current = null;
+        optsRef.current.stopSpeaking();
+      }
+      verifyingRef.current = false;
+      setFsm("idle");
+      scheduleListenRef.current(0);
+      return;
+    }
+    if (rest) {
+      if (busyRef.current) keepForNext(rest);
+      else heldRef.current = { text: rest, at: Date.now() };
+    }
+    if (verifyingRef.current) { verifyingRef.current = false; pausedSpeechRef.current = true; } // already silent
+    else if (stateRef.current === "speaking") { optsRef.current.pauseSpeaking?.(); pausedSpeechRef.current = true; }
+    setFsm(busyRef.current ? stateRef.current : "idle");
+  }, [unsent, teardownRecognition, keepForNext, setFsm]);
+
+  const resume = useCallback(() => {
+    if (!activeRef.current || !pausedRef.current) return;
+    voiceLog("carried on", pausedRef.current);
+    pausedRef.current = null;
+    setPaused(null);
+    whoSpoke.setPaused(false);
+    lastActivityRef.current = Date.now();
+    if (pausedSpeechRef.current) {
+      pausedSpeechRef.current = false;
+      setFsm("speaking");
+      optsRef.current.resumeSpeaking?.();
+      optsRef.current.duckSpeaking?.(1, UNDUCK_MS);
+      return;
+    }
+    playSound("open");
+    setFsm(stateRef.current); // the notification says so too
+    if (!busyRef.current && !recRef.current) scheduleListenRef.current(0);
+  }, [setFsm]);
+
+  const itWasMe = useCallback(() => {
+    const said = whoSpoke.takeIgnored();
+    if (!said || !activeRef.current) return;
+    sendNative({ type: "voice-me" });
+    if (pausedRef.current) return;
+    if (busyRef.current) { keepForNext(said); return; }
+    teardownRecognition();
+    void handleUtteranceRef.current(said);
+  }, [keepForNext, teardownRecognition]);
+
+  // From lib/whoSpoke.ts (two people talking; "I'm back") and the earbud.
+  useEffect(() => whoSpoke.onAct((a) => { if (a === "pause") pause("talking"); else resume(); }), [pause, resume]);
+  useEffect(() => onNative("earbud-tap", () => { if (pausedRef.current) resume(); else pause("tap"); }), [pause, resume]);
+
   const stopAll = useCallback(() => {
     // Heard, and in no message: the pause after it was still running, or it
     // was waiting for the reply to end. Not sent unasked, but not lost.
@@ -950,6 +1040,12 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     companyRef.current = null;
     heldRef.current = null;
     queuedRef.current = "";
+    // A reply held by the pause would otherwise hang there, neither on nor off.
+    if (pausedSpeechRef.current) optsRef.current.stopSpeaking();
+    pausedSpeechRef.current = false;
+    pausedRef.current = null;
+    setPaused(null);
+    whoSpoke.fresh(false);
     if (leftover && activeRef.current) { voiceLog("switched off with words unsent", "", leftover); optsRef.current.onLeftover?.(leftover); }
     generationRef.current += 1; // orphan any in-flight turn (see handleUtterance)
     const wasVerifying = verifyingRef.current;
@@ -984,7 +1080,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   // Nobody is looking at the screen, and a reply that uses tools can take half
   // a minute: silence must not sound like a dropped connection.
   useEffect(() => {
-    if (!active || state !== "thinking") return;
+    if (!active || paused || state !== "thinking") return;
     let t = 0, wait = companyRef.current ? WORKING_COMPANY_MS : WORKING_FIRST_MS;
     const again = () => {
       if (!recRef.current?.hearing() && !optsRef.current.isAudioActive?.()) playSound("working");
@@ -993,7 +1089,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     };
     t = window.setTimeout(again, wait);
     return () => window.clearTimeout(t);
-  }, [active, state]);
+  }, [active, paused, state]);
 
   const sendNow = useCallback(() => {
     if (activeRef.current) recRef.current?.flush();
@@ -1026,6 +1122,7 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (!SR) { toast.error("Hands-free needs speech recognition — try Chrome or Edge."); return false; }
     if (activeRef.current) return false;
     activeRef.current = true;
+    whoSpoke.fresh(true);
     toast.dismiss("hands-free-refused");
     releaseReloadsRef.current = holdReloads();
     learnedRef.current = 1;
@@ -1038,8 +1135,8 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
     if (silenceTimerRef.current) window.clearInterval(silenceTimerRef.current);
     silenceTimerRef.current = window.setInterval(() => {
       if (!activeRef.current) return;
-      if (busyRef.current) { lastActivityRef.current = Date.now(); return; } // thinking/speaking counts as activity
-      if (Date.now() - lastActivityRef.current >= SILENCE_STOP_MS) {
+      if (busyRef.current && !pausedRef.current) { lastActivityRef.current = Date.now(); return; } // thinking/speaking counts as activity
+      if (Date.now() - lastActivityRef.current >= (pausedRef.current ? PAUSED_STOP_MS : SILENCE_STOP_MS)) {
         const speakFn = optsRef.current.speak;
         stopAllRef.current();
         try { speakFn?.(offNotice("It's been quiet for a while, so I've stopped listening. Tap the mic when you need me.")); } catch { /* no-op */ }
@@ -1094,9 +1191,11 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   }, []);
 
   const toggle = useCallback(() => {
-    if (activeRef.current) stopAll();
+    // Paused, the button they can see says "paused": it carries on.
+    if (pausedRef.current) resume();
+    else if (activeRef.current) stopAll();
     else start();
-  }, [start, stopAll]);
+  }, [start, stopAll, resume]);
 
   // Pause while the tab is hidden; resume on return (through the same gate —
   // returning to the tab mid-playback must not open the mic over audio).
@@ -1139,5 +1238,5 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
   // Cleanup on unmount.
   useEffect(() => () => { stopAllRef.current(); }, []);
 
-  return { supported, active, state, interim, start, startHeld, release, stop: stopAll, toggle, sendNow, listeningIn, saying };
+  return { supported, active, state, interim, start, startHeld, release, stop: stopAll, toggle, sendNow, listeningIn, saying, paused, pause, resume, itWasMe };
 }

@@ -20,6 +20,8 @@ type Msg = { type: string; [key: string]: unknown };
 export interface NativeSpeechBridge {
   send: (msg: Msg) => void;
   on: (type: string, cb: (msg: Msg) => void) => () => void;
+  /** False: these words are not for us. `voice` is what the app said of them. */
+  admit?: (text: string, voice: unknown) => boolean;
 }
 
 let ids = 0;
@@ -86,6 +88,11 @@ export function createNativeRecognition(bridge: NativeSpeechBridge) {
           if (!mine(m)) return;
           const text = String(m.text || "").trim();
           if (!text) return;
+          // Somebody else's words, or a pause (lib/whoSpoke.ts). Left out here,
+          // like a cough, so nothing further on ever sees them. It may close
+          // this recogniser, so ask whether it is still ours.
+          if (bridge.admit && !bridge.admit(text, m.voice)) return;
+          if (!mine(m)) return;
           this.results.push(result(text));
           fire(this, "result", { resultIndex: this.results.length - 1, results: [...this.results] });
         }),

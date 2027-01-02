@@ -16,11 +16,13 @@
 //
 // Protocol: JSON strings both ways, `{ type, ...fields }`. Page → app:
 // hello, wake-enable, assistant-settings, update-check, handsfree-start, handsfree-stop, handsfree-state,
-// listen, listen-stop, tts-speak, tts-stop, signin-google. App → page: info,
-// wake, handsfree-stop, listen-start, speech-start, final, listen-end,
+// listen, listen-stop, tts-speak, tts-stop, signin-google, voice-learn,
+// voice-me, voice-forget, earbud. App → page: info, voiceprint, earbud-tap, wake, handsfree-stop, listen-start, speech-start, final, listen-end,
 // listen-error, tts-start, tts-boundary, tts-end, tts-error, session, notice.
 
 import { installNativeSpeech } from "@/lib/nativeSpeech";
+import { whoSpoke } from "@/lib/whoSpoke";
+import { voicePrefs } from "@/lib/voicePrefs";
 
 export type NativeMsg = { type: string; [key: string]: unknown };
 
@@ -190,10 +192,15 @@ if (isNativeShell) {
     if (msg && typeof msg.type === "string") dispatch(msg);
   };
 
-  installNativeSpeech({ send: sendNative, on: onNative });
+  installNativeSpeech({ send: sendNative, on: onNative, admit: whoSpoke.admit });
+  const tellEarbud = () => sendNative({ type: "earbud", on: voicePrefs.get().earbudTap });
+  voicePrefs.subscribe((now, before) => { if (now.earbudTap !== before.earbudTap) tellEarbud(); });
+  onNative("voiceprint", (msg) => { whoSpoke.fresh(); whoSpoke.told({ taught: msg.on === true }); });
 
   onNative("info", (msg) => {
     shellInfo = { background: msg.wakeBackground === true, assistant: msg.assistant === true, updates: msg.updates === true, store: msg.store === true, version: String(msg.version ?? "").split("-")[0], barge: msg.barge === true };
+    whoSpoke.told({ can: msg.voices === true, earbud: msg.earbud === true, taught: msg.voiceprint === true });
+    if (msg.earbud === true) tellEarbud();
     // The app remembers the setting: it may have been killed before our copy
     // was saved, or been told Stop while no page was there. Older apps, and a
     // new install, don't know it yet, so they are told ours.

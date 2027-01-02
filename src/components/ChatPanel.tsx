@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { getMemoryMode, MEMORY_MODE_EVENT, setMemoryMode } from "@/lib/knowledgeApi";
 import { PageLinkScope } from "@/components/rich/PageLinkScope";
 import { focusComposer, isTouchPrimary } from "@/lib/focusPolicy";
+import HandsFreeNote from "@/components/HandsFreeNote";
 import PocketScreen from "@/components/PocketScreen";
 import { LensImageFrame, MemoryChips } from "@/components/MemoryLensStrip";
 import ToolApprovalCard from "@/components/ToolApprovalCard";
@@ -1100,7 +1101,8 @@ const ChatPanel: React.FC = () => {
   const activeModeCount = activeModes.length;
 
   const handsFreeStateLabel =
-    handsFree.state === "listening" ? "listening"
+    handsFree.paused ? "paused"
+      : handsFree.state === "listening" ? "listening"
       : handsFree.state === "thinking" ? (handsFree.listeningIn ? "you can keep talking" : "thinking")
         : handsFree.state === "speaking" ? "speaking"
           : "on";
@@ -1966,7 +1968,7 @@ const ChatPanel: React.FC = () => {
       {/* Pocket screen: hands-free touch guard on phones (arms after idle) */}
       <PocketScreen
           active={handsFree.active && pocketScreenEnabled}
-          state={handsFree.state}
+          state={handsFree.paused ? "paused" : handsFree.state}
           caption={pocketCaption}
           wormEnabled={worm.enabled}
           voiceSource={worm.voiceSource}
@@ -1986,6 +1988,7 @@ const ChatPanel: React.FC = () => {
       <div className="cc-counsel-composer px-4 pb-4 pt-2">
         {/* A paper book that is still being scanned: add its next page from here. */}
         {paperInContext && <PaperScanChip key={paperInContext.id} bookId={paperInContext.id} title={paperInContext.title} />}
+        <HandsFreeNote className="mb-2 max-w-[var(--cc-counsel-col)] mx-auto" />
         {/* The ring is the state signal that survives typing. The `+` badge and
             the named summary in the placeholder are both gone or unread once
             the user starts a message; this stays, and it is why a bare count
@@ -2277,11 +2280,11 @@ const ChatPanel: React.FC = () => {
                     type="button"
                     onClick={handsFree.toggle}
                     aria-pressed={handsFree.active}
-                    title={handsFree.active ? `Hands-free — ${handsFreeStateLabel}. Tap to stop.` : "Hands-free — just talk"}
-                    aria-label={handsFree.active ? `Stop hands-free (${handsFreeStateLabel})` : "Start hands-free conversation"}
+                    title={handsFree.paused ? "Hands-free is paused. Tap to carry on." : handsFree.active ? `Hands-free — ${handsFreeStateLabel}. Tap to stop.` : "Hands-free — just talk"}
+                    aria-label={handsFree.paused ? "Carry on hands-free (paused)" : handsFree.active ? `Stop hands-free (${handsFreeStateLabel})` : "Start hands-free conversation"}
                     className={`relative h-9 w-9 flex items-center justify-center rounded-lg transition-all active:scale-90 after:content-[''] after:absolute after:-inset-[4px] ${
                       handsFree.active
-                        ? `bg-primary text-on-primary${handsFree.state === "listening" ? " animate-pulse" : ""}`
+                        ? `bg-primary text-on-primary${handsFree.state === "listening" && !handsFree.paused ? " animate-pulse" : ""}`
                         : "bg-surface-container-highest text-on-surface-variant hover:text-primary"
                     }`}
                   >
@@ -2290,7 +2293,7 @@ const ChatPanel: React.FC = () => {
                       style={handsFree.active ? { fontVariationSettings: "'FILL' 1" } : undefined}
                     >
                       {handsFree.active
-                        ? (handsFree.state === "thinking" ? "more_horiz" : "graphic_eq")
+                        ? (handsFree.paused ? "pause" : handsFree.state === "thinking" ? "more_horiz" : "graphic_eq")
                         : "record_voice_over"}
                     </span>
                   </button>

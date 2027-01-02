@@ -279,6 +279,8 @@ object WebHost {
                     "programs" to FULL, "updates" to FULL, "store" to !FULL,
                     // This app says "barge" when someone talks over the reply.
                     "barge" to true,
+                    // It can tell whose voice it heard, and hear an earbud tap.
+                    "voices" to true, "voiceprint" to VoicePrint.on(ctx), "earbud" to true,
                     "screen" to JSONObject().put("on", ScreenHands.instance != null).takeIf { FULL },
                 )
                 Schedules.tell(again = true)
@@ -316,6 +318,18 @@ object WebHost {
                     reply("listen-end", "id" to id)
                 })
             }
+            // "Only answer my voice" (VoicePrint.kt). Everything stays on the phone.
+            "voice-learn" -> when (msg.optString("step")) {
+                "start" -> VoicePrint.learn()
+                "keep" -> {
+                    val why = VoicePrint.keep(ctx)
+                    reply("voiceprint", "on" to VoicePrint.on(ctx), "why" to (why ?: ""))
+                }
+                else -> VoicePrint.stopLearning()
+            }
+            "voice-me" -> VoicePrint.thatWasMe(ctx)
+            "voice-forget" -> { VoicePrint.forget(ctx); reply("voiceprint", "on" to false, "why" to "") }
+            "earbud" -> EarbudTap.want(ctx, msg.optBoolean("on"))
             "listen-stop" -> VoiceHub.commands.add(VoiceHub.Command.StopListen(msg.optString("id"), msg.optBoolean("flush")))
             "tts-speak" -> tts?.speak(msg.optString("id"), msg.optString("text"), msg.optDouble("rate", 1.0), msg.optDouble("pitch", 1.0))
             "tts-stop" -> tts?.stop()

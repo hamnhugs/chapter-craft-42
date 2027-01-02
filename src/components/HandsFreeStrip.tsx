@@ -4,6 +4,7 @@ import { useVoice } from "@/context/VoiceContext";
 import { usePocketCaption } from "@/hooks/usePocketCaption";
 import { appAudioBusy } from "@/lib/appAudio";
 import { useVoicePrefs } from "@/lib/voicePrefs";
+import HandsFreeNote from "@/components/HandsFreeNote";
 import PocketScreen from "@/components/PocketScreen";
 import { readWormLevel } from "@/hooks/useBookWorm";
 
@@ -33,13 +34,14 @@ const HandsFreeStrip: React.FC = () => {
   }, [shown]);
   if (!shown) return null;
 
-  const { state, interim, listeningIn } = handsFree;
+  const { state, interim, listeningIn, paused } = handsFree;
   const label =
-    state === "listening" ? (interim && interim !== "…" ? `“${interim}”` : "Listening. Just talk.")
+    paused ? "Paused"
+      : state === "listening" ? (interim && interim !== "…" ? `“${interim}”` : "Listening. Just talk.")
       : state === "thinking" ? (interim && interim !== "…" ? `“${interim}”` : listeningIn ? "Working on it. You can keep talking." : "Thinking…")
         : state === "speaking" ? (readAloud.progress?.text || "Speaking")
           : appAudioBusy() ? "Waiting for the sound to stop" : "One moment…";
-  const icon = state === "listening" || listeningIn ? "mic" : state === "thinking" ? "more_horiz" : "graphic_eq";
+  const icon = paused ? "pause" : state === "listening" || listeningIn ? "mic" : state === "thinking" ? "more_horiz" : "graphic_eq";
 
   return (
     <>
@@ -47,15 +49,15 @@ const HandsFreeStrip: React.FC = () => {
         data-hands-free-strip
         className="cc-hf-strip shrink-0 flex items-center gap-1 border-b border-border/60 bg-background px-3 sm:px-6"
       >
-        <span className={`material-symbols-outlined text-[20px] text-accent shrink-0 ${state === "listening" ? "motion-safe:animate-pulse" : ""}`} aria-hidden>{icon}</span>
+        <span className={`material-symbols-outlined text-[20px] text-accent shrink-0 ${state === "listening" && !paused ? "motion-safe:animate-pulse" : ""}`} aria-hidden>{icon}</span>
         {/* The end of a long sentence is the part being said now. */}
         <p className="flex-1 min-w-0 px-1.5 text-sm font-body text-foreground truncate" title={label}>
           {state === "listening" && label.length > 64 ? `…${label.slice(-60)}` : label}
         </p>
-        <span className="sr-only" role="status">{`Hands-free ${state}`}</span>
+        <span className="sr-only" role="status">{`Hands-free ${paused ? "paused" : state}`}</span>
         {/* Words are waiting on a pause: the wait can be skipped. In a room that
             is never quiet it is the only way they go. */}
-        {state === "listening" && interim && interim !== "…" ? (
+        {state === "listening" && !paused && interim && interim !== "…" ? (
           <button
             onClick={handsFree.sendNow}
             aria-label="Send now"
@@ -65,6 +67,16 @@ const HandsFreeStrip: React.FC = () => {
             Send
           </button>
         ) : null}
+        {!paused && (
+          <button
+            onClick={() => handsFree.pause("tap")}
+            aria-label="Pause hands-free"
+            title="Pause hands-free"
+            className="shrink-0 h-10 w-10 rounded-lg flex items-center justify-center text-muted-foreground hover:text-accent hover:bg-accent/10 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden>pause</span>
+          </button>
+        )}
         <button
           onClick={() => setActiveTab("chat")}
           className="shrink-0 min-h-10 px-3 rounded-lg text-sm font-body font-medium text-accent hover:bg-accent/10 transition-colors"
@@ -82,11 +94,12 @@ const HandsFreeStrip: React.FC = () => {
           <span className="material-symbols-outlined text-[20px]" aria-hidden>close</span>
         </button>
       </div>
+      <HandsFreeNote className="mx-3 my-1 sm:mx-6" />
       <PocketScreen
         key={activeTab}
         active={pocket}
         idleMs={POCKET_IDLE_MS}
-        state={state}
+        state={paused ? "paused" : state}
         caption={caption}
         wormEnabled={readWormLevel() !== "hidden"}
         speakChunk={readAloud.progress?.index ?? null}

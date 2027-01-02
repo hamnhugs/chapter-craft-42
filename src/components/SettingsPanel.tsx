@@ -30,6 +30,7 @@ import EquilibriumLinkRow from "@/components/EquilibriumLinkRow";
 import CoveredLinkRow from "@/components/CoveredLinkRow";
 import CreditsCard from "@/components/CreditsCard";
 import FreeVoiceRow from "@/components/FreeVoiceRow";
+import OnlyMeRows from "@/components/OnlyMeRows";
 import { useCredits } from "@/lib/credits";
 import MailNotesRow from "@/components/MailNotesRow";
 import ImageModelsSettings from "@/components/ImageModelsSettings";
@@ -150,6 +151,8 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "voice", label: "Talk while it works", anchor: "hf-company", k: "hands-free second ai model companion waiting silence progress updates two voices" },
   { s: "voice", label: "App updates", anchor: "app-update", k: "android app version update download apk install" },
   { s: "voice", label: "Wake phrase", anchor: "wake-phrase", k: "activate hands free mode voice android app screen off" },
+  { s: "voice", label: "Only answer my voice", anchor: "only-me", k: "voice fingerprint voiceprint hands-free public other people noise crowd pause" },
+  { s: "voice", label: "Earbud tap pauses", anchor: "earbud-tap", k: "headphones earphones airpods tap pause play hands-free" },
   { s: "voice", label: "Interrupt by talking (barge-in)", anchor: "barge-in", k: "echo headphones" },
   { s: "voice", label: "Use the phone's screen", anchor: "phone-screen", k: "auto mode tap control schedule accessibility" },
   { s: "voice", label: "Sounds", anchor: "sounds", k: "message sent noise chime beep mute earphones effects shelf click" },
@@ -1409,6 +1412,7 @@ const SettingsPanel: React.FC = () => {
                 >
                   <Switch checked={pocketScreen} onCheckedChange={(on) => voicePrefs.set("pocket", on)} aria-label="Pocket screen" />
                 </Row>
+                <OnlyMeRows />
                 <Row
                   id="wake-phrase"
                   label="Wake phrase"

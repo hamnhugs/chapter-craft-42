@@ -21,6 +21,12 @@ export interface VoicePrefs {
   company: boolean;
   /** Which one. "" = the background model. */
   companyModel: string;
+  /** In the app, once it knows their voice: nobody else is answered. */
+  onlyMe: boolean;
+  /** …and it pauses when they are talking with someone beside them. */
+  autoPause: boolean;
+  /** In the app: a tap on an earbud pauses, the next carries on. */
+  earbudTap: boolean;
 }
 
 const KEYS: Record<keyof VoicePrefs, string> = {
@@ -30,6 +36,9 @@ const KEYS: Record<keyof VoicePrefs, string> = {
   sendSound: "send_sound",
   company: "hands_free_company",
   companyModel: "hands_free_company_model",
+  onlyMe: "hands_free_only_me",
+  autoPause: "hands_free_auto_pause",
+  earbudTap: "hands_free_earbud_tap",
 };
 
 /** Always these, whatever was saved: see read(). */
@@ -52,6 +61,9 @@ function read(): VoicePrefs {
     sendSound: stored("sendSound") !== "false",
     company: stored("company") !== "false",
     companyModel: stored("companyModel") ?? "",
+    onlyMe: stored("onlyMe") !== "false",
+    autoPause: stored("autoPause") !== "false",
+    earbudTap: stored("earbudTap") !== "false",
   };
 }
 
