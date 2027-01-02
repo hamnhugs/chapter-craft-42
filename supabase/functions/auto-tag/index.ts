@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { houseFetch } from "../_shared/house-llm.ts";
 
 // auto-tag: assigns one category (fixed taxonomy) and 3-6 free-form tags to a
 // batch of library books, for the library mind-map graph and search.
@@ -209,8 +210,15 @@ serve(async (req) => {
       { role: "user", content: userMsg },
     ];
 
+    // On the house's free models when background jobs are switched on.
+    const house = await houseFetch(user.id, "tags", { messages, max_tokens: 3000, response_format: { type: "json_object" } },
+      { accept: (j) => Array.isArray(j?.results) });
+    if (house?.status === 503) return json({ error: "Every free model is busy. Tags come by themselves later.", waiting: true });
+
     let aiResponse: Response;
-    if (openrouterKey) {
+    if (house) {
+      aiResponse = house;
+    } else if (openrouterKey) {
       const model = requestedModel || OPENROUTER_DEFAULT_MODEL;
       const fallbacks = [model, ...OPENROUTER_FALLBACK_MODELS.filter((m) => m !== model)];
       const orHeaders = {
@@ -317,7 +325,7 @@ serve(async (req) => {
       results,
       categories: CATEGORIES,
       model_used: completion?.model || requestedModel || (openrouterKey ? OPENROUTER_DEFAULT_MODEL : LOVABLE_DEFAULT_MODEL),
-      provider: openrouterKey ? "openrouter" : "lovable",
+      provider: house ? "house" : openrouterKey ? "openrouter" : "lovable",
     });
   } catch (e) {
     console.error("auto-tag error:", e);

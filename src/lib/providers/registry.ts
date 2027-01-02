@@ -18,6 +18,8 @@ import { nvidiaAdapter } from "./nvidiaAdapter";
 import { geminiAdapter } from "./geminiAdapter";
 import { vercelAdapter } from "./vercelAdapter";
 import { starterAdapter } from "./starterAdapter";
+import { houseAdapter } from "./houseAdapter";
+import { backgroundOn, HOUSE_PREFIX } from "@/lib/background/house";
 import { VERCEL_KEY_URL } from "@/lib/vercelAccount";
 import { starterUsable } from "@/lib/starter";
 
@@ -78,6 +80,17 @@ const PROVIDERS: ProviderRecord[] = [
     keyUrl: "",
     freeChatTier: false, // it ends, so it is never offered as the way out
     ready: () => starterUsable(),
+  },
+  {
+    // Background jobs only; the part after the colon is the job's name.
+    id: "house",
+    prefix: HOUSE_PREFIX,
+    label: "BookWorm",
+    adapter: houseAdapter,
+    keyField: null,
+    keyUrl: "",
+    freeChatTier: false,
+    ready: () => backgroundOn(),
   },
   {
     id: "gemini",
@@ -184,7 +197,7 @@ export function freeChatProviders(): ProviderId[] {
 
 /** The ones a person can add a model from. */
 export function allProviders(): ProviderId[] {
-  return PROVIDERS.filter((p) => p.id !== "starter").map((p) => p.id);
+  return PROVIDERS.filter((p) => p.id !== "starter" && p.id !== "house").map((p) => p.id);
 }
 
 /** "NVIDIA · deepseek-ai/deepseek-v4-flash" — for <option> labels and any

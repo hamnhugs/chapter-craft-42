@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { BookDocument } from "@/types/library";
+import { WaitingError } from "@/lib/background/house";
 
 // Client side of the auto-tag pipeline. Token efficiency happens HERE: we
 // never ship a book's full text to the model. Research on genre/topic
@@ -121,6 +122,7 @@ export async function autoTagBooks(
 
     const { data, error } = await supabase.functions.invoke("auto-tag", { body: payload });
     if (error) throw new Error(error.message || "Auto-tag request failed");
+    if ((data as any)?.waiting) throw new WaitingError();
     if ((data as any)?.error) throw new Error((data as any).error);
 
     const batchResults: AutoTagResult[] = Array.isArray((data as any)?.results)

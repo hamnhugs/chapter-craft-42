@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Chapter } from "@/types/library";
+import { again } from "./background/again";
+import { isWaiting, WAITING_LINE } from "./background/house";
 import { detectAndSaveStructure, SaveDeps, DetectResult } from "./bookStructure";
 
 // Per-book structure-detection jobs. Module-level observable store (same
@@ -7,7 +9,7 @@ import { detectAndSaveStructure, SaveDeps, DetectResult } from "./bookStructure"
 // any provider plumbing, plus a sequential queue so multiple uploads don't
 // hammer pdfjs / the AI endpoint at once.
 
-export type StructureJobStatus = "queued" | "running" | "done" | "error";
+export type StructureJobStatus = "queued" | "running" | "done" | "error" | "waiting";
 
 export interface StructureJob {
   bookId: string;
@@ -80,6 +82,7 @@ async function runNext() {
       savedCount: result.saved,
       method: result.method,
     });
+    again.done("chapters", input.bookId);
     // After the patch, so a listener that reacts to "done" sees final state.
     try {
       input.onComplete?.(result.saved);
@@ -89,6 +92,12 @@ async function runNext() {
       console.error("Post-detection hook failed:", e);
     }
   } catch (e: any) {
+    if (isWaiting(e)) {
+      again.note("chapters", input.bookId);
+      patch(input.bookId, { status: "waiting", progress: WAITING_LINE });
+      return;
+    }
+    again.done("chapters", input.bookId); // a real answer: no chapters to find
     console.error("Structure detection failed:", e);
     patch(input.bookId, {
       status: "error",

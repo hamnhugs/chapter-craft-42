@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useChatSettings } from "@/hooks/useChatSettings";
+import { modelFor, useBackgroundOn } from "@/lib/background/house";
 import { useCatalogJobs } from "@/lib/catalogJobs";
 import { cannot, librarian, WORTH_SORTING, type Hands, type Outcome } from "@/lib/librarian/librarian";
 import { memory } from "@/lib/librarian/memory";
@@ -17,10 +18,11 @@ export function useLibrarian() {
   const uid = user?.id ?? null;
   const work = useSyncExternalStore(librarian.subscribe, librarian.get);
   const mind = useSyncExternalStore(memory.subscribe, memory.get);
+  const house = useBackgroundOn();
   const settings = useMemo(() => ({
-    model: selectedModel, placeModel: utilityModel || undefined,
+    model: house ? modelFor("librarian", selectedModel) : selectedModel, placeModel: house ? undefined : utilityModel || undefined,
     keys: { apiKey: apiKey || undefined, geminiApiKey: geminiApiKey || undefined, vercelApiKey: vercelApiKey || undefined, nvidiaKeyLast4: nvidiaKeyLast4 || undefined },
-  }), [selectedModel, utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4]);
+  }), [house, selectedModel, utilityModel, apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4]);
   const hands = useRef<Hands | null>(null);
   hands.current = uid && shelvesReady && refreshShelves ? {
     uid, settings, getBooks, getShelves, refreshShelves,
@@ -39,8 +41,9 @@ export function useLibrarian() {
     ready: !!hands.current && loaded !== false,
     /** Why it cannot work, or null. */
     missing: cannot(settings),
-    /** The free first questions are for the reader, not for housekeeping. */
-    free: modelProvider(selectedModel || "") === "starter",
+    /** The free first questions are for the reader, not for housekeeping
+     *  (which has free models of its own when the house runs it). */
+    free: !house && modelProvider(selectedModel || "") === "starter",
     started: librarian.started(shelves),
   };
 }

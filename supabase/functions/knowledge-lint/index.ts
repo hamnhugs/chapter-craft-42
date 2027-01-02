@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { resolveWikiLlm } from "../_shared/wiki-llm.ts";
+import { resolveWikiLlm, wikiFetch } from "../_shared/wiki-llm.ts";
 import { selectLintSample } from "../_shared/lint-sample.ts";
 import { selectAllPages } from "../_shared/memory-layers.ts";
 
@@ -125,11 +125,7 @@ serve(async (req) => {
       : "";
 
     const llm = await resolveWikiLlm(supabase, user.id);
-    const aiResponse = await fetch(llm.url, {
-      method: "POST",
-      headers: llm.headers,
-      body: JSON.stringify({
-        model: llm.model,
+    const aiResponse = await wikiFetch(llm, "check-notes", {
         messages: [
           {
             role: "system",
@@ -181,10 +177,14 @@ serve(async (req) => {
           },
         }],
         tool_choice: { type: "function", function: { name: "report_lint_results" } },
-      }),
-    });
+      });
 
     if (!aiResponse.ok) {
+      if (aiResponse.status === 503) {
+        return new Response(JSON.stringify({ error: "Every free model is busy right now. Try again in a few minutes." }), {
+          status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       if (aiResponse.status === 429) {
         return new Response(JSON.stringify({ error: "Rate limited" }), {
           status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },

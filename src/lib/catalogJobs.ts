@@ -3,6 +3,8 @@ import type { BookDocument } from "@/types/library";
 import {
   acquireGistRun, generateBookGists, releaseGistRun, isGistRunActive,
 } from "@/lib/chapterGists";
+import { again } from "@/lib/background/again";
+import { isWaiting, WAITING_LINE } from "@/lib/background/house";
 import {
   acquireSummaryRun, generateBookSummary, releaseSummaryRun, SUMMARY_MIGRATION_MESSAGE,
 } from "@/lib/bookSummary";
@@ -22,7 +24,7 @@ import {
 // already have one; a re-run resumes), so an abandoned run costs progress,
 // never correctness.
 
-export type CatalogJobStatus = "queued" | "running" | "done" | "error";
+export type CatalogJobStatus = "queued" | "running" | "done" | "error" | "waiting";
 
 export interface CatalogJob {
   bookId: string;
@@ -90,6 +92,7 @@ async function runOne(input: CatalogJobInput): Promise<void> {
   if (book.chapters.length === 0) {
     // Nothing to summarize and nothing to roll up. Not a failure worth
     // shouting about — chapter detection simply found nothing.
+    again.done("catalog", input.bookId);
     patch(input.bookId, { status: "done", progress: "", note: "No chapters to catalog." });
     return;
   }
@@ -121,7 +124,10 @@ async function runOne(input: CatalogJobInput): Promise<void> {
       patch(input.bookId, { status: "error", progress: "", error: result.stopError });
       return;
     }
+    // The summary is built from these lines, so it waits for them.
+    if (result.waiting) { wait(input.bookId); return; }
   } catch (e) {
+    again.done("catalog", input.bookId);
     patch(input.bookId, {
       status: "error", progress: "",
       error: e instanceof Error ? e.message : "Chapter summaries failed",
@@ -149,7 +155,10 @@ async function runOne(input: CatalogJobInput): Promise<void> {
       patch(input.bookId, { progress: msg }));
     input.onSummary(book.id, summary.summary, summary.model);
     patch(input.bookId, { status: "done", progress: "", summaryWritten: true });
+    again.done("catalog", input.bookId);
   } catch (e) {
+    if (isWaiting(e)) { wait(input.bookId); return; }
+    again.done("catalog", input.bookId);
     const message = e instanceof Error ? e.message : "Book summary failed";
     if (message === SUMMARY_MIGRATION_MESSAGE) {
       // The gists DID land and are useful on their own. A missing migration
@@ -162,6 +171,12 @@ async function runOne(input: CatalogJobInput): Promise<void> {
   } finally {
     releaseSummaryRun();
   }
+}
+
+/** No free model just now: noted, and asked again later. */
+function wait(bookId: string) {
+  again.note("catalog", bookId);
+  patch(bookId, { status: "waiting", progress: WAITING_LINE });
 }
 
 async function runNext() {

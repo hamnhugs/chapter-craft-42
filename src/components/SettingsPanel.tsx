@@ -1,3 +1,4 @@
+import { useBackgroundOn } from "@/lib/background/house";
 import { ADVANCED_SECTIONS, isSimple, setAdvancedSettings, useAdvancedSettings } from "@/lib/simpleMode";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { trackAudio } from "@/lib/appAudio";
@@ -111,6 +112,9 @@ const SECTION_IDS = new Set<string>(SECTIONS.map((s) => s.id));
 /** Everything the search box can find. `anchor` matches a Row/Disclosure id;
  *  without one, the result opens the section. `k` holds extra words people
  *  might type for it. */
+/** Settings that mean nothing while background jobs run on the house. */
+const HOUSE_RUNS: ReadonlySet<string> = new Set(["role-utility", "role-wiki", "role-figures", "catalog"]);
+
 const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }[] = [
   { s: "models", label: "Chat model", anchor: "chat-model", k: "active model llm provider" },
   { s: "models", label: "Voice replies model", anchor: "role-voice", k: "spoken hands-free" },
@@ -172,6 +176,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
 const PROVIDER_GROUP_LABEL: Record<ProviderId, string> = {
   nvidia: "NVIDIA — free, no balance needed",
   starter: "Free questions",
+  house: "BookWorm",
   vercel: "Vercel — billed to your Vercel credit",
   gemini: "Gemini — free tier, billed to Google beyond it",
   openrouter: "OpenRouter — billed to your OpenRouter balance",
@@ -643,6 +648,8 @@ const SettingsPanel: React.FC = () => {
 
   // Simple mode (lib/simpleMode.ts): no keys, no models, no power tools.
   const advanced = useAdvancedSettings();
+  // Background jobs run on the house: nobody chooses anything for them.
+  const house = useBackgroundOn();
   const { isAdmin } = useIsAdmin();
   const simple = isSimple({ apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 }, { admin: isAdmin, advanced });
   const shown = (id: string) => !simple || !ADVANCED_SECTIONS.has(id);
@@ -652,7 +659,7 @@ const SettingsPanel: React.FC = () => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
     const title = (s: SectionId) => SECTIONS.find((x) => x.id === s)!.title;
-    return SEARCH_INDEX.filter((e) => shown(e.s)).filter((e) => {
+    return SEARCH_INDEX.filter((e) => shown(e.s) && !(house && HOUSE_RUNS.has(e.anchor ?? ""))).filter((e) => {
       const hay = `${e.label} ${e.k || ""} ${title(e.s)}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     }).slice(0, 12);
@@ -852,7 +859,7 @@ const SettingsPanel: React.FC = () => {
                     <ModelOptions models={jobModels(voiceQuickSearchModel)} />
                   </select>
                 </Row>
-                <Row
+                {!house && <Row
                   id="role-utility"
                   label="Background summaries"
                   description="Condenses long chats, chapter gists and book summaries."
@@ -862,8 +869,8 @@ const SettingsPanel: React.FC = () => {
                     <option value="">Automatic (low-cost)</option>
                     <ModelOptions models={jobModels(utilityModel)} />
                   </select>
-                </Row>
-                <Row
+                </Row>}
+                {!house && <Row
                   id="role-wiki"
                   label="Notebook upkeep"
                   description={wikiModel && !apiKey
@@ -883,8 +890,8 @@ const SettingsPanel: React.FC = () => {
                     <option value="__default__">Default (Gemini Flash)</option>
                     <ModelOptions models={savedModels.filter((m) => !isBatchOnlyModel(m))} openrouterOnly />
                   </select>
-                </Row>
-                <Row
+                </Row>}
+                {!house && <Row
                   id="role-figures"
                   label="Book figures"
                   description="Describes diagrams and charts pulled from your books."
@@ -919,7 +926,7 @@ const SettingsPanel: React.FC = () => {
                       ) : null;
                     })()}
                   </select>
-                </Row>
+                </Row>}
               </Group>
 
               <Group title="Cost">
@@ -1546,19 +1553,19 @@ const SettingsPanel: React.FC = () => {
                 </div>
               </Group>
               <Group title="Library">
-                <Row
+                {!house && <Row
                   id="catalog"
                   label="Catalog new books automatically"
                   description="Summarises each chapter after upload, so the assistant can find its way around."
                   more="Off by default because it uses your own model key — roughly one short call per eight chapters, plus one for the book. You can always catalog a book by hand from the book-context picker in Chat."
                 >
                   <Switch checked={autoCatalogOnUpload} onCheckedChange={setAutoCatalogOnUpload} aria-label="Catalog new books automatically" />
-                </Row>
+                </Row>}
                 <Row
                   id="auto-figures"
                   label="Pull figures from new books"
                   description="Saves each book's diagrams, charts and photos with its chapters, so the assistant can show the real picture while explaining."
-                  more="Runs once the chapters are detected. Finding the pictures is free and happens on this device; describing them takes about one vision-model call per four figures on your OpenRouter key (the model is set under AI Models → Book figures). Books already in your library: open the book's card and press Extract figures."
+                  more={house ? "Runs by itself once the chapters are found, and costs nothing." : "Runs once the chapters are detected. Finding the pictures is free and happens on this device; describing them takes about one vision-model call per four figures on your OpenRouter key (the model is set under AI Models → Book figures). Books already in your library: open the book's card and press Extract figures."}
                 >
                   <Switch checked={autoExtractFigures} onCheckedChange={setAutoExtractFigures} aria-label="Pull figures from new books" />
                 </Row>

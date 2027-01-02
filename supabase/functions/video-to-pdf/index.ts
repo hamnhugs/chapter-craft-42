@@ -6,7 +6,7 @@
 //
 // Proxies to VPS-hosted VideoCaptionEngine at PORT 8000.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { resolveWikiLlm } from "../_shared/wiki-llm.ts";
+import { resolveWikiLlm, wikiFetch } from "../_shared/wiki-llm.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -373,18 +373,13 @@ Output format:
 ## Next Chapter Title
 [formatted content]`;
 
-  const res = await fetch(llm.url, {
-    method: "POST",
-    headers: llm.headers,
-    body: JSON.stringify({
-      model: llm.model,
+  const res = await wikiFetch(llm, "video-text", {
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: `Format this video transcript for chapterization:\n\n${transcript}` },
       ],
       max_tokens: 12000,
       temperature: 0.2,
-    }),
   });
 
   if (!res.ok) {

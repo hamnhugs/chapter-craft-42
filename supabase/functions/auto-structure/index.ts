@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isEntitled } from "../_shared/entitled.ts";
+import { houseAsk, serviceClient } from "../_shared/house-llm.ts";
 
 // auto-structure: turns a numbered list of candidate heading lines (extracted
 // client-side from an uploaded book/paper PDF) into a clean chapter/section
@@ -117,6 +118,23 @@ Respond with ONLY this JSON, no prose:
   return { system, user };
 }
 
+/** Server-side sanity pass; the client validates again with full context. */
+function structureFrom(parsed: any, candidates: Candidate[]) {
+  const byIndex = new Map(candidates.map((c) => [c.i, c]));
+  const entries = parsed.entries
+    .filter((e: any) => typeof e?.i === "number" && byIndex.has(e.i))
+    .map((e: any) => ({
+      i: e.i,
+      title: String(e.title || byIndex.get(e.i)!.text).replace(/\s+/g, " ").trim().slice(0, 200),
+      level: Math.min(3, Math.max(1, Number(e.level) || 1)),
+      kind: ["part", "chapter", "section", "front_matter", "back_matter"].includes(e.kind)
+        ? e.kind
+        : "section",
+      page: byIndex.get(e.i)!.page,
+    }));
+  return { doc_type: ["book", "paper", "other"].includes(parsed.doc_type) ? parsed.doc_type : "other", entries };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
@@ -132,14 +150,6 @@ serve(async (req) => {
 
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return json({ error: "Unauthorized" }, 401);
-
-    // Auto-chapterize is a paid feature — verify the plan server-side so a
-    // tampered client can't bypass the gate. Admins are exempt (the RPC
-    // re-checks the role in the database); everyone else needs Pro: a
-    // subscription, or open access (_shared/entitled.ts).
-    if (!(await isEntitled(supabase))) {
-      return json({ error: "Auto-chapterize is a Pro feature. Upgrade to detect chapters automatically." }, 402);
-    }
 
     const body = await req.json().catch(() => ({}));
     const rawCandidates: Candidate[] = Array.isArray(body?.candidates) ? body.candidates : [];
@@ -159,6 +169,32 @@ serve(async (req) => {
       }))
       .filter((c) => c.text.length > 0);
 
+    const { system, user: userMsg } = buildPrompt(docType, candidates, pageCount, tocText);
+    const messages = [
+      { role: "system", content: system },
+      { role: "user", content: userMsg },
+    ];
+
+    // On the house's free models when background jobs are switched on: free
+    // for everyone, with no plan and no key. Everyone busy is not an error:
+    // the app remembers the book and asks again (src/lib/background/again.ts).
+    const house = await houseAsk(serviceClient(), {
+      userId: user.id, job: "chapters", messages, maxTokens: 8000, json: true,
+      accept: (t) => Array.isArray(parseLenientJson(t)?.entries),
+    });
+    if (house.state === "waiting") return json({ error: house.message, waiting: true });
+    if (house.state === "ok") {
+      return json({ ...structureFrom(parseLenientJson(house.text), candidates), model_used: house.model, provider: "house" });
+    }
+
+    // Auto-chapterize is a paid feature — verify the plan server-side so a
+    // tampered client can't bypass the gate. Admins are exempt (the RPC
+    // re-checks the role in the database); everyone else needs Pro: a
+    // subscription, or open access (_shared/entitled.ts).
+    if (!(await isEntitled(supabase))) {
+      return json({ error: "Auto-chapterize is a Pro feature. Upgrade to detect chapters automatically." }, 402);
+    }
+
     // Resolve provider: OpenRouter if the user has a key (sent in body or saved
     // in settings), otherwise the Lovable AI gateway.
     let openrouterKey = (body?.openrouterApiKey || "").trim();
@@ -174,11 +210,6 @@ serve(async (req) => {
     }
 
     const requestedModel = (body?.model || "").trim();
-    const { system, user: userMsg } = buildPrompt(docType, candidates, pageCount, tocText);
-    const messages = [
-      { role: "system", content: system },
-      { role: "user", content: userMsg },
-    ];
 
     let aiResponse: Response;
     if (openrouterKey) {
@@ -263,23 +294,8 @@ serve(async (req) => {
       return json({ error: "AI returned an unreadable structure. Try again." }, 502);
     }
 
-    // Server-side sanity pass; the client validates again with full context.
-    const byIndex = new Map(candidates.map((c) => [c.i, c]));
-    const entries = parsed.entries
-      .filter((e: any) => typeof e?.i === "number" && byIndex.has(e.i))
-      .map((e: any) => ({
-        i: e.i,
-        title: String(e.title || byIndex.get(e.i)!.text).replace(/\s+/g, " ").trim().slice(0, 200),
-        level: Math.min(3, Math.max(1, Number(e.level) || 1)),
-        kind: ["part", "chapter", "section", "front_matter", "back_matter"].includes(e.kind)
-          ? e.kind
-          : "section",
-        page: byIndex.get(e.i)!.page,
-      }));
-
     return json({
-      doc_type: ["book", "paper", "other"].includes(parsed.doc_type) ? parsed.doc_type : "other",
-      entries,
+      ...structureFrom(parsed, candidates),
       model_used: completion?.model || requestedModel || (openrouterKey ? OPENROUTER_DEFAULT_MODEL : LOVABLE_DEFAULT_MODEL),
       provider: openrouterKey ? "openrouter" : "lovable",
     });

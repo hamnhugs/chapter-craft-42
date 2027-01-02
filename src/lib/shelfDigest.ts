@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
 import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
+import { forJob } from "@/lib/background/house";
 import { cleanSummary } from "@/lib/bookSummary";
 import { labelOf } from "@/lib/chapterGists";
 import type { BookDocument } from "@/types/library";
@@ -89,6 +90,7 @@ export async function generateShelfDigest(
   settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string } },
   onProgress?: (msg: string) => void,
 ): Promise<ShelfDigestResult> {
+  settings = forJob("shelf", settings);
   if (!settings.model) throw new Error(NO_MODEL_MESSAGE);
   const { adapter, provider, localId } = resolveModel(settings.model);
   if (!providerConfigured(provider, settings.keys)) {

@@ -12,6 +12,10 @@ import type { Chapter } from "@/types/library";
 const BLOCK = 20;
 const MAX_PAGES = 300;
 
+/** Only those blocks, so real chapters may take their place. */
+export const arePlainChapters = (chapters: { name: string }[]): boolean =>
+  chapters.every((c) => /^(?:Whole (?:book|text)|Pages \d+–\d+)$/.test(c.name));
+
 export async function plainChapters(file: File): Promise<Chapter[]> {
   const chapter = (name: string, startPage: number, endPage: number, textContent: string): Chapter =>
     ({ id: crypto.randomUUID(), name, startPage, endPage, textContent });

@@ -57,7 +57,7 @@ function asker(model: string, s: Settings, uid: string, signal: AbortSignal): As
         model: localId, maxTokens: room, signal, apiKey: providerKey(provider, s.keys),
         extraBody: provider === "nvidia" ? nvidiaNoThinkingBody(localId) : undefined,
         messages: [{ role: "system", content: system }, { role: "user", content: user }],
-        onMeta: (m) => { finish = m.finish; if (m.usage) recordSpend(uid, model, `librarian-${crypto.randomUUID()}`, m.usage); },
+        onMeta: (m) => { finish = m.finish; if (m.usage && provider !== "house") recordSpend(uid, model, `librarian-${crypto.randomUUID()}`, m.usage); },
       });
       // A reply cut short once gets more room; a second time it is used as it is.
       if (finish !== "length" || room > maxTokens) return reply;

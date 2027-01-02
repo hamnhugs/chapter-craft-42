@@ -8,6 +8,7 @@ import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
 import { voiceLog } from "@/lib/voiceLog";
+import { judgeGif, worthJudging } from "@/lib/gifJudge";
 import { findGif, gifAllowed, GIF_EVERY, GIF_EVERY_FREE, GIF_NOTE, takeGifCue, withoutCue } from "@/lib/gifReactions";
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
@@ -76,6 +77,7 @@ import { NotSetUpError, openSetup } from "@/lib/setupNav";
 import { canAnswer, describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
 import { checkBalance, freeState, isPaidModel, noteRefusal, routeModel, warmFreeLists } from "@/lib/freeMode";
 import { starterUsable } from "@/lib/starter";
+import { backgroundOn, modelFor } from "@/lib/background/house";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
 import { freeModeOngoing } from "@/lib/starter";
@@ -774,7 +776,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // retry re-sends up to 30k characters of transcript.
       const backoff = summaryBackoffRef.current;
       if (backoff.failures > 0 && allMsgs.length < backoff.retryAtLength) return;
-      const model = resolveUtilityModel(utilityModel, selectedModel);
+      const model = modelFor("chat-summary", resolveUtilityModel(utilityModel, selectedModel));
       if (!model || isEmbeddingModel(model) || isBatchOnlyModel(model)) return;
       // Summaries follow the selected model through the same provider seam
       // as chat — with only the OTHER provider's key saved, they'd silently
@@ -1876,7 +1878,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // A reaction GIF may close this reply: never in Deep Research, and at
       // most one in any five replies, fewer on free mode (lib/gifReactions.ts).
       const gifOk = !deepResearch && gifAllowed(messagesRef.current, turnProviderId === "starter" ? GIF_EVERY_FREE : GIF_EVERY);
-      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}${gifOk ? `\n\n${GIF_NOTE}` : ""}\n\n${clockNote()}`;
+      // On free mode a better free model than the one chatting picks the
+      // moment, while the reply is written (lib/gifJudge.ts).
+      const judged = gifOk && turnProviderId === "starter" && worthJudging(trimmed)
+        ? judgeGif(trimmed, messagesRef.current.filter((m) => m.role === "assistant").at(-1)?.content ?? "", turnSignal)
+        : null;
+      const gifNote = gifOk && !(turnProviderId === "starter" && backgroundOn());
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}${gifNote ? `\n\n${GIF_NOTE}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;
@@ -2913,10 +2921,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // looked up (a second and a half at most) so it is saved with it.
         {
           const cue = takeGifCue(assistantText);
-          if (cue.query !== null) {
+          if (cue.query !== null || (judged && assistantText)) {
             assistantText = cue.text;
+            const look = async () => { const words = judged ? await judged : cue.query; return words ? findGif(words, turnSignal) : null; };
             const gif = gifOk && !clearedSince()
-              ? await Promise.race([findGif(cue.query, turnSignal), new Promise<null>((r) => setTimeout(() => r(null), 1500))])
+              ? await Promise.race([look(), new Promise<null>((r) => setTimeout(() => r(null), 1500))])
               : null;
             if (gif) assistantEvents.push({ name: "gif", summary: gif.title, ok: true, gif });
             updateAssistant();

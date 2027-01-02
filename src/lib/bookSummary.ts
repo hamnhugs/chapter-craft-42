@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { nvidiaNoThinkingBody } from "@/lib/nvidiaCatalog";
 import { NO_MODEL_MESSAGE, providerConfigured, providerKey, resolveModel } from "@/lib/providers/registry";
 import { isBatchOnlyModel, isEmbeddingModel } from "@/lib/utils";
+import { forJob } from "@/lib/background/house";
 import { excerptOf, labelOf } from "@/lib/chapterGists";
 import type { BookDocument } from "@/types/library";
 
@@ -147,6 +148,7 @@ export async function generateBookSummary(
   settings: { model: string; keys: { apiKey?: string; geminiApiKey?: string; vercelApiKey?: string; nvidiaKeyLast4?: string } },
   onProgress?: (msg: string) => void,
 ): Promise<BookSummaryResult> {
+  settings = forJob("summary", settings);
   // ── Pre-flight: everything that should fail BEFORE any model spend ───────
   if (!settings.model) throw new Error(NO_MODEL_MESSAGE);
   const { adapter, provider, localId } = resolveModel(settings.model);
@@ -209,6 +211,7 @@ export async function generateBookSummary(
   } catch (e) {
     throw new Error(
       e instanceof Error ? `Summary generation failed: ${e.message}` : "Summary generation failed",
+      { cause: e },
     );
   }
 
