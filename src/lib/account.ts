@@ -1,5 +1,6 @@
 // The account itself: a forgotten password, and leaving for good.
 import { createClient } from "@supabase/supabase-js";
+import { chatCopy } from "@/lib/chatKeep";
 import { supabase } from "@/integrations/supabase/client";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? "https://ktzaysdkdkocqhewwtnn.supabase.co";
@@ -67,6 +68,7 @@ export async function deleteMyAccount(userId: string, onStep?: (text: string) =>
   }
   onStep?.("Deleting your account…");
   await ask(false);
+  chatCopy.forgetAll();
   await supabase.auth.signOut({ scope: "local" });
   // What this device kept for them: drafts, books saved for offline, settings.
   try { localStorage.clear(); sessionStorage.clear(); } catch { /* private mode */ }

@@ -137,6 +137,18 @@ const CASES = {
     const p = await (await a.device()).tab(); await say(p, "Quick question"); await wait(9000);
     const t = await text(p); return t.includes("Old line 3") && t.includes("Quick question");
   },
+  "opened again with no connection: the conversation is there at once": async () => {
+    const a = account(old(4)), p = await (await a.device()).tab(); await has(p, "Old line 3"); await wait(2000);
+    a.fault = (m) => (m === "GET" ? { status: 500 } : null);
+    await p.reload(); await open(p);
+    return has(p, "Old line 3", 1500);
+  },
+  "closed half way through an answer: what was written is kept, and saved": async () => {
+    const a = account(old(2)), p = await (await a.device()).tab(); await has(p, "Old line 1"); await wait(500);
+    await p.evaluate(([u, q]) => localStorage.setItem(`cc-chat-draft:${u}:20000000-0000-4000-8000-000000000001`, JSON.stringify({ id: "20000000-0000-4000-8000-000000000001", text: "Half of a tho", bookId: null, after: q, at: Date.now() - 60000, tab: "gone" })), [UID, a.chat[0].id]);
+    await refresh(p);
+    return (await has(p, "Half of a tho")) && a.chat.some((m) => m.content.startsWith("Half of a tho"));
+  },
 };
 let bad = 0;
 try {

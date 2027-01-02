@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { chatCopy } from "@/lib/chatKeep";
 import type { User } from "@supabase/supabase-js";
 
 /**
@@ -47,7 +48,7 @@ export const useAuth = () => {
 
   // "local" ends the session on this device only — other devices stay signed
   // in — and clears it here even when the server can't be reached.
-  const signOut = () => supabase.auth.signOut({ scope: "local" });
+  const signOut = () => { chatCopy.forgetAll(); return supabase.auth.signOut({ scope: "local" }); };
 
   return { user, loading, signOut };
 };

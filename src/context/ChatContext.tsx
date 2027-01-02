@@ -14,7 +14,7 @@ import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
 import { chatDb, readNewest, stillThere } from "@/lib/chatDb";
-import { dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
+import { CHECK_LIMIT, dropMissing, idsToCheck, underneath } from "@/lib/chatReconcile";
 import { playSound } from "@/lib/sounds";
 import { chatStats } from "@/lib/chatStats";
 import { readingLog } from "@/lib/readingLog";
@@ -36,6 +36,7 @@ import { usePlan } from "@/hooks/usePlan";
 import { computeLockedWikiIds } from "@/lib/neuronAccess";
 import { usePromptPresets } from "@/hooks/usePromptPresets";
 import { buildChatSystemPrompt, buildFenceNonce, fenced, loadedFocusLabel, sanitizeBlock, sanitizeInline, type LoadedFocus, type UsedMemory } from "@/lib/buildChatSystemPrompt";
+import { chatCopy, cutOff, replyDraft } from "@/lib/chatKeep";
 import { asksAboutNotes, exchangeToKeep } from "@/lib/moments";
 import { lensVerdict, type MemoryImageCandidate } from "@/lib/memoryLens";
 import { findSentenceCapIndex, truncateAtSentenceCap } from "@/lib/sentenceCap";
@@ -151,6 +152,8 @@ export interface ChatMessage {
    *  collapsed — an expandable card instead of eagerly fetching every
    *  signed URL / job row the moment an old transcript opens. */
   restored?: boolean;
+  /** Shown from this device's own copy while the account is asked. */
+  fromCopy?: boolean;
   /** Model reasoning ("thinking") streamed alongside the reply — rendered as
    *  a collapsed strip, excluded from the sentence cap and from read-aloud.
    *  Transient: never persisted, never sent back in history. */
@@ -291,6 +294,8 @@ interface ChatContextValue {
   loadEarlier: () => Promise<number>;
   hasEarlier: boolean;
   loadingEarlier: boolean;
+  /** The account has not answered yet what the conversation is. */
+  historyLoading: boolean;
   /** Which tools the NEXT chat turn would carry, and why any are missing.
    *
    *  Derived from the same computeToolGates() the send path uses, from the
@@ -860,6 +865,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user]);
 
   const [hasEarlier, setHasEarlier] = useState(false);
+  /** The account has not said yet what the conversation is. */
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   // Keyset cursor = (created_at, id) of the OLDEST loaded message.
   const cursorRef = useRef<{ createdAt: string; id: string } | null>(null);
@@ -868,6 +875,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /** Empty the conversation on this screen and everything remembered about it. */
   const wipeLocal = useCallback((uid: string | null) => {
     epochRef.current++;
+    if (uid) chatCopy.forget(uid);
     // A save already on its way still echoes back: it must not redraw itself.
     for (const m of messagesRef.current) if (m.id) takenBackRef.current.add(m.id);
     if (turnRef.current) takenBackRef.current.add(turnRef.current.userId);
@@ -891,9 +899,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setHasEarlier(false);
       cursorRef.current = null;
       savedIdsRef.current = new Set();
+      setHistoryLoading(true);
       return;
     }
     const uid = user.id;
+    setHistoryLoading(true);
     let cancelled = false;
     let store: Storage | null = null;
     try { store = localStorage; } catch { /* blocked */ }
@@ -914,6 +924,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const epoch = epochRef.current;
     const stale = () => cancelled || epochRef.current !== epoch;
     const LOAD_TOAST = "chat-history-load";
+    if (outbox.clearPending()) chatCopy.forget(uid);
+    else {
+      // What was here last time, at once. The account's answer replaces it.
+      const copy = chatCopy.read(uid);
+      const have = new Set(copy.map((m) => m.id));
+      const now = [...copy, ...outbox.pendingRows().filter((r) => !have.has(r.id))]
+        .flatMap((m) => rowsToMessages(m, true)).map((m) => ({ ...m, fromCopy: true }));
+      if (now.length) setMessages((prev) => underneath(now, prev));
+    }
     (async () => {
       for (let tries = 0; !stale(); tries++) {
         // Last visit's unsent saves (or unfinished clear) go first.
@@ -942,11 +961,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try { localStorage.removeItem(SUMMARY_STORE_KEY(uid)); } catch { /* ignore */ }
         }
         const have = new Set(rows.map((m) => m.id));
+        // A reply the app was closed on, half written: saved now, unless its
+        // question is gone (the chat was cleared) or it got through after all.
+        for (const d of replyDraft.left(uid)) {
+          if (!have.has(d.id) && (have.has(d.after) || outbox.pendingRows().some((r) => r.id === d.after))) {
+            outbox.insert({ id: d.id, user_id: uid, role: "assistant", content: cutOff(d.text), book_id: d.bookId });
+          }
+          replyDraft.done(uid, d.id);
+        }
         const history = [...rows.reverse(), ...outbox.pendingRows().filter((r) => !have.has(r.id))]
           .filter((m: any) => m.role === "user" || m.role === "assistant")
           .flatMap((m: any) => rowsToMessages(m, true));
         // Under, not instead of: something may have been said while it loaded.
-        setMessages((prev) => underneath(history, prev));
+        setMessages((prev) => underneath(history, prev.filter((m) => !m.fromCopy)));
+        setHistoryLoading(false);
         break;
       }
       toast.dismiss(LOAD_TOAST);
@@ -971,6 +999,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!asked.length) return;
     const present = await stillThere(uid, asked);
     if (!present || epochRef.current !== epoch) return;
+    // The oldest one asked about is gone. A clear takes all before it too, so
+    // look: one message taken back elsewhere must not take the rest along.
+    if (!present.has(asked[0])) {
+      const all = messagesRef.current.flatMap((m) => (m.id && savedIdsRef.current.has(m.id) ? [m.id] : []));
+      const before = all.slice(0, all.indexOf(asked[0])).slice(-CHECK_LIMIT);
+      const older = before.length ? await stillThere(uid, before) : new Set<string>();
+      if (!older || epochRef.current !== epoch) return;
+      if (older.size) { asked.unshift(...older); for (const id of older) present.add(id); }
+    }
     const { cleared } = dropMissing(messagesRef.current, asked, present);
     for (const id of asked) if (!present.has(id)) { savedIdsRef.current.delete(id); takenBackRef.current.add(id); }
     setMessages((prev) => dropMissing(prev, asked, present).messages);
@@ -1091,6 +1128,24 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // the realtime channel on every token refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  // Keep this device's copy of the conversation, a moment after it settles and
+  // whenever the app is put away. Never while the account is still unheard.
+  const copySoon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    if (!user?.id || historyLoading || isLoading) return;
+    const uid = user.id;
+    clearTimeout(copySoon.current);
+    copySoon.current = setTimeout(() => chatCopy.save(uid, messagesRef.current), 1200);
+    return () => clearTimeout(copySoon.current);
+  }, [messages, historyLoading, isLoading, user?.id]);
+  useEffect(() => {
+    if (!user?.id || historyLoading) return;
+    const uid = user.id;
+    const away = () => { if (document.visibilityState === "hidden") chatCopy.save(uid, messagesRef.current.filter((m) => m.id !== turnRef.current?.assistantId)); };
+    document.addEventListener("visibilitychange", away);
+    return () => document.removeEventListener("visibilitychange", away);
+  }, [user?.id, historyLoading]);
 
   const persistMessage = useCallback(
     // The id is CLIENT-generated (crypto.randomUUID) and already stamped on
@@ -1711,7 +1766,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // the main thread, which is also where the mic, the barge-in check and
       // the voice's timers run. Every other update still paints at once.
       let paintTimer: ReturnType<typeof setTimeout> | null = null;
+      let draftAt = 0;
       const updateAssistantSoon = () => {
+        // The reply so far, every second and a half: see lib/chatKeep.ts.
+        if (Date.now() - draftAt > 1500 && userIdRef.current && !clearedSince()) {
+          draftAt = Date.now();
+          replyDraft.note(userIdRef.current, { id: assistantId, text: withoutCue(assistantText), bookId: activeBookId ?? null, after: userMsg.id! });
+        }
         if (paintTimer) return;
         paintTimer = setTimeout(() => { paintTimer = null; updateAssistant(); }, 50);
       };
@@ -3146,10 +3207,27 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           toast.error(msg);
         }
+        if (assistantText.trim() && !clearedSince()) {
+          // It broke off part-way. What had been said stays, here and in the
+          // account: it used to be replaced by the error.
+          assistantText = cutOff(takeGifCue(assistantText).text);
+          updateAssistant();
+          chatStats.note(assistantId, "assistant", Date.now());
+          persistMessage(
+            assistantId, "assistant", assistantText, activeBookId,
+            turnImages.length > 0 ? turnImages : undefined,
+            turnVideos.length > 0 ? turnVideos : undefined,
+            turnSplats.length > 0 ? turnSplats : undefined,
+            artifacts.length > 0 ? [...artifacts] : undefined,
+            assistantEvents.length > 0 ? [...assistantEvents] : undefined,
+          );
+          throw err;
+        }
         assistantText = `❌ ${msg}`;
         updateAssistant();
         throw err;
       } finally {
+        if (userIdRef.current) replyDraft.done(userIdRef.current, assistantId);
         if (abortRef.current === turnAbort) setIsLoading(false);
         if (turnRef.current === thisTurn) turnRef.current = null;
         turnProgress.end(userMsg.id!);
@@ -3251,10 +3329,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       loadEarlier,
       hasEarlier,
       loadingEarlier,
+      historyLoading,
       toolGatesForTurn,
       approvedToolCount,
     }),
-    [messages, isLoading, chatDeepResearch, voiceDeepResearch, setChatDeepResearch, setVoiceDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, takeBackTurn, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount],
+    [messages, isLoading, chatDeepResearch, voiceDeepResearch, setChatDeepResearch, setVoiceDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, takeBackTurn, loadEarlier, hasEarlier, loadingEarlier, historyLoading, toolGatesForTurn, approvedToolCount],
   );
 
   return (

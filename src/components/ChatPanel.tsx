@@ -48,6 +48,7 @@ import MediaReveal from "@/components/MediaReveal";
 import { openNote, openPassage } from "@/lib/openPassage";
 import { viewToolEvents } from "@/lib/toolEventView";
 import { FiledItemCard } from "@/components/FiledItemCard";
+import MessageGuard from "@/components/MessageGuard";
 import { KeepGoing } from "@/components/CreditsCard";
 import { SavedNoteCard, ReplyDetails, hasReplyDetails } from "@/components/SavedNoteCard";
 import BookFigureInline from "@/components/BookFigureInline";
@@ -119,7 +120,7 @@ const ChatPanel: React.FC = () => {
     chatToolPermissions, voiceModel, ttsRate, handsFreeTtsRate,
     setSelectedModel, setAutoReadReplies,
   } = useChatSettings();
-  const { messages, isLoading, chatDeepResearch, setChatDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, toolGatesForTurn, approvedToolCount } = useChat();
+  const { messages, isLoading, chatDeepResearch, setChatDeepResearch, sendMessage, injectDisplayMessage, clearChat, abort, loadEarlier, hasEarlier, loadingEarlier, historyLoading, toolGatesForTurn, approvedToolCount } = useChat();
   const { isPaid } = usePlan();
   // Both live above the tabs (context/VoiceContext.tsx), so hands-free carries
   // on when this panel unmounts.
@@ -1477,7 +1478,10 @@ const ChatPanel: React.FC = () => {
           </div>
         )}
 
-        {messages.length === 0 && !starters && (
+        {messages.length === 0 && historyLoading && user && (
+          <p role="status" className="flex h-full items-center justify-center text-sm text-on-surface-variant">Opening your chat…</p>
+        )}
+        {messages.length === 0 && !(historyLoading && user) && !starters && (
           <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-3">
             <span className="material-symbols-outlined text-5xl text-primary-container">auto_stories</span>
             <p className="font-headline font-bold text-lg text-foreground">Bookworm</p>
@@ -1500,8 +1504,8 @@ const ChatPanel: React.FC = () => {
             unbroken width (the whole transcript scrolled sideways on a tiled
             window); the <pre> scrolls inside the bubble instead. */}
         {messages.map((msg, i) => (
+          <MessageGuard key={msg.id || i} text={msg.content}>
           <MessageRow
-            key={msg.id || i}
             deps={[
               msg, i, speakingId === bubbleId(msg, i), downloadableTtsId === bubbleId(msg, i), handsFree.active,
               liveWidgetKey.startsWith(`${i}:`) ? liveWidgetKey : "", writingId === msg.id, contextBookIds, widgetHostFor, openFigurePage, setActiveTab, moments[bubbleId(msg, i)],
@@ -1861,7 +1865,7 @@ const ChatPanel: React.FC = () => {
             )}
           </div>
             )}
-          />
+          /></MessageGuard>
         ))}
 
         {/* Free mode is paid by local sponsors: one card under the chat,
