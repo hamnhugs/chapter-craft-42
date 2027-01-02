@@ -1530,6 +1530,25 @@ export type Database = {
           },
         ]
       }
+      library_librarian: {
+        Row: {
+          state: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          state?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          state?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       master_assets: {
         Row: {
           assembly_tag: string
