@@ -1,5 +1,6 @@
 import AdminFreeMode from "@/components/AdminFreeMode";
 import AdminSponsors from "@/components/AdminSponsors";
+import { SPONSORS_ON } from "@/lib/sponsors";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, ExternalLink, Plus, Trash2, Pencil, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -49,7 +50,7 @@ const SECTIONS: { id: Section; icon: string; label: string }[] = [
   { id: "users", icon: "group", label: "Users" },
   { id: "door", icon: "mail", label: "Messages & free questions" },
   { id: "free", icon: "volunteer_activism", label: "Free mode" },
-  { id: "sponsors", icon: "storefront", label: "Sponsors" },
+  ...(SPONSORS_ON ? [{ id: "sponsors" as const, icon: "storefront", label: "Sponsors" }] : []),
   { id: "neurons", icon: "neurology", label: "Notebooks" },
   { id: "welcome", icon: "waving_hand", label: "Welcome dialog" },
   { id: "announcements", icon: "campaign", label: "Announcements" },
@@ -145,7 +146,7 @@ const AdminPanel: React.FC = () => {
         {section === "users" && <UsersSection users={users} />}
         {section === "door" && <AdminDoor />}
         {section === "free" && <AdminFreeMode />}
-        {section === "sponsors" && <AdminSponsors />}
+        {SPONSORS_ON && section === "sponsors" && <AdminSponsors />}
         {section === "neurons" && <NeuronsSection wikis={wikis} />}
         {section === "welcome" && (
           <WelcomeEditor announcements={announcements} onSaved={reloadAnnouncements} />

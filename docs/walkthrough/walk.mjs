@@ -18,7 +18,7 @@ try { await fetch(ORIGIN); } catch {
   for (let i = 0; i < 80; i++) { try { await fetch(ORIGIN); break; } catch { await new Promise((r) => setTimeout(r, 300)); } }
 }
 const live = await (await fetch("https://openrouter.ai/api/v1/models?sort=top-weekly")).text();
-const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium", args: ["--enable-unsafe-swiftshader"] });
 const themes = (process.env.THEMES || "bookworm-studio,aurora,dexters-lab,fruit-stripe,desolate-lab,scriptorium").split(",");
 const SIZES = [["wide", 956, 506], ["half", 476, 506], ["phone", 390, 800], ["small", 320, 568]];
 const problems = [];
@@ -28,7 +28,7 @@ const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const session = { access_token: `${b64({ alg: "HS256" })}.${b64({ sub: UID, exp: 4e9, role: "authenticated" })}.c2ln`, refresh_token: "r", token_type: "bearer", expires_in: 9e5, expires_at: 4e9, user: { id: UID, aud: "authenticated", role: "authenticated", email: "reader@example.com", app_metadata: {}, user_metadata: {}, created_at: "2026-12-25T00:00:00Z" } };
 
 /** A new signed-in account in `theme`, with its own little database. */
-async function visit(name, theme, { settings = [], books = [], balance = 0, seen = false, viewport = { width: 956, height: 506 } } = {}) {
+async function visit(name, theme, { settings = [], books = [], balance = 0, seen = false, starter = null, viewport = { width: 956, height: 506 } } = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   await ctx.addInitScript(([t, s, done, host]) => {
     if (location.hostname !== host) return;
@@ -49,6 +49,13 @@ async function visit(name, theme, { settings = [], books = [], balance = 0, seen
     if (q.method() === "OPTIONS") return send(200, {});
     const one = /pgrst\.object/.test(q.headers().accept || "");
     if (u.pathname.includes("/auth/")) return send(200, u.pathname.endsWith("/user") ? session.user : session);
+    if (u.pathname.endsWith("/rpc/starter_status") && starter) return send(200, [starter]);
+    if (u.pathname.endsWith("/functions/v1/starter-chat")) {
+      const b = q.postDataJSON();
+      net.asked.push({ model: "house", all: JSON.stringify(b.messages) });
+      if (!b.stream) return send(200, { choices: [{ message: { content: "Hi! Let's read!" }, finish_reason: "stop" }] });
+      return r.fulfill({ status: 200, contentType: "text/event-stream", headers: cors, body: `data: ${JSON.stringify({ choices: [{ delta: { content: "Because she said she would help him one day." } }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n` });
+    }
     if (u.pathname.includes("/rpc/")) return send(200, u.pathname.endsWith("my_entitlements") ? [{ is_admin: false, plan: "free", is_pro: false }] : u.pathname.endsWith("is_admin") ? false : []);
     if (!u.pathname.includes("/rest/")) return send(200, {});
     const table = (db[u.pathname.split("/").pop()] ??= []);
@@ -130,12 +137,17 @@ async function newReader(theme) {
   const { ctx, page, db, net, check } = await visit(theme, theme);
   try {
     await page.goto(`${ORIGIN}/`);
+    const advanced = page.locator(".su-choice", { hasText: "Advanced" });
+    await advanced.waitFor({ timeout: 40000 });
+    check((await page.locator(".su-choice").count()) === 2, "not two ways to start");
+    await look(page, theme, "0-start", check);
+    await page.getByRole("button", { name: "Read to me" }).click();
+    await page.waitForFunction(() => window.__said.some((t) => t.includes("I'm Bookworm") && t.includes("Simple")), null, { timeout: 3000 }).catch(() => check(false, "it did not read the screen out"));
+    await advanced.click();
     const start = page.getByRole("button", { name: "Wake me up" });
-    await start.waitFor({ timeout: 40000 });
+    await start.waitFor({ timeout: 10000 });
     check((await page.locator(".mp-chip-name").textContent().catch(() => "Choose a model")) === "Choose a model", "a model is chosen before anyone chose");
     await look(page, theme, "1-hello", check);
-    await page.getByRole("button", { name: "Read to me" }).click();
-    await page.waitForFunction(() => window.__said.some((t) => t.includes("I'm Bookworm")), null, { timeout: 3000 }).catch(() => check(false, "it did not read the screen out"));
     await start.click();
     await page.locator(".su-choice").first().waitFor({ timeout: 10000 });
     check(await page.evaluate(() => window.__said.some((t) => t.includes("Pick my brain"))), "reading did not carry on to the next screen");
@@ -168,6 +180,26 @@ async function newReader(theme) {
     check((await page.locator(".su-starters").count()) === 0, "the questions stayed after one was asked");
     await page.screenshot({ path: `${OUT}/${theme}-6-answer-phone.png` });
   } catch (e) { problems.push(`${theme}: ${e.message.split("\n").slice(0, 4).join(" ")}`); await page.screenshot({ path: `${OUT}/${theme}-failed.png` }).catch(() => {}); }
+  await ctx.close();
+}
+
+/** Simple: no key, no sign-in, no model. Two taps and a question. */
+async function simpleReader() {
+  const { ctx, page, db, net, check } = await visit("simple", themes[0], { viewport: { width: 390, height: 800 }, starter: { is_open: true, questions_left: 30, questions_each: 30 } });
+  try {
+    await page.goto(`${ORIGIN}/`);
+    await page.locator(".su-choice", { hasText: "Simple" }).click({ timeout: 40000 });
+    await page.locator(".su-hello").waitFor({ timeout: 10000 });
+    check((await page.locator(".su-path li").count()) === 2, "Simple shows the brain step");
+    await page.screenshot({ path: `${OUT}/simple-book-phone.png` });
+    await page.locator(".su-choice", { hasText: "A tiny story" }).click();
+    await page.locator(".su-starters").waitFor({ timeout: 15000 });
+    await page.locator(".su-starters .su-choice").first().click();
+    await page.getByText("Because she said she would help him one day.").first().waitFor({ timeout: 15000 });
+    check(net.asked.every((a) => a.model === "house"), "something else answered");
+    check(db.user_settings.every((s) => !s.openrouter_api_key), "a key was saved");
+    await page.screenshot({ path: `${OUT}/simple-answer-phone.png` });
+  } catch (e) { problems.push(`simple: ${e.message.split("\n").slice(0, 4).join(" ")}`); await page.screenshot({ path: `${OUT}/simple-failed.png` }).catch(() => {}); }
   await ctx.close();
 }
 
@@ -235,7 +267,8 @@ async function ownBook() {
   net.busy = 0;
   try {
     await page.goto(`${ORIGIN}/`);
-    await page.getByRole("button", { name: "Wake me up" }).click({ timeout: 40000 });
+    await page.locator(".su-choice", { hasText: "Advanced" }).click({ timeout: 40000 });
+    await page.getByRole("button", { name: "Wake me up" }).click({ timeout: 10000 });
     await page.locator(".su-choice").first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(900); // the key's save
     await page.reload();
@@ -255,7 +288,7 @@ async function ownBook() {
 const t0 = Date.now();
 if (process.env.ONLY === "own") { await ownBook(); themes.length = 0; }
 if (themes.length) await newReader(themes[0]);
-await Promise.all([...themes.slice(1, 3).map(newReader), ...(themes.length ? [oldReader(), closedEarly()] : [])]);
+await Promise.all([...themes.slice(1, 3).map(newReader), ...(themes.length ? [oldReader(), closedEarly(), simpleReader()] : [])]);
 await Promise.all([...themes.slice(3).map(newReader), ...(themes.length ? [ownBook()] : [])]);
 await browser.close();
 if (vite) process.kill(-vite.pid);

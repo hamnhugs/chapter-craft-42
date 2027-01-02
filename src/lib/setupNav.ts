@@ -11,6 +11,19 @@ export type SetupStep = "connect" | "brain" | "book";
  *  nothing to sign in to and nothing to pick. */
 export interface SetupFacts { connected: boolean; hasModel: boolean; hasBook: boolean; free?: boolean }
 
+/** Which walkthrough: Simple has no keys, companies or models in it at all;
+ *  Advanced starts with a sign-in or a key, then a model. */
+export type SetupPath = "simple" | "advanced";
+
+/** The steps each one has. Nothing chosen yet shows the short one. */
+export const pathSteps = (path: SetupPath | null): readonly SetupStep[] =>
+  path === "advanced" ? ["connect", "brain", "book"] : ["connect", "book"];
+
+/** Ask Simple or Advanced? Only someone with nothing that answers, and not
+ *  when a sign-in was what they came for. */
+export const asksPath = (o: { connected: boolean; asked: SetupStep | null; path: SetupPath | null }): boolean =>
+  !o.connected && o.asked !== "connect" && o.path === null;
+
 /** The first thing not done yet, or null when all three are. */
 export function nextSetupStep(f: SetupFacts): SetupStep | null {
   if (f.free) return f.hasBook ? null : "book";

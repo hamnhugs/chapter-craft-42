@@ -23,14 +23,18 @@ import { fetchAccount } from "@/lib/openrouterAccount";
 import { looksLikeOpenRouterKey, testOpenRouterKey } from "@/lib/openrouterAuth";
 import { modelProvider, providerKeyUrl, STARTER_MODEL_ID } from "@/lib/providers/registry";
 import { checkStarter, useStarter } from "@/lib/starter";
+import { setAdvancedSettings } from "@/lib/simpleMode";
 import { BOOK_QUESTIONS, CHAT_QUESTIONS, SAMPLE, SETUP } from "@/lib/setupCopy";
 import {
-  canOpenStep, closeSetup, firstBook, openingStep, openSetup, setStarters, useFirstBook, useSetup, type SetupStep,
+  asksPath, canOpenStep, closeSetup, firstBook, openingStep, openSetup, pathSteps, setStarters, useFirstBook, useSetup, type SetupPath, type SetupStep,
 } from "@/lib/setupNav";
 import type { Mood } from "@/lib/sprite/wormAnimator";
 import "@/styles/setup.css";
 
-// The walkthrough: wake Bookworm up, pick a brain, pick a book, ask.
+// The walkthrough: wake Bookworm up, pick a book, ask. It comes in two
+// versions, and the first screen asks which:
+//   Simple    no key, no company, no model: the house answers (lib/starter.ts)
+//   Advanced  sign in or paste a key, pick a brain, then the book
 //
 // Rules it is built to (docs/walkthrough/README.md):
 //   · one thing on a screen, one tap to get past it, no Next button
@@ -38,7 +42,6 @@ import "@/styles/setup.css";
 //     coming back after a reload, lands on whatever is left
 //   · nothing is chosen for anyone, and a choice is proved before it is kept:
 //     the model says hello in its own words, or another is tried
-//   · the first questions are free (lib/starter.ts): one tap, no second sign-in
 //   · every word is in lib/setupCopy.ts, held to a reading level by a test
 //   · it ends in Chat with a question to tap, not on a "you're all set"
 
@@ -88,8 +91,8 @@ const SetupWizard: React.FC = () => {
     void checkStarter(user.id).finally(done);
     return () => { on = false; clearTimeout(slowest); };
   }, [mayBeFree, user]);
-  /** Offer them here? Not when they are already in use, or gone. */
-  const offerFree = !!starter?.open && !onFree && !(apiKey || nvidiaKeyLast4 || geminiApiKey || vercelApiKey);
+  /** Known to have none left today: Simple says so instead of failing. */
+  const simpleFull = !!starter && !starter.open;
 
   const facts = useMemo(() => ({
     connected: !!(apiKey || nvidiaKeyLast4 || geminiApiKey || vercelApiKey),
@@ -100,6 +103,7 @@ const SetupWizard: React.FC = () => {
   }), [apiKey, nvidiaKeyLast4, geminiApiKey, vercelApiKey, selectedModel, books.length, onFree, starterOpen]);
 
   const [at, setAt] = useState<SetupStep>("connect");
+  const [path, setPath] = useState<SetupPath | null>(null);
   const [hello, setHello] = useState<{ text: string; by: string } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -128,6 +132,7 @@ const SetupWizard: React.FC = () => {
     if (!open) return;
     const f = factsRef.current;
     setAt(openingStep(asked, f));
+    setPath(f.free ? "simple" : f.connected || asked === "connect" ? "advanced" : null);
     short.current = f.hasBook;
     setHello(null);
     if (firstBook.get().phase !== "reading") firstBook.set({ phase: "none" });
@@ -214,10 +219,10 @@ const SetupWizard: React.FC = () => {
   }, [apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4, chooseModel, awake]);
   useEffect(() => { if (!open) { stopWake.current?.abort(); setWaking(null); setMoney(null); setProblem(null); } }, [open]);
 
-  /** The free questions: nothing to sign in to, nothing to pick. If they turn
-   *  out not to answer, the usual way in takes their place. */
-  const [skipFree, setSkipFree] = useState(false);
-  const wakeFree = async () => {
+  /** Simple: nothing to sign in to, nothing to pick. */
+  const startSimple = async () => {
+    setAdvancedSettings(false);
+    if (facts.free) { setPath("simple"); awake(); return; }
     stopWake.current?.abort();
     const ctl = new AbortController();
     stopWake.current = ctl;
@@ -229,11 +234,15 @@ const SetupWizard: React.FC = () => {
     clearTimeout(timer);
     if (ctl.signal.aborted) return;
     setWaking(null);
-    if (r.ok === false) { setSkipFree(true); setProblem(r.why === "offline" ? SETUP.brain.lost : SETUP.connect.freeFailed); return; }
+    if (r.ok === false) { setProblem(r.why === "offline" ? SETUP.brain.lost : SETUP.start.failed); return; }
+    setPath("simple");
     chooseModel(STARTER_MODEL_ID);
     setHello({ text: r.hello || SETUP.book.hello, by: "Bookworm" });
     awake();
   };
+
+  /** Advanced: their own account, and every setting that goes with it. */
+  const startAdvanced = () => { setAdvancedSettings(true); setProblem(null); setPath("advanced"); go("connect"); };
 
   // A paid pick with nothing to pay with: ask for the money first, not after
   // the first question fails.
@@ -343,12 +352,13 @@ const SetupWizard: React.FC = () => {
   };
 
   const busy = first.phase === "reading" || first.phase === "handed";
-  const showFree = offerFree && !skipFree;
+  const choosing = at === "connect" && !waking && asksPath({ connected: facts.connected, asked, path });
   const words: { title: string; body: string } =
     waking ? { title: SETUP.brain.waking, body: slow ? SETUP.brain.slow : "" }
     : at === "connect"
-      ? onFree && starter && !starter.open ? { title: SETUP.connect.spentTitle, body: SETUP.connect.spent }
-      : { title: SETUP.connect.title, body: showFree ? SETUP.connect.free(starter!.each) : SETUP.connect.body }
+      ? choosing ? { title: SETUP.start.title, body: SETUP.start.body }
+      : onFree && starter && !starter.open ? { title: SETUP.connect.spentTitle, body: SETUP.connect.spent }
+      : { title: SETUP.connect.title, body: SETUP.connect.body }
     : at === "brain"
       ? money ? { title: SETUP.brain.moneyTitle, body: nativeInfo().store ? SETUP.brain.moneyStore : SETUP.brain.moneyBody }
       : { title: SETUP.brain.title, body: SETUP.brain.body }
@@ -363,13 +373,14 @@ const SetupWizard: React.FC = () => {
   const priceLine = (c: BrainCard) => (c.kind === "free" ? SETUP.brain.free.line : `$1 = about ${c.perDollar?.toLocaleString("en-US")} questions.`);
   const spoken = [
     at === "book" && hello && !busy ? hello.text : "", words.title, words.body, problem ?? "",
+    choosing ? [SETUP.start.simple, SETUP.start.advanced].map((c) => `${c.label}. ${c.line}`).join(" ") : "",
     at === "brain" && !waking && !money && cards ? cards.map((c) => `${SETUP.brain[c.kind].label}. ${priceLine(c).replace("$1 =", "One dollar is")}`).join(" ") : "",
     at === "book" && !busy ? `${SETUP.book.pick.label}. ${SETUP.book.pick.line} ${SETUP.book.sample.label}. ${SETUP.book.sample.line}` : "",
   ].filter(Boolean).join(" ");
   const listen = useReadScreen(spoken, open && !picker.open);
-  const screen = `${at}-${waking ? "waking" : money ? "money" : busy ? "busy" : ""}`;
-  // On the free questions there is no brain to pick.
-  const steps = facts.free || showFree ? STEPS.filter((x) => x.id !== "brain") : STEPS;
+  const screen = `${at}-${waking ? "waking" : choosing ? "choosing" : money ? "money" : busy ? "busy" : ""}`;
+  const inPath = pathSteps(facts.free ? "simple" : path);
+  const steps = STEPS.filter((x) => inPath.includes(x.id));
   const now = steps.findIndex((x) => x.id === at);
 
   return (
@@ -379,7 +390,11 @@ const SetupWizard: React.FC = () => {
           <ol className="su-path" style={{ "--su-at": now, "--su-steps": steps.length - 1 } as React.CSSProperties} aria-label={`Step ${now + 1} of ${steps.length}`}>
             {steps.map((x, i) => (
               <li key={x.id} data-state={i < now ? "done" : i === now ? "now" : "next"}>
-                <button type="button" disabled={i === now || !canOpenStep(x.id, facts) || !!waking || busy} onClick={() => { setProblem(null); jump(x.id); }}
+                <button type="button" disabled={i === now || !canOpenStep(x.id, facts) || !!waking || busy} onClick={() => {
+                  setProblem(null);
+                  // Back to the start with nothing of their own: choose again.
+                  if (x.id === "connect" && !facts.connected && asked !== "connect") { setPath(null); go("connect"); } else jump(x.id);
+                }}
                   aria-current={i === now ? "step" : undefined} aria-label={x.label}>
                   {sym(i < now ? "check" : x.icon)}
                 </button>
@@ -410,14 +425,17 @@ const SetupWizard: React.FC = () => {
               {problem && <p className="su-problem" role="alert">{problem}</p>}
             </div>
 
-            {at === "connect" && !waking && mayBeFree && asking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span></p>}
-            {at === "connect" && !waking && showFree && (
+            {choosing && mayBeFree && asking && <p className="su-text" role="status"><span className="su-dots" aria-hidden><i /><i /><i /></span></p>}
+            {choosing && !(mayBeFree && asking) && (
               <>
-                <div className="su-row"><Button size="lg" onClick={() => void wakeFree()}>{SETUP.connect.go}</Button></div>
-                <p className="su-foot"><button type="button" className="mp-link" onClick={() => setSkipFree(true)}>{SETUP.connect.other}</button></p>
+                <div className="su-choices">
+                  <Choice icon="auto_stories" label={SETUP.start.simple.label} line={simpleFull ? SETUP.start.full : SETUP.start.simple.line} disabled={simpleFull} onClick={() => void startSimple()} />
+                  <Choice icon="tune" label={SETUP.start.advanced.label} line={SETUP.start.advanced.line} onClick={startAdvanced} />
+                </div>
+                <p className="su-foot"><span>{SETUP.start.change}</span></p>
               </>
             )}
-            {at === "connect" && !waking && !(mayBeFree && asking) && !showFree && (
+            {at === "connect" && !waking && !choosing && (
               <>
                 <ConnectOpenRouter simple onKey={(key) => { setProblem(null); saveApiKey(key, true); go("brain"); }} />
                 <details className="su-other">
@@ -430,6 +448,9 @@ const SetupWizard: React.FC = () => {
                   <p>{SETUP.connect.vercel} <a href={VERCEL_KEY_URL} target="_blank" rel="noreferrer">{SETUP.connect.vercelGo}</a></p>
                   <p>{SETUP.connect.nvidia} <a href={providerKeyUrl("nvidia")} target="_blank" rel="noreferrer">{SETUP.connect.nvidiaGo}</a></p>
                 </details>
+                {asked !== "connect" && !facts.connected && (
+                  <p className="su-foot"><button type="button" className="mp-link" onClick={() => { setProblem(null); setPath(null); }}>{SETUP.start.back}</button></p>
+                )}
               </>
             )}
 

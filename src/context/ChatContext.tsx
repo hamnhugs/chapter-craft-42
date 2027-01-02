@@ -8,7 +8,7 @@ import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
 import { voiceLog } from "@/lib/voiceLog";
-import { findGif, gifAllowed, GIF_NOTE, takeGifCue, withoutCue } from "@/lib/gifReactions";
+import { findGif, gifAllowed, GIF_EVERY, GIF_EVERY_FREE, GIF_NOTE, takeGifCue, withoutCue } from "@/lib/gifReactions";
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
@@ -1874,8 +1874,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try { quickSaid = opts?.alreadySaid?.() ?? []; } catch { /* a nicety */ }
       const saidNote = quickSaid.length ? `\n\n${alreadySaidNote(quickSaid)}` : "";
       // A reaction GIF may close this reply: never in Deep Research, and at
-      // most one in any five replies (lib/gifReactions.ts).
-      const gifOk = !deepResearch && gifAllowed(messagesRef.current);
+      // most one in any five replies, fewer on free mode (lib/gifReactions.ts).
+      const gifOk = !deepResearch && gifAllowed(messagesRef.current, turnProviderId === "starter" ? GIF_EVERY_FREE : GIF_EVERY);
       const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}${gifOk ? `\n\n${GIF_NOTE}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)

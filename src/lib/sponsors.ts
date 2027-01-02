@@ -5,6 +5,11 @@
 
 import { supabase } from "@/integrations/supabase/client";
 
+/** Off for now (Jan 2027): no sponsor card under Chat and no Sponsors page for
+ *  the admin. The tables, pictures and counts stay as they are; set this to
+ *  true to bring both back. */
+export const SPONSORS_ON: boolean = false;
+
 export interface Sponsor {
   id: string;
   business_name: string;
