@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { SpeakEndReason, SpeechStream } from "@/hooks/useReadAloud";
 import { isStopHandsFreeCommand, HANDS_FREE_OFF_NOTICE } from "@/lib/handsFreeStop";
 import { holdReloads } from "@/lib/lazyFresh";
-import { isNativeShell, nativeHandsFree, onNative, wakePhraseEnabled } from "@/lib/nativeShell";
+import { isNativeShell, nativeBarge, nativeHandsFree, onNative, wakePhraseEnabled } from "@/lib/nativeShell";
 import { listenForTurn, type TurnListener } from "@/lib/turnListener";
 import { guessTurn, turnWaitMs, wordsAfter } from "@/lib/turnEnd";
 import { isCancel, type Companion } from "@/lib/companion";
@@ -76,8 +76,10 @@ import { playSound, warmSounds } from "@/lib/sounds";
 // starts and ends. That service is what keeps hands-free alive with the
 // screen OFF, so there the session neither holds a wake lock nor closes the
 // mic when the page is hidden — both exist only because Chrome kills
-// recognition in a hidden tab. Barge-in stays off in the app: its VAD needs a
-// second getUserMedia stream on a mic the app already owns.
+// recognition in a hidden tab. Barge-in there comes from the app: the page's
+// VAD would need a second getUserMedia stream on a mic the app already owns,
+// so the app's service runs its own (stricter) VAD while the reply plays and
+// says "barge" (app 4.9 and later; older apps stay turn-based).
 
 const SR: any =
   typeof window !== "undefined"
@@ -240,7 +242,9 @@ export interface HandsFreeController {
 }
 
 export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
-  const bargeIn = !!opts.bargeIn && !isNativeShell;
+  // In the app, the app's own mic service hears someone talking over the
+  // reply (it owns the mic, so the page's VAD can't): from app 4.9 on.
+  const bargeIn = !!opts.bargeIn && (!isNativeShell || nativeBarge());
   const supported = !!SR;
   const [active, setActive] = useState(false);
   const [state, setState] = useState<HandsFreeState>("idle");
@@ -370,6 +374,12 @@ export function useHandsFree(opts: UseHandsFreeOpts): HandsFreeController {
 
   const initVad = useCallback(async () => {
     if (vadRef.current || vadInitingRef.current) return;
+    if (isNativeShell) {
+      // The app's "barge" stands in for the VAD's onSpeechStart.
+      const off = onNative("barge", () => { bargeCallbackRef.current?.(); });
+      vadRef.current = { start() {}, pause() { off(); }, destroy() { off(); } };
+      return;
+    }
     vadInitingRef.current = true;
     try {
       const vad = await loadVad();

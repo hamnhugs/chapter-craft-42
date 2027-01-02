@@ -1,3 +1,5 @@
+import { ADVANCED_SECTIONS, isSimple, setAdvancedSettings, useAdvancedSettings } from "@/lib/simpleMode";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { trackAudio } from "@/lib/appAudio";
 import { expressionLevel, useExpressionLevel } from "@/lib/expression/store";
 import { useVoicePrefs, voicePrefs } from "@/lib/voicePrefs";
@@ -639,15 +641,23 @@ const SettingsPanel: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Simple mode (lib/simpleMode.ts): no keys, no models, no power tools.
+  const advanced = useAdvancedSettings();
+  const { isAdmin } = useIsAdmin();
+  const simple = isSimple({ apiKey, geminiApiKey, vercelApiKey, nvidiaKeyLast4 }, { admin: isAdmin, advanced });
+  const shown = (id: string) => !simple || !ADVANCED_SECTIONS.has(id);
+  useEffect(() => { if (!shown(active)) setActive("voice"); });
+
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
     const title = (s: SectionId) => SECTIONS.find((x) => x.id === s)!.title;
-    return SEARCH_INDEX.filter((e) => {
+    return SEARCH_INDEX.filter((e) => shown(e.s)).filter((e) => {
       const hay = `${e.label} ${e.k || ""} ${title(e.s)}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     }).slice(0, 12);
-  }, [query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, simple]);
 
   const section = SECTIONS.find((s) => s.id === active)!;
   const webSearchBackend = burplexityApiToken ? "Burplexity" : tavilyApiKey ? "Tavily (free)" : null;
@@ -729,9 +739,13 @@ const SettingsPanel: React.FC = () => {
             )
           ) : (
             <>
-              <div className="space-y-0.5">{SECTIONS.filter((s) => !s.power).map(navButton)}</div>
-              <p className="px-2.5 pt-5 pb-1.5 text-[11px] font-semibold text-on-surface-variant/80">Power tools</p>
-              <div className="space-y-0.5">{SECTIONS.filter((s) => s.power).map(navButton)}</div>
+              <div className="space-y-0.5">{SECTIONS.filter((s) => !s.power && shown(s.id)).map(navButton)}</div>
+              {SECTIONS.some((s) => s.power && shown(s.id)) && (
+                <>
+                  <p className="px-2.5 pt-5 pb-1.5 text-[11px] font-semibold text-on-surface-variant/80">Power tools</p>
+                  <div className="space-y-0.5">{SECTIONS.filter((s) => s.power && shown(s.id)).map(navButton)}</div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1716,6 +1730,11 @@ const SettingsPanel: React.FC = () => {
                   </Button>
                 )}
               </Row>
+              {!isAdmin && !(apiKey || geminiApiKey || vercelApiKey || nvidiaKeyLast4) && (
+                <Row id="advanced" label="Advanced settings" description="Bring your own AI keys and pick models yourself. Off, BookWorm just works on its free mode.">
+                  <Switch checked={advanced} onCheckedChange={(on) => setAdvancedSettings(on)} aria-label="Advanced settings" />
+                </Row>
+              )}
               <Row id="setup" label="Setup helper" description="Three quick steps: sign in, choose a model, add a book.">
                 <Button size="sm" variant="outline" onClick={() => openSetup()}>Run</Button>
               </Row>

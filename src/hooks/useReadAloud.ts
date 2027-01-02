@@ -1,3 +1,5 @@
+import { isNativeShell } from "@/lib/nativeShell";
+import { BufferVoice, bufferVoiceOn } from "@/lib/bufferVoice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { stripFigureMarkers } from "@/lib/bookFigures";
 import { useChatSettings } from "@/hooks/useChatSettings";
@@ -748,7 +750,9 @@ export function useReadAloud(): ReadAloudController {
           const url = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
           let audio = audioRef.current;
           if (!audio) {
-            audio = new Audio();
+            // In the Android app the voice plays from decoded audio, so it
+            // doesn't take audio focus from the music (lib/bufferVoice.ts).
+            audio = isNativeShell && bufferVoiceOn() ? (new BufferVoice() as unknown as HTMLAudioElement) : new Audio();
             // Persistent progress listeners: audible playback continuously
             // feeds the watchdog heartbeat.
             audio.addEventListener("timeupdate", bumpHeartbeat);
@@ -762,7 +766,7 @@ export function useReadAloud(): ReadAloudController {
             // src, it never nulls the ref). attachVoiceTap connects
             // ctx.destination before it does anything else, so a failure here
             // costs a still mouth, never silent audio.
-            attachVoiceTap(audio);
+            if (audio instanceof HTMLAudioElement) attachVoiceTap(audio);
           }
           // Cheap no-op unless the autoplay policy suspended the context.
           resumeVoiceTap();

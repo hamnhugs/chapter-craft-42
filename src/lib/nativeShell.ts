@@ -95,7 +95,9 @@ export function setWakeBackgroundEnabled(on: boolean): void {
 
 // What the installed app can do: older ones only listen while on screen. `store`
 // is the Play Store version, which Google updates (docs/play-store/README.md).
-let shellInfo: { background: boolean; assistant: boolean; updates: boolean; store: boolean; version: string } = { background: false, assistant: false, updates: false, store: false, version: "" };
+let shellInfo: { background: boolean; assistant: boolean; updates: boolean; store: boolean; version: string; barge: boolean } = { background: false, assistant: false, updates: false, store: false, version: "", barge: false };
+/** This app hears someone talking over the reply and says "barge" (4.9+). */
+export const nativeBarge = (): boolean => shellInfo.barge;
 export const nativeInfo = () => shellInfo;
 
 /** Android's own screen for choosing the assistant app. */
@@ -191,7 +193,7 @@ if (isNativeShell) {
   installNativeSpeech({ send: sendNative, on: onNative });
 
   onNative("info", (msg) => {
-    shellInfo = { background: msg.wakeBackground === true, assistant: msg.assistant === true, updates: msg.updates === true, store: msg.store === true, version: String(msg.version ?? "").split("-")[0] };
+    shellInfo = { background: msg.wakeBackground === true, assistant: msg.assistant === true, updates: msg.updates === true, store: msg.store === true, version: String(msg.version ?? "").split("-")[0], barge: msg.barge === true };
     // The app remembers the setting: it may have been killed before our copy
     // was saved, or been told Stop while no page was there. Older apps, and a
     // new install, don't know it yet, so they are told ours.

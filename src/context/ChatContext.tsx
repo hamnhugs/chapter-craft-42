@@ -8,6 +8,7 @@ import { phoneLinked, programsLinked, usePhoneLinked, useProgramsLinked } from "
 import { wordsOfTurn } from "@/lib/phone/phoneWords";
 import { steadyStream, within } from "@/lib/providers/steadyStream";
 import { voiceLog } from "@/lib/voiceLog";
+import { findGif, gifAllowed, GIF_NOTE, takeGifCue, withoutCue } from "@/lib/gifReactions";
 import { recordSpend } from "@/lib/modelSpend";
 import { charsOf, contextMeter } from "@/lib/contextMeter";
 import { ChatOutbox, type ChatRow } from "@/lib/chatOutbox";
@@ -73,9 +74,11 @@ import { toast } from "sonner";
 import { isEmbeddingModel, isBatchOnlyModel } from "@/lib/utils";
 import { NotSetUpError, openSetup } from "@/lib/setupNav";
 import { canAnswer, describeModel, freeChatProviders, localModelId, modelProvider, providerConfigured, providerKey, providerKeyUrl, providerLabel, resolveModel } from "@/lib/providers/registry";
+import { checkBalance, freeState, isPaidModel, noteRefusal, routeModel, warmFreeLists } from "@/lib/freeMode";
 import { starterUsable } from "@/lib/starter";
 import type { CacheBreakpoint, ProviderId, TokenUsage } from "@/lib/providers/types";
 import { addUsage } from "@/lib/providers/sse";
+import { freeModeOngoing } from "@/lib/starter";
 import { studioToolsActive } from "@/lib/studioTools";
 import { highlightsForTurn } from "@/lib/highlights";
 import { TOOL_ROUNDS_PER_REPLY } from "@/lib/deepResearchPrompt";
@@ -233,6 +236,10 @@ interface SendOpts {
   alreadySaid?: () => string[];
   /** Spoken turns: the pages the reply drew on. They count once it was heard. */
   onTalked?: (pages: Talked[]) => void;
+  /** Free mode's resend: models this turn already tried, and the user's
+   *  message, which is in Chat already and is not added twice. */
+  freeTried?: string[];
+  reuseUserMsg?: ChatMessage;
   /** Called on every streamed delta with the cumulative assistant text. */
   onDelta?: (fullText: string) => void;
   /** Hands-free: the reply so far, cut at its last finished sentence, so it
@@ -1129,6 +1136,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return true;
   }, []);
 
+  /** The latest sendMessage, for free mode's resend from inside a turn. */
+  const sendRef = useRef<((text: string, opts?: SendOpts) => Promise<string>) | null>(null);
   const sendMessage = useCallback(
     async (text: string, opts?: SendOpts): Promise<string> => {
       const trimmed = text.trim();
@@ -1147,6 +1156,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // The last free question has been answered: the way on, with their words
       // still in the box, instead of an error.
       if (modelProvider(chosen) === "starter" && !starterUsable()) {
+        if (freeModeOngoing()) {
+          toast.message("You've used today's free questions. They come back tomorrow.");
+          throw new NotSetUpError();
+        }
         openSetup("connect");
         throw new NotSetUpError();
       }
@@ -1160,11 +1173,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const uploadRefs: ChatImageRef[] = (opts?.images || [])
         .map((i) => i.ref)
         .filter((r): r is ChatImageRef => !!r);
-      const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
-      setMessages((prev) => [...prev, userMsg]);
-      persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
-      chatStats.note(userMsg.id!, "user", Date.now());
-      playSound("sent");
+      const userMsg: ChatMessage = opts?.reuseUserMsg ?? { id: crypto.randomUUID(), role: "user", content: trimmed, images: uploadRefs.length > 0 ? uploadRefs : undefined };
+      if (!opts?.reuseUserMsg) {
+        setMessages((prev) => [...prev, userMsg]);
+        persistMessage(userMsg.id!, "user", trimmed, getActiveBookId(), uploadRefs.length > 0 ? uploadRefs : undefined);
+        chatStats.note(userMsg.id!, "user", Date.now());
+        playSound("sent");
+      }
       // From the very start, so a turn can be stopped while notes and books are
       // still being looked up. Everything below uses THIS controller: abortRef
       // moves on when the next message is sent.
@@ -1314,8 +1329,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // function still referenced in `messages` is rejected outright by some
       // providers (Gemini) and confuses the rest — the "context-dangling tool"
       // failure. Decided from the turn's opening state, then held.
-      const model = opts?.modelOverride
+      const pickedModel = opts?.modelOverride
         || (hasUploads && visionModel ? visionModel : ((deepResearch && deepResearchModel) || selectedModel));
+      // Free mode (lib/freeMode.ts): a model that costs money the account
+      // doesn't have is stepped around, to the best free one that fits.
+      if (apiKey && isPaidModel(pickedModel)) void checkBalance(apiKey);
+      warmFreeLists(providerKeys);
+      const model = routeModel(pickedModel, providerKeys, { voice: isVoice, images: hasUploads, tools: !leanMode }, opts?.freeTried ?? []);
+      // Also on the resend after a refusal: that is how the first message of
+      // an empty account gets here. One notice, updated if it moves on again.
+      if (model !== pickedModel) {
+        const why = freeState().why;
+        toast(`Free mode: answering with ${describeModel(model)}`, {
+          id: "free-mode",
+          description: why === "in-debt"
+            ? "Your OpenRouter balance is below zero, so even its free models are refused until it is topped up."
+            : why === "no-credit"
+              ? "Your OpenRouter balance is empty. Your own model comes back once there is credit."
+              : "Your own model can't take more questions right now.",
+        });
+      }
       const { provider: turnProviderId, localId: turnLocalId } = resolveModel(model);
       const nvInfo = turnProviderId === "nvidia" ? nvidiaModelInfo(turnLocalId) : null;
       // Voice replies are one to three spoken sentences; a reasoning model
@@ -1651,7 +1684,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (copy[i].id === assistantId) {
               copy[i] = {
                 ...copy[i],
-                content: assistantText,
+                // A GIF cue is never shown, not even half-written.
+                content: withoutCue(assistantText),
                 reasoning: turnReasoning || undefined,
                 viaModel: viaModelRef,
                 usage: turnUsage,
@@ -1839,7 +1873,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let quickSaid: string[] = [];
       try { quickSaid = opts?.alreadySaid?.() ?? []; } catch { /* a nicety */ }
       const saidNote = quickSaid.length ? `\n\n${alreadySaidNote(quickSaid)}` : "";
-      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}\n\n${clockNote()}`;
+      // A reaction GIF may close this reply: never in Deep Research, and at
+      // most one in any five replies (lib/gifReactions.ts).
+      const gifOk = !deepResearch && gifAllowed(messagesRef.current);
+      const turnContextSuffix = `${turnContext ? `\n\n${turnContext}` : ""}${covered ? `\n\n${covered}` : ""}${opts?.accompanied ? `\n\n${ACCOMPANIED_NOTE}` : ""}${saidNote}${gifOk ? `\n\n${GIF_NOTE}` : ""}\n\n${clockNote()}`;
       const historyWithContext = turnContextSuffix
         ? attachTurnContext(historyForModel, turnContextSuffix)
         : historyForModel;
@@ -2042,9 +2079,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let speakHeld = false;
         const offerSpeakable = () => {
           if (!opts?.onSpeakable || speakHeld || claimFix) return;
-          const cut = lastSentenceEnd(assistantText);
+          // Nor is it ever said.
+          const sayable = withoutCue(assistantText);
+          const cut = lastSentenceEnd(sayable);
           if (cut <= spokenUpTo) return;
-          const soFar = assistantText.slice(0, cut);
+          const soFar = sayable.slice(0, cut);
           // Anything the app may still rewrite is not said early: a claim
           // that claimCheck will correct, or a tool call written as text
           // (and, to be safe, anything that looks like markup or code).
@@ -2870,6 +2909,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch { /* lens is best-effort — never block the reply */ }
         }
 
+        // The reply's GIF: its cue comes off the text, and the GIF itself is
+        // looked up (a second and a half at most) so it is saved with it.
+        {
+          const cue = takeGifCue(assistantText);
+          if (cue.query !== null) {
+            assistantText = cue.text;
+            const gif = gifOk && !clearedSince()
+              ? await Promise.race([findGif(cue.query, turnSignal), new Promise<null>((r) => setTimeout(() => r(null), 1500))])
+              : null;
+            if (gif) assistantEvents.push({ name: "gif", summary: gif.title, ok: true, gif });
+            updateAssistant();
+          }
+        }
+
         if (!clearedSince() && (assistantText || turnImages.length > 0 || turnVideos.length > 0 || turnSplats.length > 0 || artifacts.length > 0 || assistantEvents.length > 0)) {
           // The bubble already carries assistantId — the realtime echo of this
           // insert dedupes against it by id. Artifacts and tool-event chips
@@ -3039,6 +3092,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // an NVIDIA key exists, the fix is one tap away — offer it here
         // rather than making the user find Settings mid-conversation.
         const code = err?.code;
+        // Free mode: the account (or this free model) refused, nothing of the
+        // reply was shown yet, and a free model can take it. Ask that one, as
+        // if nothing had happened: same message, no second bubble.
+        const tried = [...(opts?.freeTried ?? []), model];
+        if (!assistantText.trim() && tried.length <= 4 && noteRefusal(model, code, raw)) {
+          const next = routeModel(model, providerKeys, { voice: isVoice, images: hasUploads, tools: !leanMode }, tried);
+          if (next !== model && !tried.includes(next)) {
+            voiceLog("free mode: asked again", `${model} → ${next}`);
+            setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+            return await sendRef.current!(text, { ...opts, reuseUserMsg: userMsg, freeTried: tried });
+          }
+        }
         // Offer whichever FREE provider the user actually has configured —
         // not a hardcoded one. Both NVIDIA and Gemini qualify now.
         const escapeTo = freeChatProviders().find(
@@ -3088,6 +3153,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       getBooks, getActiveBookId, getShelves, multiShelf, createShelf, renameShelf, deleteShelf, setBookShelfMembership, addBook, addChapters, removeBook, loadFocus, enqueueCatalog, trashAvailable, refreshTrash, restoreBook, setActiveTab, openNotebook]
   );
 
+
+  sendRef.current = sendMessage;
 
   /** The roster the next chat turn would carry, as a gate map.
    *

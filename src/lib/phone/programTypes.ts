@@ -43,6 +43,8 @@ export interface ProgramRun {
   endsAt?: number;
   /** Steps that did not work, in plain words. */
   problems: string[];
+  /** The screen task that took over a step that no longer fits. */
+  fixing?: string;
 }
 
 /** Card data. `kind` on the widget record: "program" (offer to save, or a
