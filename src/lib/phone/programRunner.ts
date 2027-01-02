@@ -5,6 +5,7 @@
 // missing app should not leave the volume at zero. Waiting is by the clock, so
 // a phone that slept catches up instead of starting the wait again.
 
+import { dressVoice } from "@/lib/freeVoice";
 import { holdAppAudio } from "@/lib/appAudio";
 import { isNativeShell, onNative, sendNative } from "@/lib/nativeShell";
 import { askPhone } from "@/lib/phone/phoneLink";
@@ -70,7 +71,7 @@ async function until(ms: number, mine: number): Promise<void> {
 const outOfSight = () => isNativeShell && document.hidden;
 const phoneVoice: WalkVoice = {
   speak: (text, done) => {
-    const u = new SpeechSynthesisUtterance(text);
+    const u = dressVoice(new SpeechSynthesisUtterance(text));
     u.onend = done;
     u.onerror = done;
     window.speechSynthesis.speak(u);

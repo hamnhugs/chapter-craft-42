@@ -48,6 +48,7 @@ import MediaReveal from "@/components/MediaReveal";
 import { openNote, openPassage } from "@/lib/openPassage";
 import { viewToolEvents } from "@/lib/toolEventView";
 import { FiledItemCard } from "@/components/FiledItemCard";
+import { KeepGoing } from "@/components/CreditsCard";
 import { SavedNoteCard, ReplyDetails, hasReplyDetails } from "@/components/SavedNoteCard";
 import BookFigureInline from "@/components/BookFigureInline";
 import { splitFigureMarkers, stripFigureMarkers } from "@/lib/bookFigures";
@@ -1866,6 +1867,7 @@ const ChatPanel: React.FC = () => {
         {/* Free mode is paid by local sponsors: one card under the chat,
             moving on every four replies (lib/sponsors.ts). Open access counts
             everyone as paid, so there the free model alone decides. */}
+        {!isLoading && modelProvider(selectedModel) === "starter" && <KeepGoing />}
         {SPONSORS_ON && (OPEN_ACCESS || !isPaid) && !isLoading && modelProvider(selectedModel) === "starter" && (() => {
           const replies = messages.filter((m) => m.role === "assistant" && !m.displayOnly).length;
           return replies >= 2 ? <SponsorSlot turn={Math.floor(replies / 4)} /> : null;

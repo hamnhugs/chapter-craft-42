@@ -28,6 +28,9 @@ import PromptLibrary from "@/components/PromptLibrary";
 import ApiKeyManager from "@/components/ApiKeyManager";
 import EquilibriumLinkRow from "@/components/EquilibriumLinkRow";
 import CoveredLinkRow from "@/components/CoveredLinkRow";
+import CreditsCard from "@/components/CreditsCard";
+import FreeVoiceRow from "@/components/FreeVoiceRow";
+import { useCredits } from "@/lib/credits";
 import MailNotesRow from "@/components/MailNotesRow";
 import ImageModelsSettings from "@/components/ImageModelsSettings";
 import VideoModelsSettings from "@/components/VideoModelsSettings";
@@ -138,6 +141,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "keys", label: "Inworld key (voices)", anchor: "key-inworld", k: "tts voice api" },
   { s: "voice", label: "Read replies aloud", anchor: "auto-read", k: "tts speak" },
   { s: "voice", label: "Reading speed", anchor: "tts-rate", k: "playback rate" },
+  { s: "voice", label: "Free voice", anchor: "free-voice", k: "tts speech phone browser speaker accent" },
   { s: "voice", label: "Inworld voice", anchor: "inworld", k: "tts character voice" },
   { s: "voice", label: "Voice direction", anchor: "voice-direction", k: "tts emotion style storyteller whisper tone steering" },
   { s: "voice", label: "Voice expressiveness", anchor: "voice-delivery", k: "tts steady expressive stable creative delivery" },
@@ -167,6 +171,7 @@ const SEARCH_INDEX: { s: SectionId; label: string; anchor?: string; k?: string }
   { s: "appearance", label: "Living bubbles", anchor: "living-bubbles", k: "animation emoji gif cartoon effects fonts stickers expression motion" },
   { s: "appearance", label: "Drift with the season", anchor: "seasonal", k: "hemisphere accent" },
   { s: "account", label: "Plan", anchor: "plan", k: "upgrade pro billing email" },
+  { s: "account", label: "Credits", anchor: "credits", k: "pay buy balance pack money" },
   { s: "account", label: "Email to notes", anchor: "mail-notes", k: "gmail mail inbox secret code" },
   { s: "account", label: "Developer API keys", anchor: "dev-keys", k: "bookworm api" },
   { s: "account", label: "Setup helper", anchor: "setup", k: "wizard onboarding" },
@@ -288,6 +293,7 @@ const KeyRow: React.FC<{
 
 const SettingsPanel: React.FC = () => {
   const { user, signOut } = useAuth();
+  const credits = useCredits();
   const [signingOut, setSigningOut] = useState(false);
   const logOut = async () => {
     setSigningOut(true);
@@ -1203,6 +1209,9 @@ const SettingsPanel: React.FC = () => {
                     <span className="w-12 text-right text-sm tabular-nums text-foreground">{ttsRate.toFixed(2)}×</span>
                   </div>
                 </Row>
+                <Row id="free-voice" label="Free voice" description="The voice on this phone or computer. It costs nothing and needs no key.">
+                  <FreeVoiceRow />
+                </Row>
                 <Row
                   id="inworld"
                   label="Inworld voice"
@@ -1739,6 +1748,9 @@ const SettingsPanel: React.FC = () => {
                   </Button>
                 )}
               </Row>
+              {credits?.enabled && (
+                <Row id="credits" label="Credits" stack><CreditsCard /></Row>
+              )}
               {!isAdmin && !(apiKey || geminiApiKey || vercelApiKey || nvidiaKeyLast4) && (
                 <Row id="advanced" label="Advanced settings" description="Bring your own AI keys and pick models yourself. Off, BookWorm just works on its free mode.">
                   <Switch checked={advanced} onCheckedChange={(on) => setAdvancedSettings(on)} aria-label="Advanced settings" />

@@ -199,3 +199,19 @@ export async function pickBackgroundModels(): Promise<{ kept: string[]; notes: s
   if (error || !data) throw new Error("The models could not be chosen. Is background-ask deployed?");
   return data as { kept: string[]; notes: string[] };
 }
+
+// ── Credit packs ────────────────────────────────────────────────────────────
+
+export interface AdminCredits {
+  enabled: boolean; price_cents: number; pack_usd: number; model: string; price_in: number; price_out: number;
+  packs: number; owed: number;
+}
+export async function fetchAdminCredits(): Promise<AdminCredits | null> {
+  const r = (await call("admin_credits")) as Record<string, unknown> | null;
+  return r ? {
+    enabled: !!r.enabled, price_cents: Number(r.price_cents), pack_usd: Number(r.pack_usd), model: String(r.model ?? ""),
+    price_in: Number(r.price_in), price_out: Number(r.price_out), packs: Number(r.packs), owed: Number(r.owed),
+  } : null;
+}
+export const saveAdminCredits = (c: AdminCredits) =>
+  call("admin_credits_save", { _enabled: c.enabled, _price_cents: c.price_cents, _pack_usd: c.pack_usd, _model: c.model, _price_in: c.price_in, _price_out: c.price_out });

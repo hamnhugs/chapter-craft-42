@@ -15,6 +15,7 @@
  * Word callbacks are imperative (no React state per word); the UI subscribes
  * to coarse `status` changes only.
  */
+import { dressVoice } from "@/lib/freeVoice";
 import { sourceOffset } from "@/lib/spokenPages";
 import {
   alignTimings,
@@ -436,7 +437,7 @@ export class ReadAlongPlayer {
       return;
     }
     const synth = window.speechSynthesis;
-    const u = new SpeechSynthesisUtterance(chunk.text);
+    const u = dressVoice(new SpeechSynthesisUtterance(chunk.text));
     u.rate = this.rate;
     const chunkWords = this.words.slice(chunk.first, chunk.last);
     this.boundarySeen = false;
